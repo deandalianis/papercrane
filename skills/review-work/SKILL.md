@@ -1,0 +1,37 @@
+---
+name: review-work
+description: Use when a work item's code changes are written and its tests pass, before merging, or after a rebase that needs another review, in a project whose AGENTS.md has a "Workflow settings" section.
+---
+
+# Review the work
+
+An item that changes code or data is reviewed before it is merged. Only a branch that
+changes nothing but documentation (`.md` files) needs no review.
+
+## Steps
+
+1. Start a fresh agent that did not write the code (the Agent tool). Give it:
+   - the changes: the branch name and worktree folder, or the diff
+     (`git diff origin/main...HEAD`);
+   - the item's "Done when" list;
+   - any design note the item links to;
+   - the path of the project's AGENTS.md.
+
+   Do not give it your own view of the code. You want a reading that is not anchored
+   on yours.
+2. Ask it to look for bugs, missed "Done when" points and broken rules from AGENTS.md,
+   and to rank what it finds by how serious it is.
+3. Fix the serious findings, then run all tests again (the "Test command" setting).
+4. If you cannot fix a serious finding, do not merge. Move the item to Blocked and
+   comment on the finding.
+5. Remember what the review found and what you left unfixed: the finishing comment
+   must say so.
+
+If you cannot start a separate agent, review the changes yourself and say so in the
+finishing comment.
+
+## Review after a rebase
+
+When `merge-branch` sends you here after a rebase, review only the conflicts you
+resolved by hand and the files that both `main` and your branch changed. Fix serious
+findings, run all tests again and commit.

@@ -1,0 +1,73 @@
+"""SessionStart hook: show the workflow's core rules in projects that use it.
+
+Prints nothing in a project whose AGENTS.md has no "Workflow settings" section.
+"""
+
+import json
+import sys
+
+from workflow_settings import load_settings, missing_settings, plane_key
+
+RULES = """\
+This project uses the dean-agent-workflow plugin (its AGENTS.md has a "Workflow
+settings" section). Where AGENTS.md differs from these rules, follow AGENTS.md.
+
+Owner: {owner}. When a rule says to ask, ask the owner.
+Plane project: {key}. Items are named {key}-<number>; states are Backlog, Todo,
+In Progress, Blocked, Done and Cancelled. Comments tell other agents what you are
+doing; write them for a reader who has not seen your session.
+Test command: {test}
+
+Core rules:
+- Take only the item you were asked to do. Before starting it, use the pick-up-item
+  skill: it checks the item is ready, moves it and makes your worktree.
+- Every item has its own branch and worktree, made from the latest origin/main outside
+  the repository folder. Never work in the repository folder itself, and never use
+  git stash (all worktrees share one stash).
+- Every commit subject starts with its item: "[{key}-<number>] <summary>", one item per
+  commit. If no item covers a change, ask for one before committing.
+- Other items run at the same time. Keep changes to shared files small ({shared}).
+  If your item needs a change that belongs to another running item, say so instead
+  of making it.
+- Code changes are reviewed by a fresh agent before merging (review-work). Merge by
+  rebasing on origin/main and pushing HEAD:main (merge-branch). Never force a push,
+  never git branch -D, never git worktree remove --force.
+- Move an item to Done only when it is merged, all tests pass, every "Done when" point
+  is checked and code was reviewed (finish-item). Then remove your worktree and hand
+  over your session.
+- Ask the owner before creating work items or editing their descriptions
+  (plan-in-plane). Never answer a question for the owner.
+- Coordinating several items: coordinate-items. A session you started is finished:
+  archive-session.
+"""
+
+
+def main():
+    try:
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    except (ValueError, OSError):
+        event = {}
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    settings, _root = load_settings(event.get("cwd"))
+    if settings is None:
+        return 0
+    key = plane_key(settings) or "KEY"
+    text = RULES.format(
+        owner=settings.get("Owner") or "(not set)",
+        key=key,
+        test=settings.get("Test command") or "(not set)",
+        shared=settings.get("Shared files") or "AGENTS.md, README.md",
+    )
+    missing = missing_settings(settings)
+    if missing:
+        text += (
+            "\nAGENTS.md's Workflow settings lack: " + ", ".join(missing)
+            + ". Ask the owner to fill them in (adopt-workflow).\n"
+        )
+    sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
