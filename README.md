@@ -33,10 +33,11 @@ The hooks do nothing in a project that has not switched the workflow on.
 
 ## Install
 
-In a Claude Code session:
+The plugin installs from its private GitHub repository, so Git on the computer must be
+signed in to GitHub. In a Claude Code session:
 
 ```
-/plugin marketplace add D:/Desktop/dean-agent-workflow
+/plugin marketplace add deandalianis/dean-agent-workflow
 /plugin install dean-agent-workflow@dean-agent-workflow
 ```
 
@@ -45,11 +46,15 @@ Or add this to `~/.claude/settings.json`:
 ```json
 "extraKnownMarketplaces": {
   "dean-agent-workflow": {
-    "source": { "source": "directory", "path": "D:/Desktop/dean-agent-workflow" }
+    "source": { "source": "github", "repo": "deandalianis/dean-agent-workflow" },
+    "autoUpdate": true
   }
 },
 "enabledPlugins": { "dean-agent-workflow@dean-agent-workflow": true }
 ```
+
+Edit the plugin in a clone of its own (on Dean's PC,
+`C:\Users\me\source\repos\dean-agent-workflow`) and push to `main`.
 
 ## Switch it on in a project
 
@@ -78,5 +83,5 @@ wins.
 python -m unittest discover -s tests
 ```
 
-After changing a skill or a hook, raise `version` in `.claude-plugin/plugin.json`,
+After changing a skill or a hook, run the tests and raise `version` in `.claude-plugin/plugin.json`,
 so that installed copies update.
