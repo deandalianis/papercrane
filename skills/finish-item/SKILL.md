@@ -53,6 +53,7 @@ session. Your session is finished when its items are Done, none of its questions
 waiting for an answer and it has nothing left to do.
 
 End by saying that you are finished and which worktrees and branches are left. If a
-coordinator started you, your last line is
-`STATUS: FINISHED KEY-<number> — left: <what is left, or "nothing">`; it archives you
-with `archive-session`. If not, tell the owner, who can archive the session.
+coordinator started you, your status is "Finished KEY-<number>: <what is left, or
+nothing left>." (in the next-step box's recap, as coordinate-items "Status lines"
+says), with the item's real identifier; it archives you with `archive-session`. If
+not, tell the owner, who can archive the session.

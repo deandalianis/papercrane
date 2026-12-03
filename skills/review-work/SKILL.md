@@ -29,8 +29,8 @@ changes nothing but documentation (`.md` files) needs no review.
 3. Fix the serious findings, then run all tests again (the "Test command" setting).
    If it found serious problems in an item rated easy or medium, raise the item's
    **Difficulty** line one step (as `pick-up-item` says), review the fixes again at
-   the new rating, and say so in chat (with a coordinator, in a `RATING RAISED`
-   status line).
+   the new rating, and say so in chat (with a coordinator, as a "Rating raised"
+   status).
 4. If you cannot fix a serious finding, do not merge. Move the item to Blocked and
    comment on the finding.
 5. Remember what the review found and what you left unfixed: the finishing comment

@@ -45,8 +45,10 @@ Core rules:
 - Every agent or session you start gets the model and effort that fit the item's
   **Difficulty** line (coordinate-items/model-and-effort.md). If the item is harder
   than rated, correct that line and say so.
-- A session a coordinator started ends every turn with a "STATUS: ..." line
-  (coordinate-items, "Status lines") and leaves pulling the repository folder to it.
+- A session a coordinator started ends every turn with its status, such as
+  "Finished {key}-12: nothing left.", as the first sentence of the next-step box's
+  recap (coordinate-items, "Status lines"), and leaves pulling the repository
+  folder to the coordinator.
 - Coordinating several items: coordinate-items. A finished session is archived at once
   by the chat that started it: archive-session.
 """

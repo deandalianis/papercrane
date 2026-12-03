@@ -46,8 +46,8 @@ app refuses to start sessions (then propose them as cards and say so).
 5. In each session's prompt:
    - name the item and say to follow the project's AGENTS.md and to use the
      `pick-up-item` skill;
-   - say that a coordinator started it, so it ends every turn with a status line
-     (below) and leaves pulling the repository folder to you;
+   - say that a coordinator started it, so it ends every turn with its status
+     ("Status lines" below) and leaves pulling the repository folder to you;
    - name the other items that are running and the files they are likely to share;
    - pass on what the session needs to know about this computer, such as where a
      program it needs is installed.
@@ -56,27 +56,40 @@ app refuses to start sessions (then propose them as cards and say so).
 
 ## Status lines
 
-A session a coordinator started ends every turn with one last line, so that you can
-tell its state without guessing:
+A session a coordinator started ends every turn with its status, so that you can tell
+its state without guessing. The status is one sentence that starts with one of these
+words and the item's real identifier (never the placeholder `KEY`):
 
-```
-STATUS: WORKING KEY-12
-STATUS: QUESTION KEY-12 — <the question, in short>
-STATUS: BLOCKED KEY-12 — <what it needs>
-STATUS: RATING RAISED KEY-12 — <new difficulty and why>
-STATUS: FINISHED KEY-12 — left: <worktrees and branches left, or "nothing">
-```
+| Status | Example |
+| --- | --- |
+| Working | Working on PAPERPLANE-90: the wash recipe is written, tests next. |
+| Question | Question on PAPERPLANE-90: what happens to a wash left too long. |
+| Blocked | Blocked on PAPERPLANE-90: needs PAPERPLANE-92's liquid strength. |
+| Rating raised | Rating raised on PAPERPLANE-90: now hard, the save format changes. |
+| Finished | Finished PAPERPLANE-90: nothing left. |
+
+Where the status goes:
+
+- **In the Claude desktop app** (it has the next-step box, `mcp__ccd_turn__wrap_up`):
+  the status is the first sentence of the box's recap. The owner sees it in the box,
+  and it is the first thing in the note that wakes you. Do not also write it as a raw
+  line in the message. A question goes in the box's question and buttons, or in
+  `AskUserQuestion`.
+- **Anywhere else:** the last line of the message is `Status: <the sentence>`.
+
+Never put item details into the status beyond a few words; they go in the Plane
+comment.
 
 ## On every wake
 
 Each time you are woken, and when you start, do these in order:
 
 1. **Track.** Keep a table in your chat of every running item: session, state (from
-   its last status line), model and effort, and what it waits for. Show the table to
+   its last status), model and effort, and what it waits for. Show the table to
    the owner when it changes. Your own messages follow the same rule as the
    sessions' ("Asking the owner" in `pick-up-item`): short, and any question asked
    with the question tool or the next-step box.
-2. **Answer the status lines.**
+2. **Answer the statuses.**
    - QUESTION (or a session the app shows as waiting for an answer): tell the owner
      in one line which session asks what, with a link to it, so the owner can answer
      there with a click. Never answer it for the owner.

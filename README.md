@@ -19,7 +19,7 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `merge-branch` skill | Rebases on `origin/main`, re-tests when needed and pushes to `main`. |
 | `finish-item` skill | Moves the item to Done, removes the worktree, hands over the session. |
 | `archive-session` skill | Checks a finished session, archives it and removes what it left. |
-| `coordinate-items` skill | Runs several items at once, each in its own session; reads their status lines, archives finished ones at once, sweeps for leftovers and, when told to keep going, keeps starting ready items. |
+| `coordinate-items` skill | Runs several items at once, each in its own session; reads their statuses, archives finished ones at once, sweeps for leftovers and, when told to keep going, keeps starting ready items. |
 | `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
 | `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
 | `adopt-workflow` skill | Sets up a project for the workflow. |

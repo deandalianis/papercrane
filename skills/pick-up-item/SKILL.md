@@ -77,8 +77,9 @@ The owner answers questions with a click, not by reading an essay.
   the owner needs in order to choose. Put the rest in a Plane comment, not in chat.
 - Only when no question tool is available, write the question as a short numbered
   list of options, your pick first.
-- With a coordinator, the `STATUS: QUESTION` line still ends the turn; keep it to the
-  question in a few words.
+- With a coordinator, your status still ends the turn ("Question on KEY-<number>: ..."
+  in the box's recap, as coordinate-items "Status lines" says); keep it to a few
+  words.
 
 ## When you are stuck
 
@@ -101,11 +102,11 @@ item. When you have it, move the item back to In Progress.
   the description of an item that is not yours.
 - If your item turns out harder than rated, correct its **Difficulty** line (change
   only that line and keep the rest of the description as it is), comment on why, and
-  say so in chat (with a coordinator, in a `RATING RAISED` status line), so you can be
+  say so in chat (with a coordinator, as a "Rating raised" status), so you can be
   given a stronger model or more effort.
 - Any agent you start (a helper that searches or reads files, a reviewer) gets the
   model and effort model-and-effort.md gives for its role and the item's difficulty.
-- If a coordinator started you, end every turn with a status line, as
+- If a coordinator started you, end every turn with your status, as
   [coordinate-items](../coordinate-items/SKILL.md) says under "Status lines", and leave
   pulling the repository folder to the coordinator.
 

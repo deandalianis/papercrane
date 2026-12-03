@@ -1,6 +1,6 @@
 ---
 name: archive-session
-description: Use when a session you started for a work item is finished (its status line says FINISHED, or its item is Done or Cancelled), or when asked to clean up finished item sessions, their worktrees and branches, in a project whose AGENTS.md has a "Workflow settings" section.
+description: Use when a session you started for a work item is finished (its status says Finished, or its item is Done or Cancelled), or when asked to clean up finished item sessions, their worktrees and branches, in a project whose AGENTS.md has a "Workflow settings" section.
 ---
 
 # Archive a finished session
@@ -15,7 +15,7 @@ finished session is not kept open "in case".
 1. Check all of these yourself. The session's report is not enough.
    - The session is finished: not working, and not waiting for an answer
      (`mcp__ccd_session_mgmt__list_sessions` with `linked: true` shows its state; its
-     last status line says FINISHED, or its items are Done or Cancelled in Plane).
+     last status says Finished, or its items are Done or Cancelled in Plane).
    - Its items are Done or Cancelled in Plane.
    - For a Done item, its work is in `main`: after `git fetch origin`,
      `git merge-base --is-ancestor <branch> origin/main` exits 0.

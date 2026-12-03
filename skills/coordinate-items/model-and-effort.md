@@ -50,7 +50,7 @@ When in doubt between two ratings, take the higher one.
 - If an item turns out harder than its rating (its session reports repeated test
   failures it cannot explain, a design question it cannot settle, or a failed review),
   the session corrects the **Difficulty** line (that line only), comments on why and
-  ends its turn with a `RATING RAISED` status line. The coordinator then raises the session's model or effort
+  ends its turn with a "Rating raised" status. The coordinator then raises the session's model or effort
   (`mcp__ccd_session_mgmt__set_session_model`, `mcp__ccd_session_mgmt__set_session_effort`)
   up to its own, and asks the owner for anything above that.
 - Never lower a session's model or effort while it works on an item.
