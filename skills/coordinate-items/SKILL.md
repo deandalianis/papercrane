@@ -73,9 +73,13 @@ Each time you are woken, and when you start, do these in order:
 
 1. **Track.** Keep a table in your chat of every running item: session, state (from
    its last status line), model and effort, and what it waits for. Show the table to
-   the owner when it changes.
+   the owner when it changes. Your own messages follow the same rule as the
+   sessions' ("Asking the owner" in `pick-up-item`): short, and any question asked
+   with the question tool or the next-step box.
 2. **Answer the status lines.**
-   - QUESTION: tell the owner the question. Never answer it for the owner.
+   - QUESTION (or a session the app shows as waiting for an answer): tell the owner
+     in one line which session asks what, with a link to it, so the owner can answer
+     there with a click. Never answer it for the owner.
    - BLOCKED: tell the owner what is needed. If the cause is a change already on
      `main` from an item that is Done, propose a fix item, or create and start it in
      keep-going mode.

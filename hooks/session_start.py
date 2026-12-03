@@ -35,6 +35,10 @@ Core rules:
 - Move an item to Done only when it is merged, all tests pass, every "Done when" point
   is checked and code was reviewed (finish-item). Then remove your worktree and hand
   over your session.
+- Ask the owner with the question tool (AskUserQuestion: 2-4 options, your pick first
+  marked "(Recommended)", one line each), or the app's next-step box for a yes/no,
+  never as a wall of text. At most three short lines of context above it; details go
+  in a Plane comment (pick-up-item, "Asking the owner").
 - You may create work items without asking, written as plan-in-plane says; tell the
   owner which you created. Ask before editing the description of an item that is not
   yours. Never answer a question for the owner.

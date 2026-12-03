@@ -24,11 +24,14 @@ When in doubt between two ratings, take the higher one.
 
 | Who | easy | medium | hard |
 | --- | --- | --- | --- |
-| Item session (`coordinate-items`) | Sonnet, `medium` | Sonnet, `high` | Opus, `high` |
-| Code reviewer (`review-work`) | Sonnet, `medium` | Sonnet, `high` | Opus, `high` |
-| Review after a rebase | Sonnet, `medium` | Sonnet, `medium` | Opus, `medium` |
-| Read-only helper (searching, listing, summarising files) | Haiku, `low` | Haiku, `low` | Sonnet, `medium` |
+| Item session (`coordinate-items`) | Sonnet, `medium` | Sonnet, `medium` | Opus, `high` |
+| Code reviewer (`review-work`) | Sonnet, `medium` | Sonnet, `medium` | Opus, `high` |
+| Review after a rebase | Sonnet, `low` | Sonnet, `medium` | Opus, `medium` |
+| Read-only helper (searching, listing, summarising files) | Haiku, `low` | Haiku, `low` | Sonnet, `low` |
 
+- `high` is for hard items only: below that it costs more without better results, and
+  "Change course" raises a session that struggles. Never go below `medium` for an
+  item session, which has a lot of process to follow.
 - Use `xhigh` or `max` effort only when the owner asks for it.
 - **Item sessions** (`mcp__ccd_session__start_session`, "fresh" context): pass
   `effort`, and pass `model` only as an id the app offers (read your own session's

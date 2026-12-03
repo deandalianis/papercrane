@@ -63,6 +63,23 @@ picked up again when you were asked to do that item:
 3. Comment that you resumed it, then carry on from where the comments leave off. A
    Blocked item moves back to In Progress only when what it needed is there.
 
+## Asking the owner
+
+The owner answers questions with a click, not by reading an essay.
+
+- Ask with your tool's question tool (`AskUserQuestion`) whenever you have it: one
+  question per decision, two to four options, your pick first with "(Recommended)"
+  added, and a one-line description for each option saying what follows from it.
+  Use several questions in one call when there are several decisions.
+- For a go-ahead at the end of a turn (yes or no), use the app's next-step box if it
+  has one (its question and one or two buttons).
+- Above the question, write at most three short lines of context: what you found that
+  the owner needs in order to choose. Put the rest in a Plane comment, not in chat.
+- Only when no question tool is available, write the question as a short numbered
+  list of options, your pick first.
+- With a coordinator, the `STATUS: QUESTION` line still ends the turn; keep it to the
+  question in a few words.
+
 ## When you are stuck
 
 Move the item to Blocked and comment on what is needed: an asset, a decision or another
