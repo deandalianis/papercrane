@@ -16,7 +16,8 @@ Look first, then ask, all at once and only what you could not find out yourself:
 - Is the folder a Git repository? Does it have a `main` branch and an `origin`
   remote? Is there code, and in which language?
 - Does AGENTS.md (or CLAUDE.md) exist, and does it already have a "Workflow settings"
-  section or an old copy of the workflow rules (see "Moving an existing copy")?
+  section or an old copy of the workflow rules? (For the latter, see
+  "Moving an existing copy of the rules".)
 - How are tests run? Look at the build files (`package.json`, `pyproject.toml`,
   `*.csproj`, `Cargo.toml`, `project.godot` and the like) and the CI files.
 - Which Plane projects exist (`mcp__plane__project` list)? Is one an obvious match?

@@ -24,6 +24,7 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
 | `adopt-workflow` skill | Sets up a project for the workflow. |
 | SessionStart hook | Shows the core rules at the start of every session in a project that uses the workflow. |
+| UserPromptSubmit hook | When a newer version is installed while a session runs, tells that session once to re-read the skills from the new folder. |
 | PreToolUse hook | Refuses `git stash`, forced or mirror pushes, deleting or overwriting `main`, `git branch -D`, `git worktree remove --force`, discarding changes in the repository folder (`reset --hard`, `clean -f`, `checkout`/`restore` of paths), git aliases set on the command line, and commits whose subject lacks `[KEY-<number>]`. It also looks inside `bash -c`, `cmd /c` and `powershell -Command`, and guards the Bash, PowerShell and terminal tools. |
 
 The hooks do nothing in a project that has not switched the workflow on.
@@ -85,5 +86,6 @@ wins.
 python -m unittest discover -s tests
 ```
 
-After changing a skill or a hook, run the tests and raise `version` in `.claude-plugin/plugin.json`,
+The tests also check that every link between skills, and every section one skill names
+in another, still exists. After changing a skill or a hook, run the tests and raise `version` in `.claude-plugin/plugin.json`,
 so that installed copies update.
