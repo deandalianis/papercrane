@@ -1,7 +1,8 @@
 """Find a project's "Workflow settings" section in its AGENTS.md.
 
 The workflow is on only in a repository whose AGENTS.md has a "## Workflow settings"
-section. Each setting is a bullet line: "- Name: value".
+section. Each setting is a bullet line: "- Name: value". The file is read as UTF-8
+(a byte-order mark is ignored, and bytes that are not UTF-8 are replaced, never fatal).
 """
 
 import os
@@ -23,23 +24,43 @@ def find_repository_root(start):
         folder = parent
 
 
+_HEADING = re.compile(r"^\s{0,3}#{1,6}(\s|$)")
+
+
+def _is_section_heading(line):
+    return re.fullmatch(r"##\s+workflow\s+settings\s*#*", line.strip(), re.IGNORECASE) is not None
+
+
 def parse_settings(text):
-    """Return the settings as a dict, or None when the text has no settings section."""
+    """Return the settings as a dict, or None when the text has no settings section.
+
+    Bold or italic markup around names and values is ignored ("- **Owner:** Dean").
+    Any markdown heading ends the section.
+    """
     lines = text.splitlines()
     try:
-        start = next(i for i, line in enumerate(lines) if line.strip() == SECTION_HEADING)
+        start = next(i for i, line in enumerate(lines) if _is_section_heading(line))
     except StopIteration:
         return None
     settings = {}
     for line in lines[start + 1:]:
-        if line.startswith("## ") or line.startswith("# "):
+        if _HEADING.match(line):
             break
-        match = re.match(r"^\s*[-*]\s+([^:]+):\s*(.*)$", line)
-        if match:
-            value = match.group(2).strip()
-            if value.startswith("`") and value.endswith("`") and value.count("`") == 2:
-                value = value[1:-1]
-            settings[match.group(1).strip()] = value
+        match = re.match(r"^\s*[-*+]\s+(.+?):\s*(.*)$", line)
+        if not match:
+            continue
+        raw_name, value = match.group(1).strip(), match.group(2).strip()
+        lead = re.match(r"[*_]*", raw_name).group()
+        name = raw_name.strip("*_ ")
+        if lead and value.startswith(lead):
+            value = value[len(lead):].strip()
+        marks = re.match(r"[*_]+", value)
+        if marks and len(value) > 2 * marks.end() and value.endswith(marks.group()):
+            value = value[marks.end():-marks.end()].strip()
+        if value.startswith("`") and value.endswith("`") and value.count("`") == 2:
+            value = value[1:-1]
+        if name:
+            settings[name] = value
     return settings
 
 
@@ -53,7 +74,7 @@ def load_settings(start):
         return None, None
     path = os.path.join(root, "AGENTS.md")
     try:
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8-sig", errors="replace") as handle:
             text = handle.read()
     except OSError:
         return None, root
@@ -65,5 +86,9 @@ def missing_settings(settings):
 
 
 def plane_key(settings):
-    """Return the Plane project identifier in upper case, or "" when it is not set."""
-    return settings.get("Plane project", "").strip().upper()
+    """Return the Plane project identifier in upper case, or "" when it is not set.
+
+    Only the first word counts: "PAPERPLANE (main project)" gives "PAPERPLANE".
+    """
+    match = re.search(r"[A-Za-z0-9]+", settings.get("Plane project", ""))
+    return match.group().upper() if match else ""

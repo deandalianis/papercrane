@@ -1,6 +1,6 @@
 ---
 name: coordinate-items
-description: Use when asked to run, coordinate or orchestrate several Plane work items at once, or to keep ready items moving in parallel sessions, in a project whose AGENTS.md has a "Workflow settings" section.
+description: Use when asked to run, coordinate or orchestrate several Plane work items at once, to keep ready items moving in parallel sessions, or to clean up finished item sessions, in a project whose AGENTS.md has a "Workflow settings" section.
 ---
 
 # Coordinate several work items
@@ -8,46 +8,106 @@ description: Use when asked to run, coordinate or orchestrate several Plane work
 Do this only when the owner asks. You coordinate; each item's own session does the
 item's work.
 
-## The coordinator
+## Keep-going mode
+
+By default you start the items the owner names, or that you chose and told the owner
+about, and then only items that a finished item unblocks.
+
+When the owner says, at the start or at any time later in your chat, to keep going
+(for example "keep it running", "keep starting items", "work through the backlog"),
+you are in keep-going mode until the owner says to stop. Then, on every wake, start
+every item that is ready (step 1's checks) as long as it is unlikely to change the
+same files as a running item, without asking first. You may also create work items
+for work that the running items show is needed (`plan-in-plane`), and start them when
+they are ready. Tell the owner, in one line each, what you started or created and why.
+Stop starting new items when nothing is ready, when the owner says stop, or when the
+app refuses to start sessions (then propose them as cards and say so).
+
+## Starting items
 
 1. Pick the items. If the owner did not name them, choose items in Backlog or Todo
-   whose "Blocked by" items are all Done and that are unlikely to change the same
-   files. Say which you chose and why before you start them. If items the owner named
-   are blocked or likely to change the same files, say so and ask.
+   whose "Blocked by" items are all Done (a Cancelled blocker counts as not done: ask
+   the owner) and that are unlikely to change the same files. Say which you chose and
+   why. If items the owner named are blocked or likely to change the same files, say
+   so and ask.
 2. There is no fixed limit on how many run at once. Judge by blockers and by likely
    file overlap, not by a count, and name any files two running items may share.
-3. Start a separate agent session for each item
-   (`mcp__ccd_session__start_session`). Do not run an item as a background agent of
-   your own, because the owner cannot talk with it directly. If you cannot start
-   sessions, give the owner a prompt for each item to start one with.
-
-   Give each session the model and effort that fit its item's difficulty, as
+3. Start a separate session for each item (`mcp__ccd_session__start_session`) with
+   `context: "fresh"`, `use_worktree: false` (the session makes its own worktree from
+   `origin/main` with `pick-up-item`, so its branch follows the naming rule and the
+   session can remove it at the end) and `wake_when_done: true` (so that you are
+   woken each time it ends a turn). Do not run an item as a background agent of your
+   own, because the owner cannot talk with it directly. If you cannot start sessions,
+   give the owner a prompt for each item to start one with.
+4. Give each session the model and effort that fit its item's difficulty, as
    [model-and-effort.md](model-and-effort.md) says. Tell the owner the rating, model
    and effort you chose for each item. If you hand the owner a prompt instead, name
    the model and effort to start it with.
-4. In each session's prompt:
+5. In each session's prompt:
    - name the item and say to follow the project's AGENTS.md and to use the
      `pick-up-item` skill;
+   - say that a coordinator started it, so it ends every turn with a status line
+     (below) and leaves pulling the repository folder to you;
    - name the other items that are running and the files they are likely to share;
    - pass on what the session needs to know about this computer, such as where a
      program it needs is installed.
-5. Write no code and do none of an item's work, including its moves and comments in
+6. Write no code and do none of an item's work, including its moves and comments in
    Plane. Its session does that.
-6. Keep track of which sessions are working, waiting for an answer or finished. Tell
-   the owner when that changes. When a session reports that its item is harder than
-   rated, raise its model or effort as model-and-effort.md says ("Change course").
-7. When a session is finished, check it, archive it and remove what it left with the
-   `archive-session` skill. That is not item work, so step 5 does not stop you.
-8. You may start a further item without asking the owner first, for example one that
-   a finished item unblocks. It must be in Backlog or Todo, with every "Blocked by"
-   item Done, and be unlikely to change the same files as a running item. Then tell
-   the owner which item you started and why. Steps 2 to 5 still apply. If the app
-   refuses to start a session on a turn the owner did not begin, propose it as a card
-   instead and say so. This gives you no right to decide anything for the owner, to
-   answer for the owner or to create work items.
-9. After each merge to `main` that you notice, bring the repository folder up to date
-   with `git pull --ff-only`, after checking that the incoming files do not clash with
-   its local changes. Ask the owner before discarding any local change.
+
+## Status lines
+
+A session a coordinator started ends every turn with one last line, so that you can
+tell its state without guessing:
+
+```
+STATUS: WORKING KEY-12
+STATUS: QUESTION KEY-12 — <the question, in short>
+STATUS: BLOCKED KEY-12 — <what it needs>
+STATUS: RATING RAISED KEY-12 — <new difficulty and why>
+STATUS: FINISHED KEY-12 — left: <worktrees and branches left, or "nothing">
+```
+
+## On every wake
+
+Each time you are woken, and when you start, do these in order:
+
+1. **Track.** Keep a table in your chat of every running item: session, state (from
+   its last status line), model and effort, and what it waits for. Show the table to
+   the owner when it changes.
+2. **Answer the status lines.**
+   - QUESTION: tell the owner the question. Never answer it for the owner.
+   - BLOCKED: tell the owner what is needed. If the cause is a change already on
+     `main` from an item that is Done, propose a fix item, or create and start it in
+     keep-going mode.
+   - RATING RAISED: raise the session's model or effort as model-and-effort.md says
+     ("Change course").
+   - FINISHED: clean it up (step 4).
+3. **Check Plane yourself.** For every session you track, read its item's state in
+   Plane, whatever the session said. A session whose item is Done or Cancelled is
+   finished even if it did not say so. A session that has shown no change over three
+   wakes in a row, or is waiting with its item Blocked, is stalled: tell the owner.
+4. **Clean up.** Archive each finished session and remove what it left with the
+   `archive-session` skill, as soon as it is finished. A finished session is never
+   kept "in case": the item's comments hold everything needed to pick it up again.
+5. **Sweep.** Compare `git worktree list`, the local and remote branches named
+   `<key>-*`, the items In Progress or Blocked in Plane and
+   `mcp__ccd_session_mgmt__list_sessions` (with `linked: true`, and without it to find
+   item sessions a past coordinator started). Anything with no live owner — a
+   worktree or branch whose item is Done or Cancelled, a session whose item is Done
+   or Cancelled, an item In Progress whose session is gone — goes to
+   `archive-session`, or, when it is not clearly finished, to the owner as a short
+   list.
+6. **Pull.** After each merge to `main` that you notice, bring the repository folder
+   up to date with `git pull --ff-only`, after checking that the incoming files do not
+   clash with its local changes. You are the only one who pulls while you run. Ask
+   the owner before discarding any local change.
+7. **Start more.** Start each item that a finished item unblocked, or, in keep-going
+   mode, every ready item (see "Keep-going mode"). Tell the owner which and why. If
+   the app refuses to start a session on a turn the owner did not begin, propose it as
+   a card instead and say so.
+
+Starting items or creating them gives you no right to decide anything else for the
+owner or to answer for the owner.
 
 ## Questions
 

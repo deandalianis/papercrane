@@ -35,13 +35,16 @@ Core rules:
 - Move an item to Done only when it is merged, all tests pass, every "Done when" point
   is checked and code was reviewed (finish-item). Then remove your worktree and hand
   over your session.
-- Ask the owner before creating work items or editing their descriptions
-  (plan-in-plane). Never answer a question for the owner.
+- You may create work items without asking, written as plan-in-plane says; tell the
+  owner which you created. Ask before editing the description of an item that is not
+  yours. Never answer a question for the owner.
 - Every agent or session you start gets the model and effort that fit the item's
   **Difficulty** line (coordinate-items/model-and-effort.md). If the item is harder
-  than rated, correct that line and say so in a comment.
-- Coordinating several items: coordinate-items. A session you started is finished:
-  archive-session.
+  than rated, correct that line and say so.
+- A session a coordinator started ends every turn with a "STATUS: ..." line
+  (coordinate-items, "Status lines") and leaves pulling the repository folder to it.
+- Coordinating several items: coordinate-items. A finished session is archived at once
+  by the chat that started it: archive-session.
 """
 
 

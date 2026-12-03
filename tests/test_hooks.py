@@ -11,7 +11,7 @@ HOOKS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HOOKS)
 
 from guard_git import check  # noqa: E402
-from workflow_settings import parse_settings  # noqa: E402
+from workflow_settings import parse_settings, plane_key  # noqa: E402
 
 AGENTS = """# Guide
 
@@ -34,6 +34,17 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings["Plane project"], "PAPERPLANE")
         self.assertEqual(settings["Test command"], "python tools/run_tests.py")
         self.assertNotIn("Not a setting", settings)
+
+    def test_markup_notes_and_any_heading(self):
+        settings = parse_settings(
+            "## Workflow settings\n- **Plane project:** PAPERPLANE (main project)\n"
+            "- Owner: **Dean**\n- __Test command__: `*.md`\n### Notes\n- Later: x\n"
+        )
+        self.assertEqual(settings["Plane project"], "PAPERPLANE (main project)")
+        self.assertEqual(plane_key(settings), "PAPERPLANE")
+        self.assertEqual(settings["Owner"], "Dean")
+        self.assertEqual(settings["Test command"], "*.md")
+        self.assertNotIn("Later", settings)
 
     def test_no_section_means_workflow_off(self):
         self.assertIsNone(parse_settings("# Guide\n\n## Other\n- Owner: x\n"))
@@ -95,6 +106,93 @@ class GuardTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertFalse(self.refused(command))
 
+    def test_refuses_git_behind_keywords_wrappers_and_shells(self):
+        for command in [
+            "if true; then git stash; fi",
+            "for b in x; do git branch -D $b; done",
+            "{ git stash; }",
+            "! git stash",
+            "command git stash",
+            "exec git stash",
+            "time git stash",
+            "nohup git stash",
+            "sudo -u me git stash",
+            "env A=1 git stash",
+            "echo x | xargs git stash",
+            "echo x | xargs -n 1 git branch -D",
+            'bash -c "git stash"',
+            "sh -c 'git stash'",
+            "bash -lc 'cd x && git stash'",
+            "cmd /c git stash",
+            'powershell -NoProfile -Command "git stash"',
+            'pwsh -c "git stash"',
+            "powershell git stash",
+            "pwsh -EncodedCommand ZwBpAHQAIABzAHQAYQBzAGgA",
+            'bash -c "git commit -m \\"Add\\""',
+            "git -c alias.s=stash s",
+            "git --config-env=alias.s=X s",
+            "GIT stash",
+            "if ($x) { git stash }",
+        ]:
+            with self.subTest(command=command):
+                self.assertTrue(self.refused(command))
+
+    def test_still_allows_text_that_mentions_git(self):
+        for command in [
+            "command -v git",
+            "bash -c 'echo git stash'",
+            'cmd /c echo "git stash"',
+            "xargs echo git stash",
+            "git -c core.pager=cat log",
+            "git branch -f paperplane-1-x main",
+            "git commit --fixup HEAD",
+        ]:
+            with self.subTest(command=command):
+                self.assertFalse(self.refused(command))
+
+    def test_refuses_mirror_and_deleting_or_moving_main(self):
+        for command in [
+            "git push --mirror origin",
+            "git push origin --delete refs/heads/main",
+            "git push -d origin main",
+            "git update-ref -d refs/heads/main",
+            "git update-ref -d main",
+            "git branch -f main HEAD~1",
+            "git branch --force main origin/main",
+            "git branch -M main",
+        ]:
+            with self.subTest(command=command):
+                self.assertTrue(self.refused(command))
+
+    def test_commit_message_from_heredoc_or_file(self):
+        self.assertTrue(self.refused("git commit -F - <<'EOF'\nAdd a thing\nEOF"))
+        self.assertTrue(self.refused("git commit --file=- <<EOF\n\nAdd\nEOF\ngit status"))
+        self.assertFalse(self.refused("git commit -F - <<'EOF'\n[PAPERPLANE-1] x\n\nBody\nEOF"))
+        files = {"good.txt": "\n[PAPERPLANE-2] Add\n", "bad.txt": "Add\n"}
+        read = lambda _folder, path: files.get(path)  # noqa: E731
+        self.assertIsNotNone(check("git commit -F bad.txt", "PAPERPLANE", read_file=read))
+        self.assertIsNone(check("git commit -F good.txt", "PAPERPLANE", read_file=read))
+        self.assertIsNone(check("git commit -F missing.txt", "PAPERPLANE", read_file=read))
+
+    def test_discarding_changes_refused_only_in_the_main_folder(self):
+        commands = [
+            "git reset --hard origin/main",
+            "git clean -fd",
+            "git clean --force",
+            "git checkout -- .",
+            "git checkout .",
+            "git restore .",
+            "git restore src/a.py",
+        ]
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIsNotNone(check(command, "PAPERPLANE", lambda _f: True))
+                self.assertIsNone(check(command, "PAPERPLANE", lambda _f: False))
+        for command in ["git clean -fn", "git restore --staged .", "git reset --soft HEAD~1",
+                        "git checkout main"]:
+            with self.subTest(command=command):
+                self.assertIsNone(check(command, "PAPERPLANE", lambda _f: True))
+
     def test_no_key_skips_the_commit_check(self):
         self.assertIsNone(check('git commit -m "Add"', ""))
 
@@ -132,6 +230,48 @@ class HookProcessTest(unittest.TestCase):
         result = self.run_hook("guard_git.py", event)
         self.assertEqual(result.returncode, 2)
         self.assertIn("stash", result.stderr)
+
+    def guard(self, command, cwd=None, tool="Bash", field="command"):
+        event = {"cwd": cwd or self.sub, "tool_name": tool, "tool_input": {field: command}}
+        return self.run_hook("guard_git.py", event)
+
+    def test_guard_reads_other_terminal_tools(self):
+        self.write_agents(AGENTS)
+        result = self.guard("git stash", tool="mcp__terminal__run_in_terminal")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.guard("git stash", field="cmd").returncode, 2)
+
+    def test_guard_survives_agents_md_that_is_not_utf8(self):
+        with open(os.path.join(self.folder, "AGENTS.md"), "wb") as handle:
+            handle.write(b"\xef\xbb\xbf" + AGENTS.replace("Dean", "D\u00e9an").encode("cp1252"))
+        self.assertEqual(self.guard("git stash").returncode, 2)
+
+    def test_dash_c_folder_in_git_bash_form_and_unknown_folder(self):
+        self.write_agents(AGENTS)
+        if os.name == "nt":
+            drive, rest = os.path.splitdrive(self.folder)
+            bash_path = "/" + drive[0].lower() + rest.replace("\\", "/")
+            outside = tempfile.mkdtemp()
+            self.assertEqual(self.guard('git -C "%s" stash' % bash_path, cwd=outside).returncode, 2)
+        self.assertEqual(self.guard("git -C does/not/exist stash").returncode, 2)
+
+    def test_commit_message_file_is_read(self):
+        self.write_agents(AGENTS)
+        with open(os.path.join(self.sub, "msg.txt"), "w", encoding="utf-8") as handle:
+            handle.write("Add a thing\n")
+        self.assertEqual(self.guard("git commit -F msg.txt").returncode, 2)
+        self.assertEqual(self.guard("git commit -F gone.txt").returncode, 0)
+
+    def test_discarding_changes_depends_on_main_folder_or_worktree(self):
+        self.write_agents(AGENTS)
+        self.assertEqual(self.guard("git reset --hard").returncode, 2)
+        worktree = tempfile.mkdtemp()
+        with open(os.path.join(worktree, ".git"), "w", encoding="utf-8") as handle:
+            handle.write("gitdir: elsewhere\n")
+        with open(os.path.join(worktree, "AGENTS.md"), "w", encoding="utf-8") as handle:
+            handle.write(AGENTS)
+        self.assertEqual(self.guard("git reset --hard", cwd=worktree).returncode, 0)
+        self.assertEqual(self.guard("git stash", cwd=worktree).returncode, 2)
 
     def test_session_start_prints_rules_only_when_on(self):
         event = {"cwd": self.sub, "hook_event_name": "SessionStart"}

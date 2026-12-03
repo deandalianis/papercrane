@@ -1,6 +1,6 @@
 ---
 name: pick-up-item
-description: Use when asked to work on a Plane work item (such as "do KEY-12" or "pick up the next item") in a project whose AGENTS.md has a "Workflow settings" section, before reading code or making a worktree.
+description: Use when asked to work on a Plane work item (such as "do KEY-12" or "pick up the next item"), or to resume one whose session stopped, in a project whose AGENTS.md has a "Workflow settings" section, before reading code or making a worktree.
 ---
 
 # Pick up a work item
@@ -15,14 +15,15 @@ owner.
 1. Find the item in Plane (the `mcp__plane__workitem` tool, by its identifier such as
    `KEY-12`). Read its description, its "Done when" list and all its comments.
 2. Check that it is in Backlog or Todo. If its description has a "Blocked by" line,
-   check that every item on it is Done. If either check fails, stop and ask.
-   Read its **Difficulty** line (or rate it, as
-   [model-and-effort.md](../coordinate-items/model-and-effort.md) says, if it has
-   none). If the "Item session" row asks for a stronger model or higher effort than
-   you run on, tell the owner before you go on.
-3. Move it to In Progress.
-4. Make your worktree (below).
-5. Comment on the item with your branch, your worktree folder and the files you
+   check that every item on it is Done. If the item is already In Progress or
+   Blocked, see "Resume an item" below. If any other check fails, stop and ask.
+3. Read its **Difficulty** line, or rate it as
+   [model-and-effort.md](../coordinate-items/model-and-effort.md) says if it has none.
+   If you know the model and effort you run on and the "Item session" row asks for
+   more, tell the owner before you go on.
+4. Move it to In Progress.
+5. Make your worktree (below).
+6. Comment on the item with your branch, your worktree folder and the files you
    expect to change. Write for a reader who has not seen your session.
 
 ## Make your worktree
@@ -30,7 +31,9 @@ owner.
 Every item has its own branch and worktree, even if you seem to be alone, because
 other agents work in the same repository at the same time.
 
-- If your tool already started you in a separate worktree for this item, use that one.
+- If your tool already started you in a separate worktree for this item, use it, but
+  first rebase it on `origin/main` (`git fetch origin`, `git rebase origin/main`) so
+  it starts from the latest `main`.
 - Otherwise, from the repository folder, make one from the latest `main`, outside the
   repository folder. Use the Plane key in lower case and the item number:
 
@@ -39,11 +42,26 @@ other agents work in the same repository at the same time.
   git worktree add -b <key>-<number>-<short-name> ../<repo-folder>-<number> origin/main
   ```
 
-- If the folder or a branch for your item already exists, another agent may have it.
-  Stop and ask.
+  Then work only inside that folder: run commands there (`cd` into it, or
+  `git -C <folder>`), and give file tools its paths.
+- If the folder or a branch for your item already exists and the item's comments do
+  not name it as this item's, another agent may have it. Stop and ask.
 - Keep the repository folder itself on `main` and do not work in it. If it is on
   another branch or has changes you did not make, leave it as it is.
 - Do not use `git stash`: all worktrees share one stash.
+
+## Resume an item
+
+An item In Progress or Blocked whose session stopped, crashed or was archived can be
+picked up again when you were asked to do that item:
+
+1. Its comments name its branch and worktree. Check that no live session works on it
+   (ask the owner, or the coordinator's table, if you cannot tell).
+2. If the worktree still exists, work in it. If only the branch exists, make the
+   worktree again from that branch: `git worktree add ../<repo-folder>-<number>
+   <branch>`.
+3. Comment that you resumed it, then carry on from where the comments leave off. A
+   Blocked item moves back to In Progress only when what it needed is there.
 
 ## When you are stuck
 
@@ -55,15 +73,24 @@ item. When you have it, move the item back to In Progress.
 - Commit on your own branch whenever you need to, without asking. Every subject starts
   with the item: `[KEY-<number>] <summary>`, the summary written as an instruction
   ("Add", "Fix", "Remove"). Do not mix two items in one commit.
-- If no item covers a change, ask for one before committing it.
+- If no item covers a change you need, create one (`plan-in-plane`) and commit the
+  change under it. Say so in a comment on your own item.
 - Other items run at the same time. Keep changes to AGENTS.md, README.md and the files
   the "Shared files" setting names small. If your item needs a change that belongs to
   another running item, say so instead of making it.
-- Ask before you create work items or edit their descriptions. The one exception is
-  the **Difficulty** line: if the item turns out harder than rated, correct it and
-  comment on why, so the coordinator can give you a stronger model or more effort.
+- You may create work items without asking: for work you found that is out of your
+  item's scope, for a follow-up, or for a bug you noticed. Write them as
+  `plan-in-plane` says, and list them in your item's comments. Ask before you change
+  the description of an item that is not yours.
+- If your item turns out harder than rated, correct its **Difficulty** line (change
+  only that line and keep the rest of the description as it is), comment on why, and
+  say so in chat (with a coordinator, in a `RATING RAISED` status line), so you can be
+  given a stronger model or more effort.
 - Any agent you start (a helper that searches or reads files, a reviewer) gets the
   model and effort model-and-effort.md gives for its role and the item's difficulty.
+- If a coordinator started you, end every turn with a status line, as
+  [coordinate-items](../coordinate-items/SKILL.md) says under "Status lines", and leave
+  pulling the repository folder to the coordinator.
 
 When the work is done and the tests pass, use the `review-work` skill, then
 `merge-branch` and `finish-item`.

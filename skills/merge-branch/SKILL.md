@@ -43,9 +43,14 @@ If a rebase conflict has no clear resolution, run `git rebase --abort` and ask t
 owner. If a test fails because of another item's change on `main`, do not fix it as
 part of yours and do not merge: move your item to Blocked and comment on the failure.
 
-After the push, bring the repository folder up to date: if it is on `main`, check that
-the incoming files do not clash with its local changes, then run `git pull --ff-only`
-there. Ask the owner before discarding any local change.
+After the push, unless a coordinator started you (it pulls, so that two sessions never
+pull in the same folder at once), bring the repository folder up to date: if it is on
+`main`, check that the incoming files do not clash with its local changes, then run
+`git pull --ff-only` there. Ask the owner before discarding any local change.
+
+If a test fails because of a change already on `main` whose item is Done, create a fix
+item for it (`plan-in-plane`), put it in your item's "Blocked by" line and say so, so
+that someone owns the fix.
 
 ## Changes that need no test run
 

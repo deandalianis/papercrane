@@ -5,9 +5,11 @@ description: Use when asked to plan work in Plane, write up a feature or bug as 
 
 # Plan work in Plane
 
-Ask the owner before you create work items or edit their descriptions. Show the items
-you mean to create (names, "Done when" lists, "Blocked by" lines, parent) and create
-them only after the owner says yes.
+You may create work items without asking the owner first. Afterwards, tell the owner
+which items you created (identifiers, names, difficulty, "Blocked by" lines, parent),
+in chat and, when another item led to them, in a comment on that item. Ask before you
+edit the description of an existing item you are not working on, before you delete or
+cancel an item, and before you add items to a cycle.
 
 ## What a work item is
 
@@ -32,8 +34,10 @@ Its description has these parts, in this order:
 
 - Rate every item's difficulty as
   [model-and-effort.md](../coordinate-items/model-and-effort.md) says. The rating
-  decides which model and effort its session and its reviewer run on, so show it to
-  the owner with the rest of the item.
+  decides which model and effort its session and its reviewer run on, so tell the
+  owner the rating with the rest of the item.
+- Before you create an item, search the project for one that already covers the work
+  (`mcp__plane__workitem` list), so that no two items do the same thing.
 
 - Leave out "Blocked by" when nothing blocks the item. Name a design note, such as
   `docs/design/<name>.md`, in the text or a "Done when" point when there is one.

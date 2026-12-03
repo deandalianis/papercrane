@@ -7,22 +7,24 @@ A Claude Code plugin for working on a project with several AI agents at once:
 - A fresh agent reviews the code before it is merged.
 - Branches are rebased on `main` and pushed to it, with no pull requests.
 - One chat can coordinate several item sessions running side by side.
+- Agents may create work items themselves, and each item's difficulty picks the
+  model and effort its agents run on.
 
 ## What is in it
 
 | Part | What it does |
 | --- | --- |
-| `pick-up-item` skill | Checks an item is ready, moves it to In Progress, makes the worktree. |
+| `pick-up-item` skill | Checks an item is ready, moves it to In Progress, makes the worktree, or resumes an item whose session stopped. |
 | `review-work` skill | Has a fresh agent review the changes before merging. |
 | `merge-branch` skill | Rebases on `origin/main`, re-tests when needed and pushes to `main`. |
 | `finish-item` skill | Moves the item to Done, removes the worktree, hands over the session. |
 | `archive-session` skill | Checks a finished session, archives it and removes what it left. |
-| `coordinate-items` skill | Runs several items at once, each in its own session. |
+| `coordinate-items` skill | Runs several items at once, each in its own session; reads their status lines, archives finished ones at once, sweeps for leftovers and, when told to keep going, keeps starting ready items. |
 | `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
 | `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
 | `adopt-workflow` skill | Sets up a project for the workflow. |
 | SessionStart hook | Shows the core rules at the start of every session in a project that uses the workflow. |
-| PreToolUse hook | Refuses `git stash`, forced pushes, `git branch -D`, `git worktree remove --force`, and commits whose subject lacks `[KEY-<number>]`. |
+| PreToolUse hook | Refuses `git stash`, forced or mirror pushes, deleting or overwriting `main`, `git branch -D`, `git worktree remove --force`, discarding changes in the repository folder (`reset --hard`, `clean -f`, `checkout`/`restore` of paths), git aliases set on the command line, and commits whose subject lacks `[KEY-<number>]`. It also looks inside `bash -c`, `cmd /c` and `powershell -Command`, and guards the Bash, PowerShell and terminal tools. |
 
 The hooks do nothing in a project that has not switched the workflow on.
 
@@ -54,8 +56,7 @@ Or add this to `~/.claude/settings.json`:
 "enabledPlugins": { "dean-agent-workflow@dean-agent-workflow": true }
 ```
 
-Edit the plugin in a clone of its own (on Dean's PC,
-`C:\Users\me\source\repos\dean-agent-workflow`) and push to `main`.
+Edit the plugin in a clone of its own, not in the installed copy, and push to `main`.
 
 ## Switch it on in a project
 

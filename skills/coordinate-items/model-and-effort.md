@@ -30,20 +30,24 @@ When in doubt between two ratings, take the higher one.
 | Read-only helper (searching, listing, summarising files) | Haiku, `low` | Haiku, `low` | Sonnet, `medium` |
 
 - Use `xhigh` or `max` effort only when the owner asks for it.
-- **Item sessions** (`mcp__ccd_session__start_session`, "fresh" context): pass `model`
-  as a full model id of the same generation as your own (if you run
-  `claude-opus-5-5`, Sonnet is `claude-sonnet-5-5`), and pass `effort`. For a hard item,
-  leave `model` out so the session inherits yours. A session cannot get a stronger model
-  or a higher effort than the coordinator's: if a hard item needs more than you run on,
-  tell the owner before you start it.
+- **Item sessions** (`mcp__ccd_session__start_session`, "fresh" context): pass
+  `effort`, and pass `model` only as an id the app offers (read your own session's
+  `model` with `mcp__ccd_session_mgmt__get_session`, and take the Sonnet or Haiku id
+  of the same generation; if a start refuses the id, start without `model` and lower
+  it afterwards with `mcp__ccd_session_mgmt__set_session_model`). For a hard item,
+  leave `model` out so the session inherits yours.
+- A session cannot get a stronger model or a higher effort than the coordinator's.
+  Before starting items, check your own model and effort. If you run on less than
+  the hardest item you will start needs (for example Sonnet with a hard item), tell
+  the owner and start that item only when the owner says so.
 - **Agents** (the Agent tool): pass `model` as `haiku`, `sonnet` or `opus`, and `effort`.
 
 ## Change course
 
 - If an item turns out harder than its rating (its session reports repeated test
   failures it cannot explain, a design question it cannot settle, or a failed review),
-  the session says so in a comment and corrects the **Difficulty** line. The
-  coordinator then raises the session's model or effort
+  the session corrects the **Difficulty** line (that line only), comments on why and
+  ends its turn with a `RATING RAISED` status line. The coordinator then raises the session's model or effort
   (`mcp__ccd_session_mgmt__set_session_model`, `mcp__ccd_session_mgmt__set_session_effort`)
   up to its own, and asks the owner for anything above that.
 - Never lower a session's model or effort while it works on an item.

@@ -22,9 +22,10 @@ description: Use when a work item's work is merged into main, or is ready to mer
 
 ## Remove your worktree
 
-After the merge, leave the worktree: nothing, including your own shell or session, may
-still be working inside it. If your session cannot leave it, keep it: the chat that
-started you removes it, or the owner does.
+After the merge, move out of the worktree (`cd` to the repository folder): nothing,
+including your own shell or session, may still be working inside it. If your session
+cannot move out of it, because it was started inside it, do not remove it: the chat
+that started you removes it, or the owner does.
 
 From the repository folder, with your own worktree folder and branch name:
 
@@ -37,9 +38,10 @@ git branch -d <branch>
 
 The third command makes `git branch -d` check against `main` on the remote. It refuses
 to delete work that is not merged there; do not force it. If you pushed the branch to
-the remote, delete it there too. If the repository folder is on `main`, check that the
-incoming files do not clash with its local changes, then bring it up to date with
-`git pull --ff-only`. Ask the owner before discarding any local change.
+the remote, delete it there too. Unless a coordinator started you (it pulls), if the
+repository folder is on `main`, check that the incoming files do not clash with its
+local changes, then bring it up to date with `git pull --ff-only`. Ask the owner
+before discarding any local change.
 
 If removing the worktree reports "Permission denied", Git has already deleted its files
 and forgotten it. Delete the empty folder once nothing uses it, and carry on.
@@ -50,6 +52,7 @@ A finished item leaves nothing behind: no worktree, no merged branch and no open
 session. Your session is finished when its items are Done, none of its questions is
 waiting for an answer and it has nothing left to do.
 
-End by saying that you are finished and which worktrees and branches are left. If
-another chat started you, tell that chat (it archives you with `archive-session`). If
-not, tell the owner.
+End by saying that you are finished and which worktrees and branches are left. If a
+coordinator started you, your last line is
+`STATUS: FINISHED KEY-<number> — left: <what is left, or "nothing">`; it archives you
+with `archive-session`. If not, tell the owner, who can archive the session.
