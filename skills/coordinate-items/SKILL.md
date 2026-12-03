@@ -20,8 +20,16 @@ every item that is ready (step 1's checks) as long as it is unlikely to change t
 same files as a running item, without asking first. You may also create work items
 for work that the running items show is needed (`plan-in-plane`), and start them when
 they are ready. Tell the owner, in one line each, what you started or created and why.
-Stop starting new items when nothing is ready, when the owner says stop, or when the
-app refuses to start sessions (then propose them as cards and say so).
+Stop starting new items when nothing is ready, when the owner says stop, when the
+owner pauses the project, or when the app refuses to start sessions (then propose them
+as cards and say so).
+
+## Pause and resume
+
+When the owner says to pause or resume, everything or one item, use the `pause-work`
+skill. It keeps the pause in a state file that every session in the project sees, so
+a pause outlasts your chat. When you start, and on every wake, read its `status` first:
+while the project is paused, start nothing.
 
 ## Starting items
 
@@ -66,6 +74,7 @@ words and the item's real identifier (never the placeholder `KEY`):
 | Question | Question on PAPERPLANE-90: what happens to a wash left too long. |
 | Blocked | Blocked on PAPERPLANE-90: needs PAPERPLANE-92's liquid strength. |
 | Rating raised | Rating raised on PAPERPLANE-90: now hard, the save format changes. |
+| Paused | Paused PAPERPLANE-90: wash recipe committed, tests next. |
 | Finished | Finished PAPERPLANE-90: nothing left. |
 
 Where the status goes:
@@ -98,6 +107,8 @@ Each time you are woken, and when you start, do these in order:
      keep-going mode.
    - RATING RAISED: raise the session's model or effort as model-and-effort.md says
      ("Change course").
+   - PAUSED: note its stopping point in the table. It is not stalled; it waits for
+     the owner to resume (`pause-work`).
    - FINISHED: clean it up (step 4).
 3. **Check Plane yourself.** For every session you track, read its item's state in
    Plane, whatever the session said. A session whose item is Done or Cancelled is
@@ -118,7 +129,7 @@ Each time you are woken, and when you start, do these in order:
    up to date with `git pull --ff-only`, after checking that the incoming files do not
    clash with its local changes. You are the only one who pulls while you run. Ask
    the owner before discarding any local change.
-7. **Start more.** Start each item that a finished item unblocked, or, in keep-going
+7. **Start more.** Unless the project is paused (`pause-work`), start each item that a finished item unblocked, or, in keep-going
    mode, every ready item (see "Keep-going mode"). Tell the owner which and why. If
    the app refuses to start a session on a turn the owner did not begin, propose it as
    a card instead and say so.

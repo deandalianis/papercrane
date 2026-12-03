@@ -16,7 +16,9 @@ owner.
    `KEY-12`). Read its description, its "Done when" list and all its comments.
 2. Check that it is in Backlog or Todo. If its description has a "Blocked by" line,
    check that every item on it is Done. If the item is already In Progress or
-   Blocked, see "Resume an item" below. If any other check fails, stop and ask.
+   Blocked, see "Resume an item" below. If the project or the item is paused (the
+   rules at session start say so, or `pause_state.py status --item KEY-12`), do not
+   start it: say so and wait (`pause-work`). If any other check fails, stop and ask.
 3. Read its **Difficulty** line, or rate it as
    [model-and-effort.md](../coordinate-items/model-and-effort.md) says if it has none.
    If you know the model and effort you run on and the "Item session" row asks for
@@ -60,7 +62,9 @@ picked up again when you were asked to do that item:
 2. If the worktree still exists, work in it. If only the branch exists, make the
    worktree again from that branch: `git worktree add ../<repo-folder>-<number>
    <branch>`.
-3. Comment that you resumed it, then carry on from where the comments leave off. A
+3. If its last comment starts with "Paused:", go on only if `pause_state.py status
+   --item KEY-12` says it is not paused; its stopping point is in that comment.
+4. Comment that you resumed it, then carry on from where the comments leave off. A
    Blocked item moves back to In Progress only when what it needed is there.
 
 ## Asking the owner

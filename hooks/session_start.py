@@ -4,9 +4,13 @@ Prints nothing in a project whose AGENTS.md has no "Workflow settings" section.
 """
 
 import json
+import os
 import sys
 
+from pause_state import notice_for as pause_notice
 from workflow_settings import load_settings, missing_settings, plane_key
+
+PAUSE_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pause_state.py")
 
 RULES = """\
 This project uses the dean-agent-workflow plugin (its AGENTS.md has a "Workflow
@@ -51,6 +55,9 @@ Core rules:
   folder to the coordinator.
 - Coordinating several items: coordinate-items. A finished session is archived at once
   by the chat that started it: archive-session.
+- When the owner says pause or resume (the whole project or one item, here or in a
+  coordinator), use pause-work. Its state is kept by:
+  python "{pause_tool}" status | pause | stopped | resume
 """
 
 
@@ -70,6 +77,7 @@ def main():
         key=key,
         test=settings.get("Test command") or "(not set)",
         shared=settings.get("Shared files") or "AGENTS.md, README.md",
+        pause_tool=PAUSE_TOOL,
     )
     missing = missing_settings(settings)
     if missing:
@@ -77,6 +85,10 @@ def main():
             "\nAGENTS.md's Workflow settings lack: " + ", ".join(missing)
             + ". Ask the owner to fill them in (adopt-workflow).\n"
         )
+    try:
+        text += pause_notice(event.get("cwd"), PAUSE_TOOL)
+    except Exception as error:  # the rules matter more than the pause notice
+        text += "\n(Could not read the pause state: %s)\n" % error
     sys.stdout.write(text)
     return 0
 

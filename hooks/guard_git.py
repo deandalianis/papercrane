@@ -7,6 +7,8 @@ Refuses, with exit code 2 and a reason on stderr:
 - git update-ref -d of main;
 - git branch -D, a forced branch delete, or moving main with git branch -f/--force/-M/-C;
 - git worktree remove --force;
+- git worktree add while the project, or the item the branch is for, is paused
+  (pause-work skill);
 - git -c alias.* (or --config-env alias.*), which could hide any of the above;
 - a commit whose subject does not start with "[KEY-<number>]", from -m/--message,
   from -F - with a heredoc, or from -F <file> when the file can be read
@@ -356,7 +358,23 @@ def _names_main(args):
     return any(a in ("main", "refs/heads/main") for a in args)
 
 
-def _check_git(sub, args, folder, heredocs, key, in_main_folder, read_file):
+def _worktree_branch(args):
+    """The branch a `git worktree add` makes or checks out, or None."""
+    for i, a in enumerate(args):
+        if a in ("-b", "-B") and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith(("-b", "-B")) and len(a) > 2:
+            return a[2:]
+    names = _positional(args[1:], ("--reason",))
+    return names[1] if len(names) > 1 else (names[0] if names else None)
+
+
+def _check_git(sub, args, folder, heredocs, key, in_main_folder, read_file,
+               pause_reason=None):
+    if sub == "worktree" and args and args[0] == "add" and pause_reason:
+        reason = pause_reason(folder, _worktree_branch(args))
+        if reason:
+            return reason
     if sub == "stash" and (not args or args[0].lower() not in ("list", "show")):
         return "Do not use git stash: all worktrees share one stash. Commit on your branch."
     if sub == "push":
@@ -424,7 +442,8 @@ def _check_git(sub, args, folder, heredocs, key, in_main_folder, read_file):
     return None
 
 
-def check(command, key_for, in_main_folder=None, read_file=None, _depth=0):
+def check(command, key_for, in_main_folder=None, read_file=None, _depth=0,
+          pause_reason=None):
     """Return the reason to refuse command, or None to let it run.
 
     key_for(folder) gives the Plane key for the repository at folder (None means the
@@ -432,6 +451,8 @@ def check(command, key_for, in_main_folder=None, read_file=None, _depth=0):
     string is used for every folder. in_main_folder(folder) says whether folder is in
     the repository's main folder rather than a linked worktree (default: never).
     read_file(folder, path) returns a file's text or None (default: None).
+    pause_reason(folder, branch) gives the reason a `git worktree add` of branch is
+    refused while work is paused, or None (default: never refused).
     """
     if isinstance(key_for, str):
         fixed = key_for
@@ -442,7 +463,8 @@ def check(command, key_for, in_main_folder=None, read_file=None, _depth=0):
         program_words, assignments = command_words(words)
         if _depth < _MAX_DEPTH:
             for script in inner_scripts(program_words):
-                reason = check(script, key_for, in_main_folder, read_file, _depth + 1)
+                reason = check(script, key_for, in_main_folder, read_file, _depth + 1,
+                               pause_reason)
                 if reason:
                     return reason
         parsed = parse_git(program_words)
@@ -462,7 +484,8 @@ def check(command, key_for, in_main_folder=None, read_file=None, _depth=0):
                 "git command itself."
             )
         reason = _check_git(
-            sub, args, folder, getattr(words, "heredocs", []), key, in_main_folder, read_file
+            sub, args, folder, getattr(words, "heredocs", []), key, in_main_folder,
+            read_file, pause_reason,
         )
         if reason:
             return reason
@@ -533,7 +556,11 @@ def main():
         except (OSError, ValueError):
             return None
 
-    reason = check(command, key_for, in_main_folder, read_file)
+    def pause_reason(folder, branch):
+        from pause_state import item_pause_reason
+        return item_pause_reason(resolve(folder), branch)
+
+    reason = check(command, key_for, in_main_folder, read_file, pause_reason=pause_reason)
     if reason:
         sys.stderr.write("dean-agent-workflow: " + reason + "\n")
         return 2
