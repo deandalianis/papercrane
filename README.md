@@ -18,7 +18,8 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `finish-item` skill | Moves the item to Done, removes the worktree, hands over the session. |
 | `archive-session` skill | Checks a finished session, archives it and removes what it left. |
 | `coordinate-items` skill | Runs several items at once, each in its own session. |
-| `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style. |
+| `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
+| `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
 | `adopt-workflow` skill | Sets up a project for the workflow. |
 | SessionStart hook | Shows the core rules at the start of every session in a project that uses the workflow. |
 | PreToolUse hook | Refuses `git stash`, forced pushes, `git branch -D`, `git worktree remove --force`, and commits whose subject lacks `[KEY-<number>]`. |

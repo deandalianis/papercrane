@@ -19,9 +19,16 @@ changes nothing but documentation (`.md` files) needs no review.
 
    Do not give it your own view of the code. You want a reading that is not anchored
    on yours.
+
+   Start it with the model and effort that fit the item's **Difficulty** line, from
+   the "Code reviewer" row of
+   [model-and-effort.md](../coordinate-items/model-and-effort.md). Never pick a
+   weaker reviewer than that table says to save tokens.
 2. Ask it to look for bugs, missed "Done when" points and broken rules from AGENTS.md,
    and to rank what it finds by how serious it is.
 3. Fix the serious findings, then run all tests again (the "Test command" setting).
+   If it found serious problems in an item rated easy or medium, raise the item's
+   **Difficulty** line one step and review the fixes again at the new rating.
 4. If you cannot fix a serious finding, do not merge. Move the item to Blocked and
    comment on the finding.
 5. Remember what the review found and what you left unfixed: the finishing comment
@@ -33,5 +40,6 @@ finishing comment.
 ## Review after a rebase
 
 When `merge-branch` sends you here after a rebase, review only the conflicts you
-resolved by hand and the files that both `main` and your branch changed. Fix serious
+resolved by hand and the files that both `main` and your branch changed, with a
+reviewer from the "Review after a rebase" row of model-and-effort.md. Fix serious
 findings, run all tests again and commit.

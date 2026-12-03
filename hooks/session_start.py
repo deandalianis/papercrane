@@ -37,6 +37,9 @@ Core rules:
   over your session.
 - Ask the owner before creating work items or editing their descriptions
   (plan-in-plane). Never answer a question for the owner.
+- Every agent or session you start gets the model and effort that fit the item's
+  **Difficulty** line (coordinate-items/model-and-effort.md). If the item is harder
+  than rated, correct that line and say so in a comment.
 - Coordinating several items: coordinate-items. A session you started is finished:
   archive-session.
 """

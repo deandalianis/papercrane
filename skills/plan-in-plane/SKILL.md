@@ -25,8 +25,15 @@ Its description has these parts, in this order:
 
 <Which details are your own defaults, not the owner's words, so the owner can change them.>
 
+**Difficulty:** <easy | medium | hard> — <one-line reason>
+
 **Blocked by:** KEY-12, KEY-15
 ```
+
+- Rate every item's difficulty as
+  [model-and-effort.md](../coordinate-items/model-and-effort.md) says. The rating
+  decides which model and effort its session and its reviewer run on, so show it to
+  the owner with the rest of the item.
 
 - Leave out "Blocked by" when nothing blocks the item. Name a design note, such as
   `docs/design/<name>.md`, in the text or a "Done when" point when there is one.

@@ -16,6 +16,10 @@ owner.
    `KEY-12`). Read its description, its "Done when" list and all its comments.
 2. Check that it is in Backlog or Todo. If its description has a "Blocked by" line,
    check that every item on it is Done. If either check fails, stop and ask.
+   Read its **Difficulty** line (or rate it, as
+   [model-and-effort.md](../coordinate-items/model-and-effort.md) says, if it has
+   none). If the "Item session" row asks for a stronger model or higher effort than
+   you run on, tell the owner before you go on.
 3. Move it to In Progress.
 4. Make your worktree (below).
 5. Comment on the item with your branch, your worktree folder and the files you
@@ -55,7 +59,11 @@ item. When you have it, move the item back to In Progress.
 - Other items run at the same time. Keep changes to AGENTS.md, README.md and the files
   the "Shared files" setting names small. If your item needs a change that belongs to
   another running item, say so instead of making it.
-- Ask before you create work items or edit their descriptions.
+- Ask before you create work items or edit their descriptions. The one exception is
+  the **Difficulty** line: if the item turns out harder than rated, correct it and
+  comment on why, so the coordinator can give you a stronger model or more effort.
+- Any agent you start (a helper that searches or reads files, a reviewer) gets the
+  model and effort model-and-effort.md gives for its role and the item's difficulty.
 
 When the work is done and the tests pass, use the `review-work` skill, then
 `merge-branch` and `finish-item`.
