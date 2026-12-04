@@ -84,6 +84,14 @@ class CheckTest(unittest.TestCase):
     def test_check_not_json(self):
         self.assertFalse(check_strata(self.serve("not a list"))["ok"])
 
+    def test_check_odd_context_value(self):
+        body = {"data": [{"id": "m", "context_length": "lots"}]}
+        self.assertEqual(check_strata(self.serve(body))["context"], 32768)
+
+    def test_runner_has_its_own_config_folder(self):
+        os.environ.pop("STRATA_CONFIG_DIR", None)
+        self.assertTrue(strata_run.config_dir().endswith(".claude-strata-runner"))
+
     def test_check_not_running(self):
         result = check_strata("http://127.0.0.1:1", timeout=1)
         self.assertFalse(result["ok"])
@@ -193,6 +201,37 @@ class RunTest(unittest.TestCase):
         self.go("error")
         self.assertTrue(acquire_lock(self.lock))
         release_lock(self.lock)
+
+    def test_ignored_and_already_dirty_files_are_listed(self):
+        with open(os.path.join(self.tree, ".gitignore"), "w") as handle:
+            handle.write("secret.txt\n")
+        for name in ("secret.txt", "dirty.txt"):
+            with open(os.path.join(self.tree, name), "w") as handle:
+                handle.write("before\n")
+        time.sleep(0.05)
+        self.assertEqual(self.go("write secret.txt")["changed_files"], ["secret.txt"])
+        self.assertEqual(self.go("write dirty.txt")["changed_files"], ["dirty.txt"])
+
+    def test_old_lock_of_a_running_process_is_taken_over(self):
+        os.makedirs(self.config, exist_ok=True)
+        with open(self.lock, "w") as handle:
+            handle.write("%d %d" % (os.getpid(), time.time() - 10000))
+        self.assertEqual(self.go("write a.txt")["status"], "done")
+
+    def test_settings_that_widen_permissions_are_refused(self):
+        os.makedirs(self.config, exist_ok=True)
+        with open(os.path.join(self.config, "settings.json"), "w") as handle:
+            json.dump({"permissions": {"allow": ["Bash"]}}, handle)
+        result = self.go("write a.txt")
+        self.assertEqual(result["status"], "unavailable")
+        self.assertIn("settings.json", result["summary"])
+        self.assertFalse(os.path.exists(os.path.join(self.tree, "a.txt")))
+
+    def test_missing_worktree_is_reported(self):
+        result = run(os.path.join(self.base, "nope"), "write a.txt", "t", [], FAKE_CLI,
+                     self.url, self.config)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("nope", result["summary"])
 
     def test_main_exit_codes(self):
         quiet = contextlib.redirect_stdout(io.StringIO())

@@ -43,9 +43,28 @@ def base_url():
 
 
 def config_dir():
-    """Where the Strata runs keep their own Claude Code settings, history and lock."""
+    """Where the runs keep their own Claude Code settings, history and lock.
+
+    Not the folder of the manual claude-strata launcher: settings added there by hand
+    would widen what the runner lets Strata do.
+    """
     return os.environ.get("STRATA_CONFIG_DIR") or os.path.join(
-        os.path.expanduser("~"), ".claude-strata")
+        os.path.expanduser("~"), ".claude-strata-runner")
+
+
+WIDENING_SETTINGS = ("permissions", "hooks", "enabledPlugins")
+
+
+def widening_settings(config):
+    """Keys in the config folder's settings.json that would widen Strata's tools."""
+    try:
+        with open(os.path.join(config, "settings.json"), encoding="utf-8-sig") as handle:
+            settings = json.load(handle)
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        return ["(unreadable)"]
+    return [key for key in WIDENING_SETTINGS if isinstance(settings, dict) and settings.get(key)]
 
 
 def check_strata(url, timeout=5):
@@ -64,7 +83,11 @@ def check_strata(url, timeout=5):
             continue
         meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
         context = model.get("context_length") or meta.get("n_ctx") or DEFAULT_CONTEXT
-        return {"ok": True, "model": model["id"], "context": int(context)}
+        try:
+            context = int(context)
+        except (TypeError, ValueError):
+            context = DEFAULT_CONTEXT
+        return {"ok": True, "model": model["id"], "context": context}
     return {"ok": False, "reason": "Strata at %s has no model loaded." % url}
 
 
@@ -156,19 +179,36 @@ def _pid_running(pid):
     return True
 
 
-def acquire_lock(path):
-    """Take the one-run-at-a-time lock; a lock whose process is gone is taken over."""
+def _read_lock(path):
+    """(pid, taken at) from a lock file; (0, 0) when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as existing:
+            parts = existing.read().split()
+        return int(parts[0]), float(parts[1]) if len(parts) > 1 else 0.0
+    except (OSError, ValueError, IndexError):
+        return 0, 0.0
+
+
+def acquire_lock(path, max_age_s=2400):
+    """Take the one-run-at-a-time lock.
+
+    The lock holds "<pid> <time taken>". It is taken over when its process is gone, or
+    when it is older than max_age_s (Windows reuses process ids). A lock file just
+    being written, still empty, counts as held.
+    """
     os.makedirs(os.path.dirname(path), exist_ok=True)
     for _attempt in range(2):
         try:
             handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            try:
-                with open(path, encoding="utf-8") as existing:
-                    owner = int(existing.read().strip() or 0)
-            except (OSError, ValueError):
-                owner = 0
-            if _pid_running(owner):
+            owner, taken = _read_lock(path)
+            if owner == 0:
+                try:
+                    if time.time() - os.path.getmtime(path) < 5:
+                        return False
+                except OSError:
+                    continue
+            elif _pid_running(owner) and time.time() - taken < max_age_s:
                 return False
             try:
                 os.remove(path)
@@ -176,8 +216,9 @@ def acquire_lock(path):
                 pass
             continue
         with os.fdopen(handle, "w", encoding="utf-8") as lock:
-            lock.write(str(os.getpid()))
-        return True
+            lock.write("%d %d" % (os.getpid(), time.time()))
+        # Two runs taking over the same stale lock: only the one whose id is in it goes on.
+        return _read_lock(path)[0] == os.getpid()
     return False
 
 
@@ -188,18 +229,28 @@ def release_lock(path):
         pass
 
 
-def _changed_paths(worktree):
-    """`git status --porcelain` lines for the worktree, untracked files one by one."""
-    out = subprocess.run(
-        ["git", "-C", worktree, "status", "--porcelain", "--untracked-files=all"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-    ).stdout
-    return [line for line in out.splitlines() if line.strip()]
+def _snapshot(worktree):
+    """Size and modification time of every file in the worktree but .git, by path.
+
+    Unlike git status, this also sees files git ignores and files already changed
+    before the run.
+    """
+    files = {}
+    for folder, dirs, names in os.walk(worktree):
+        dirs[:] = [name for name in dirs if name != ".git"]
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                info = os.stat(path)
+            except OSError:
+                continue
+            relative = os.path.relpath(path, worktree).replace(os.sep, "/")
+            files[relative] = (info.st_size, info.st_mtime_ns)
+    return files
 
 
-def _path_of(line):
-    path = line[3:].split(" -> ")[-1].strip()
-    return path[1:-1] if path.startswith('"') and path.endswith('"') else path
+def _changed(before, after):
+    return sorted(path for path in set(before) | set(after) if before.get(path) != after.get(path))
 
 
 def _kill_tree(process):
@@ -241,19 +292,29 @@ def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_
     strata = check_strata(url)
     if not strata["ok"]:
         return _report("unavailable", strata["reason"], started)
+    if not os.path.isdir(worktree):
+        return _report("failed", "The worktree %s does not exist." % worktree, started)
+    widening = widening_settings(config)
+    if widening:
+        return _report("unavailable", "%s sets %s, which would widen Strata's tools; remove "
+                       "them first." % (os.path.join(config, "settings.json"),
+                                        ", ".join(widening)), started)
     lock = os.path.join(config, "strata-run.lock")
-    if not acquire_lock(lock):
-        return _report("busy", "Another Strata run is going.", started)
+    if not acquire_lock(lock, max_age_s=timeout_s + 600):
+        return _report("busy", "Another Strata run is going (lock: %s)." % lock, started)
     try:
-        before = set(_changed_paths(worktree))
+        before = _snapshot(worktree)
         options = {"start_new_session": True} if os.name != "nt" else {
             "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-        process = subprocess.Popen(
-            build_command(cli, test_command, fetch_domains, effort), cwd=worktree,
-            env=build_env(os.environ, url, strata["model"], strata["context"], config),
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, encoding="utf-8", errors="replace", **options,
-        )
+        try:
+            process = subprocess.Popen(
+                build_command(cli, test_command, fetch_domains, effort), cwd=worktree,
+                env=build_env(os.environ, url, strata["model"], strata["context"], config),
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace", **options,
+            )
+        except OSError as error:
+            return _report("failed", "Could not start the CLI: %s" % error, started)
         timed_out = False
         try:
             output, errors = process.communicate(brief, timeout=timeout_s)
@@ -261,7 +322,7 @@ def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_
             timed_out = True
             _kill_tree(process)
             output, errors = process.communicate()
-        changed = sorted({_path_of(line) for line in set(_changed_paths(worktree)) - before})
+        changed = _changed(before, _snapshot(worktree))
         if timed_out:
             return _report("timeout", "Stopped after %d seconds." % timeout_s, started, changed)
         data = _parse_result(output or "")

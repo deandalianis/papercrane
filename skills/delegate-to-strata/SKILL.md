@@ -78,7 +78,9 @@ python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <br
 
 ## Check the result
 
-- Read the diff (`git diff`, and new files). Revert changes outside the piece.
+- Read the diff (`git diff`, and new files). `changed_files` lists every file the run
+  changed, also those git ignores (such as `.env` or build output), which `git diff`
+  does not show: look at those too. Revert changes outside the piece.
 - `denied_tools` shows what Strata tried and was refused. Repeated refusals mean the
   brief is missing something.
 - Run the test command yourself. Strata's word that the tests pass is not enough.
