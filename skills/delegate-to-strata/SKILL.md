@@ -71,7 +71,9 @@ python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <br
   commands" setting lists (the session rules show them), so it can format, lint or
   regenerate files itself; leave out one the piece must not run. A command runs
   exactly as written, unless it ends in `:*`, which lets Strata add arguments. The
-  runner adds the list to the end of the brief.
+  runner adds the list to the end of the brief. If the project has no "Strata
+  commands" setting, ask the brief for no command but the test command, and tell the
+  owner that `adopt-workflow` can fill the setting in.
 - Strata cannot make worktrees, commit or run any other git command: those stay
   yours.
 

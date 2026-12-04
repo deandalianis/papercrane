@@ -12,3 +12,4 @@ plugin, follow this file.
 - No-test-run files: `*.md`
 - Shared files: `AGENTS.md`, `README.md`<, other files many items change>
 - Strata delegation: off   <off, smart or strata-first; see the delegate-to-strata skill>
+- Strata commands: `<command>`, `<command>:*`   <what Strata may run besides the test command; see adopt-workflow, "Strata commands">

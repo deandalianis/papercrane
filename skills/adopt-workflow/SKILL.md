@@ -1,6 +1,6 @@
 ---
 name: adopt-workflow
-description: Use when asked to set up a project for the dean workflow, dean-agent-workflow, the agent workflow, or the Plane and worktree workflow ("set this up for dean workflow", "use the dean workflow here", "adopt the workflow"), in a new, empty or existing project or repository, or to move a project's own copy of the workflow rules over to the plugin.
+description: Use when asked to set up a project for the dean workflow, dean-agent-workflow, the agent workflow, or the Plane and worktree workflow ("set this up for dean workflow", "use the dean workflow here", "adopt the workflow"), in a new, empty or existing project or repository, to check or refresh the settings of a project that already uses it ("set it up again", "re-adopt", "update the workflow settings"), or to move a project's own copy of the workflow rules over to the plugin.
 ---
 
 # Set up a project for the workflow
@@ -20,14 +20,26 @@ Look first, then ask, all at once and only what you could not find out yourself:
   "Moving an existing copy of the rules".)
 - How are tests run? Look at the build files (`package.json`, `pyproject.toml`,
   `*.csproj`, `Cargo.toml`, `project.godot` and the like) and the CI files.
+- How is the code formatted, linted and type-checked, and which files are generated
+  by a script (sample data, types, fixtures)? The same files tell you, with the
+  contributor notes; you need these for the Strata commands (below).
 - Which Plane projects exist (`mcp__plane__project` list)? Is one an obvious match?
 
 Then ask the owner only what is still open, with the question tool
 (`AskUserQuestion`, several questions in one call, your suggestion first as
 "(Recommended)"; see "Asking the owner" in `pick-up-item`): the owner's name, which Plane project (or a new one, with a suggested
 identifier), where the repository should live if it has no remote, and the test
-command if you could not settle it. If a section already exists, say so and ask
-whether to check it and fill gaps rather than start again.
+command if you could not settle it, and whether Strata delegation should be `off`,
+`smart` or `strata-first` (`off` unless the owner runs Strata). If a section already
+exists, say so and ask whether to check it and fill gaps rather than start again.
+
+## Setting up again
+
+On a project that already has the section, check each setting against the project as
+it is now: the test command still runs, the shared files still exist, and the Strata
+commands match the project's current scripts (add new ones, drop removed ones). Fill
+in any setting the [section](workflow-section.md) has that the project lacks. Change
+nothing else, and show the owner what you changed.
 
 Ask before each step that creates something outside the repository (a Plane project,
 a GitHub repository). Everything inside the repository you may do, then show the owner.
@@ -56,7 +68,9 @@ a GitHub repository). Everything inside the repository you may do, then show the
    AGENTS.md). Add the section from [workflow-section.md](workflow-section.md) near
    the top, filled in. Keep everything project-specific (folder layout, code
    conventions, how the code is built) in AGENTS.md as before; in a new project, add
-   a short "Project" section with what you know.
+   a short "Project" section with what you know. Fill in "Strata commands" as the
+   next section says, even when Strata delegation is `off`, so that turning it on
+   later needs nothing more.
 5. **Line endings.** If `.gitattributes` does not set them, add
    `* text=auto eol=lf` (say so; skip it if the project clearly needs CRLF files).
 6. **Setup item.** Create a work item "Set up the agent workflow" (`plan-in-plane`),
@@ -66,6 +80,32 @@ a GitHub repository). Everything inside the repository you may do, then show the
    to Done with a comment on what was set up.
 8. **Report.** Tell the owner what you set up, what you chose yourself (so they can
    change it) and that new sessions in this project now show the workflow's rules.
+
+## Strata commands
+
+The "Strata commands" setting lists the commands the local Strata model may run
+besides the test command (`delegate-to-strata`). You know the project: list what a
+coder needs to finish a piece without Claude's help, written to run from the
+repository folder, each in backticks:
+
+- the formatter, in its writing form and its checking form;
+- the linter, and the type check if it is separate from the build;
+- scripts that regenerate checked-in files from code (sample data, generated types,
+  fixtures, snapshots), which a change can make stale;
+- the unit tests of each part, ending in `:*` so a single file can be run (such as
+  `npm --prefix web test:*` or `uv run --directory pipeline pytest:*`).
+
+Use forms that run from the repository folder without `cd`: `npm --prefix <dir>`,
+`uv run --directory <dir>`, `cargo --manifest-path <dir>/Cargo.toml`,
+`dotnet <verb> <dir>`, `make -C <dir>`. A command runs exactly as written; end it in
+`:*` only where the added arguments are harmless (test file names, not paths to
+write to).
+
+Leave out anything that installs or downloads (`npm ci`, `pip install`, data
+fetches), starts a server or never ends, builds or deploys a release, publishes,
+pushes or touches git, deletes files, or needs secrets. Strata is not sandboxed: list
+only commands you would let it run unwatched. Check that each listed command runs
+from the repository folder before you write it down.
 
 ## Moving an existing copy of the rules
 

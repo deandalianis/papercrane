@@ -95,7 +95,9 @@ a local model server, to spend fewer Claude tokens. Add to its Workflow settings
 
 "Strata commands" is optional: the commands Strata may run besides the test command,
 from the repository folder, such as formatting, lint or regenerating data. Each runs
-exactly as written; one ending in `:*` also lets Strata add arguments after it.
+exactly as written; one ending in `:*` also lets Strata add arguments after it. The
+`adopt-workflow` skill fills it in from the project's own scripts when it sets a
+project up, or again later ("set the workflow up again").
 
 `off` (the default) changes nothing. `smart` lets Claude judge, piece by piece, what
 Strata is likely to get right. `strata-first` sends the coding of every easy or medium
