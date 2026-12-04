@@ -3,6 +3,7 @@
     python strata_run.py check
     python strata_run.py run --worktree DIR --brief-file FILE --test-command CMD
                              [--fetch-domain DOMAIN]... [--timeout-minutes 30]
+                             [--effort low|medium|high|max]
 
 Both print one JSON object. `run` starts the headless Claude Code CLI against Strata
 in DIR, with the brief on stdin and only these tools: Read, Glob, Grep, Edit and Write
@@ -30,6 +31,9 @@ import urllib.request
 
 DEFAULT_BASE_URL = "http://127.0.0.1:47831"
 DEFAULT_CONTEXT = 32768
+# The CLI sends these as output_config.effort. Strata maps them for Qwen: low and medium as
+# they are, high and max both to its highest thinking level.
+EFFORTS = ("low", "medium", "high", "max")
 
 
 def base_url():
@@ -82,8 +86,10 @@ def find_cli():
     return copies[-1] if copies else None
 
 
-def build_command(cli, test_command, fetch_domains):
+def build_command(cli, test_command, fetch_domains, effort="medium"):
     """The CLI command line for one run; the brief goes in on stdin, not here."""
+    if effort not in EFFORTS:
+        raise ValueError("unknown effort %r: use %s" % (effort, ", ".join(EFFORTS)))
     tools = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"]
     allowed = ["Read", "Glob", "Grep", "Edit(./**)", "Write(./**)", "Bash(%s)" % test_command]
     if fetch_domains:
@@ -93,6 +99,7 @@ def build_command(cli, test_command, fetch_domains):
         "-p",
         "--output-format", "json",
         "--permission-mode", "dontAsk",
+        "--effort", effort,
         "--tools", ",".join(tools),
         "--allowedTools", *allowed,
         "--strict-mcp-config",
@@ -227,7 +234,8 @@ def _report(status, summary, started, changed=(), turns=0, denied=()):
     }
 
 
-def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_s=1800):
+def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_s=1800,
+        effort="medium"):
     """One Strata run in the worktree; returns the result dict (see the module docstring)."""
     started = time.monotonic()
     strata = check_strata(url)
@@ -241,7 +249,7 @@ def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_
         options = {"start_new_session": True} if os.name != "nt" else {
             "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
         process = subprocess.Popen(
-            build_command(cli, test_command, fetch_domains), cwd=worktree,
+            build_command(cli, test_command, fetch_domains, effort), cwd=worktree,
             env=build_env(os.environ, url, strata["model"], strata["context"], config),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", **options,
@@ -282,6 +290,7 @@ def main(argv):
     start.add_argument("--test-command", required=True)
     start.add_argument("--fetch-domain", action="append", default=[])
     start.add_argument("--timeout-minutes", type=float, default=30)
+    start.add_argument("--effort", choices=EFFORTS, default="medium")
     try:
         args = parser.parse_args(argv)
     except SystemExit:
@@ -302,7 +311,7 @@ def main(argv):
     else:
         result = run(os.path.abspath(args.worktree), brief, args.test_command, args.fetch_domain,
                      [cli] if isinstance(cli, str) else cli, base_url(), config_dir(),
-                     timeout_s=int(args.timeout_minutes * 60))
+                     timeout_s=int(args.timeout_minutes * 60), effort=args.effort)
     print(json.dumps(result))
     return EXIT_CODES[result["status"]]
 

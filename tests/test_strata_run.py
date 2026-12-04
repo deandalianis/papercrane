@@ -105,6 +105,12 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(value_after(cmd, "--setting-sources"), "user")
         self.assertEqual(value_after(cmd, "--output-format"), "json")
 
+    def test_command_sets_effort(self):
+        self.assertEqual(value_after(build_command(["claude"], "t", []), "--effort"), "medium")
+        self.assertEqual(value_after(build_command(["claude"], "t", [], effort="high"), "--effort"), "high")
+        with self.assertRaises(ValueError):
+            build_command(["claude"], "t", [], effort="huge")
+
     def test_command_without_domains_has_no_webfetch(self):
         cmd = build_command(["claude"], "t", [])
         self.assertNotIn("WebFetch", " ".join(cmd))
@@ -209,6 +215,7 @@ class RunTest(unittest.TestCase):
         self.addCleanup(release_lock, self.lock)
         self.assertEqual(strata_run.main(args), 3)
         self.assertEqual(strata_run.main(["run"]), 2)
+        self.assertEqual(strata_run.main(args + ["--effort", "huge"]), 2)
 
 
 if __name__ == "__main__":

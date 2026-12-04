@@ -61,9 +61,14 @@ The runner's full path is in the session rules.
 
 ```
 python "<plugin>/hooks/strata_run.py" check
-python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <brief> --test-command "<test command>" [--fetch-domain <domain>]...
+python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <brief> --test-command "<test command>" [--effort low|medium|high] [--fetch-domain <domain>]...
 ```
 
+- Pass `--effort` for how much Strata should think, by the piece, not the item:
+  `low` for a mechanical change (a rename, a text or data change, code you spelled
+  out in the brief), `medium` (the default) for ordinary code, `high` for a piece
+  with tricky logic, and for the retry after a failure. For this Qwen model Strata
+  treats `high` and `max` the same. More effort costs time, not Claude tokens.
 - Run `check` first. A run can take up to 30 minutes, so start `run` in the
   background (`run_in_background`) and wait for it to finish.
 - It prints one JSON object: `status`, `summary`, `changed_files`, `seconds`,
@@ -84,7 +89,8 @@ python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <br
 A piece fails when its status is `failed` or `timeout`, the tests fail, or the diff
 is wrong.
 
-- First failure: run it once more, with what went wrong added to the brief.
+- First failure: run it once more, with what went wrong added to the brief and
+  `--effort high`.
 - Second failure: do that piece yourself and go on with the rest.
 - If pieces keep failing on one item, do the rest yourself and note it.
 

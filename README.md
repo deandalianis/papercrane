@@ -103,7 +103,13 @@ Strata must be running with a model loaded, at `http://127.0.0.1:47831` (set
 it, one run at a time, for at most 30 minutes, with only these tools: reading files,
 editing files in the worktree, the project's test command, and fetching pages from
 domains the brief names. Its own settings and history live in `~/.claude-strata`
-(`STRATA_CONFIG_DIR`).
+(`STRATA_CONFIG_DIR`). Claude picks a reasoning effort for each run (`--effort low`,
+`medium`, `high` or `max`); the CLI sends it to Strata, which maps it to the model's
+thinking levels.
+
+Checked against Strata on 2026-12-04: writing outside the worktree was refused, and
+so was the test command chained to `git commit`. Claude Code still lets read-only
+commands such as `git status` through.
 
 This is not a sandbox: the test command runs code Strata wrote, with your rights, and
 a fetched page could try to steer it.
