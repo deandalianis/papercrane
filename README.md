@@ -23,6 +23,7 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `coordinate-items` skill | Runs several items at once, each in its own session; reads their statuses, archives finished ones at once, sweeps for leftovers and, when told to keep going, keeps starting ready items. |
 | `pause-work` skill | Pauses the whole project or one item at a safe point and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/dean-agent-workflow/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
 | `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
+| `delegate-to-strata` skill | When the project turns it on, sends coding pieces of an item to the local Strata model through `hooks/strata_run.py`; Claude keeps the item, checks the result and reviews it. |
 | `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
 | `adopt-workflow` skill | Sets up a project for the workflow. |
 | SessionStart hook | Shows the core rules at the start of every session in a project that uses the workflow. |
@@ -81,6 +82,31 @@ and 2 when the tests could not be started.
 
 Where a project's `AGENTS.md` says something different from the plugin, the project
 wins.
+
+## Strata delegation
+
+A project can let item sessions hand coding to [Strata](https://github.com/Niko1221/Strata),
+a local model server, to spend fewer Claude tokens. Add to its Workflow settings:
+
+```markdown
+- Strata delegation: smart
+```
+
+`off` (the default) changes nothing. `smart` lets Claude judge, piece by piece, what
+Strata is likely to get right. `strata-first` sends the coding of every easy or medium
+item to Strata and keeps hard items with Claude. In every mode Claude writes the brief,
+checks the result, has it reviewed and merges; after two failed attempts on a piece,
+Claude does it.
+
+Strata must be running with a model loaded, at `http://127.0.0.1:47831` (set
+`STRATA_BASE_URL` otherwise). `hooks/strata_run.py` runs the Claude Code CLI against
+it, one run at a time, for at most 30 minutes, with only these tools: reading files,
+editing files in the worktree, the project's test command, and fetching pages from
+domains the brief names. Its own settings and history live in `~/.claude-strata`
+(`STRATA_CONFIG_DIR`).
+
+This is not a sandbox: the test command runs code Strata wrote, with your rights, and
+a fetched page could try to steer it.
 
 ## Tests
 

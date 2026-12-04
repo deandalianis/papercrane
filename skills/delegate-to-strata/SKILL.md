@@ -1,0 +1,95 @@
+---
+name: delegate-to-strata
+description: Use when the session rules say Strata delegation is smart or strata-first, after pick-up-item and before writing code for a work item, in a project whose AGENTS.md has a "Workflow settings" section.
+---
+
+# Delegate coding to Strata
+
+Strata is a local model on the owner's computer. It costs no Claude tokens but is
+weaker than Claude. You stay in charge of the item: Plane, the worktree, the brief,
+checking, review, commits and the merge are yours. Strata only writes code.
+
+The goal is to spend fewer Claude tokens without lowering quality. A brief that fails
+twice costs more than doing the work yourself, so send Strata only work it is likely
+to get right.
+
+## When to delegate
+
+The "Strata delegation" setting in AGENTS.md decides (the session rules show it):
+
+| Setting | What you do |
+| --- | --- |
+| `off` | Do not use this skill. |
+| `smart` | Judge each item and each piece of it; send Strata what it is likely to get right. |
+| `strata-first` | Send the coding of every easy or medium item to Strata. Keep hard items, but you may still send Strata their clear-cut pieces. |
+
+A good Strata piece has all of these:
+
+- a clear spec: what to change and how it should behave;
+- a known place in the code: you can name the files to read and change;
+- a test that shows when it is done.
+
+Keep these yourself: design choices, bugs whose cause is unknown, and changes that
+tests cannot show correct (concurrency, security, persistence, migrations).
+
+## Split the work
+
+- When an item is too big or too vague for one brief, split its coding into pieces,
+  each with its own files and test, and run them one after another.
+- For a hard item, make the design decisions first; the parts that are clear-cut
+  after that can go to Strata.
+- Keep each brief, with the files Strata must read, well under the model's context
+  (the `context` that `check` reports).
+
+## Write a brief
+
+Write the brief to a file outside the worktree (for example in your scratchpad), in
+plain words:
+
+- the task, and the piece's own "Done when" points;
+- the files to read and the files to change;
+- the test command, and that the tests must pass;
+- what you found when you looked into it, including any web research (Strata cannot
+  search the web: search yourself and put the findings in the brief);
+- the domains it may fetch pages from, if any;
+- that it must not commit, must not change the tests unless told to, and must stop
+  when the tests pass.
+
+## Run Strata
+
+The runner's full path is in the session rules.
+
+```
+python "<plugin>/hooks/strata_run.py" check
+python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <brief> --test-command "<test command>" [--fetch-domain <domain>]...
+```
+
+- Run `check` first. A run can take up to 30 minutes, so start `run` in the
+  background (`run_in_background`) and wait for it to finish.
+- It prints one JSON object: `status`, `summary`, `changed_files`, `seconds`,
+  `turns`, `denied_tools`.
+- `unavailable` (Strata or the CLI is not there) or `busy` (another run is going): do
+  the piece yourself and say so in chat.
+
+## Check the result
+
+- Read the diff (`git diff`, and new files). Revert changes outside the piece.
+- `denied_tools` shows what Strata tried and was refused. Repeated refusals mean the
+  brief is missing something.
+- Run the test command yourself. Strata's word that the tests pass is not enough.
+- Then go on as usual: commit, and `review-work` before merging.
+
+## When a piece fails
+
+A piece fails when its status is `failed` or `timeout`, the tests fail, or the diff
+is wrong.
+
+- First failure: run it once more, with what went wrong added to the brief.
+- Second failure: do that piece yourself and go on with the rest.
+- If pieces keep failing on one item, do the rest yourself and note it.
+
+## Record it
+
+In the finishing comment (`finish-item`), list which pieces Strata wrote, which
+failed and why, and which you did. Over time these comments show where Strata does
+well.

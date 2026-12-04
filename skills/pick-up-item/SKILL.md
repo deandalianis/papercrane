@@ -108,6 +108,8 @@ item. When you have it, move the item back to In Progress.
   only that line and keep the rest of the description as it is), comment on why, and
   say so in chat (with a coordinator, as a "Rating raised" status), so you can be
   given a stronger model or more effort.
+- If the session rules show Strata delegation as `smart` or `strata-first`, follow
+  `delegate-to-strata` before writing code.
 - Any agent you start (a helper that searches or reads files, a reviewer) gets the
   model and effort model-and-effort.md gives for its role and the item's difficulty.
 - If a coordinator started you, end every turn with your status, as

@@ -16,7 +16,8 @@ description: Use when a work item's work is merged into main, or is ready to mer
 3. If the item has a parent heading, look at the heading's other children. If all are
    Done, move the heading to Done too.
 4. Comment on what changed, how you checked it, what the review found, what you left
-   unfixed and what is left. Say if you moved a heading to Done.
+   unfixed and what is left. If Strata wrote code, say which pieces it wrote
+   (`delegate-to-strata`, "Record it"). Say if you moved a heading to Done.
 5. Remove your worktree (below).
 6. Hand over your session to be archived (below).
 

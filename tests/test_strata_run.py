@@ -1,6 +1,8 @@
 """Tests for the Strata runner. Run: python -m unittest discover -s tests"""
 
+import contextlib
 import http.server
+import io
 import json
 import os
 import shutil
@@ -187,6 +189,9 @@ class RunTest(unittest.TestCase):
         release_lock(self.lock)
 
     def test_main_exit_codes(self):
+        quiet = contextlib.redirect_stdout(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
         brief = os.path.join(self.base, "brief.txt")
         os.environ["STRATA_BASE_URL"] = self.url
         os.environ["STRATA_CONFIG_DIR"] = self.config
