@@ -100,7 +100,7 @@ Claude does it.
 
 Strata must be running with a model loaded, at `http://127.0.0.1:47831` (set
 `STRATA_BASE_URL` otherwise). `hooks/strata_run.py` runs the Claude Code CLI against
-it, one run at a time, for at most 30 minutes, with only these tools: reading files,
+it, one run at a time, with no time limit unless `--timeout-minutes` sets one, with only these tools: reading files,
 editing files in the worktree, the project's test command, and fetching pages from
 domains the brief names. Its own settings and history live in
 `~/.claude-strata-runner` (`STRATA_CONFIG_DIR`); it refuses to run when that folder's

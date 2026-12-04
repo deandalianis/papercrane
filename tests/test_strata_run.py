@@ -179,6 +179,11 @@ class RunTest(unittest.TestCase):
         self.assertEqual(result["status"], "timeout")
         self.assertLess(time.monotonic() - started, 10)
 
+    def test_no_limit_by_default(self):
+        result = run(self.tree, "sleep 2", "python -m unittest", [], FAKE_CLI, self.url,
+                     self.config)
+        self.assertEqual(result["status"], "done")
+
     def test_second_run_is_busy(self):
         self.assertTrue(acquire_lock(self.lock))
         self.addCleanup(release_lock, self.lock)

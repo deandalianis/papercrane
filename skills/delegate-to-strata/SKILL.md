@@ -69,8 +69,9 @@ python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <br
   out in the brief), `medium` (the default) for ordinary code, `high` for a piece
   with tricky logic, and for the retry after a failure. For this Qwen model Strata
   treats `high` and `max` the same. More effort costs time, not Claude tokens.
-- Run `check` first. A run can take up to 30 minutes, so start `run` in the
-  background (`run_in_background`) and wait for it to finish.
+- Run `check` first. A run has no time limit and can take a long time, so start
+  `run` in the background (`run_in_background`) and wait for it to finish. Pass
+  `--timeout-minutes N` only when the owner asks for a limit.
 - It prints one JSON object: `status`, `summary`, `changed_files`, `seconds`,
   `turns`, `denied_tools`.
 - `unavailable` (Strata or the CLI is not there) or `busy` (another run is going): do

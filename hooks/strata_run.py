@@ -2,13 +2,14 @@
 
     python strata_run.py check
     python strata_run.py run --worktree DIR --brief-file FILE --test-command CMD
-                             [--fetch-domain DOMAIN]... [--timeout-minutes 30]
+                             [--fetch-domain DOMAIN]... [--timeout-minutes N]
                              [--effort low|medium|high|max]
 
 Both print one JSON object. `run` starts the headless Claude Code CLI against Strata
 in DIR, with the brief on stdin and only these tools: Read, Glob, Grep, Edit and Write
 inside DIR, Bash for the test command only, and WebFetch for the named domains. Only
-one run at a time; a run past its time limit is stopped.
+one run at a time. A run has no time limit unless --timeout-minutes gives one; a run
+past that limit is stopped.
 
 Exit codes: 0 done (or Strata ready), 1 failed or timed out, 2 bad arguments,
 3 busy or Strata unavailable.
@@ -285,9 +286,12 @@ def _report(status, summary, started, changed=(), turns=0, denied=()):
     }
 
 
-def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_s=1800,
+def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_s=None,
         effort="medium"):
-    """One Strata run in the worktree; returns the result dict (see the module docstring)."""
+    """One Strata run in the worktree; returns the result dict (see the module docstring).
+
+    timeout_s None means no time limit: the run goes on until the CLI finishes.
+    """
     started = time.monotonic()
     strata = check_strata(url)
     if not strata["ok"]:
@@ -300,7 +304,9 @@ def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_
                        "them first." % (os.path.join(config, "settings.json"),
                                         ", ".join(widening)), started)
     lock = os.path.join(config, "strata-run.lock")
-    if not acquire_lock(lock, max_age_s=timeout_s + 600):
+    # Without a limit, a lock whose process still runs counts as held for up to a day.
+    max_age_s = timeout_s + 600 if timeout_s else 86400
+    if not acquire_lock(lock, max_age_s=max_age_s):
         return _report("busy", "Another Strata run is going (lock: %s)." % lock, started)
     try:
         before = _snapshot(worktree)
@@ -350,7 +356,7 @@ def main(argv):
     start.add_argument("--brief-file", required=True)
     start.add_argument("--test-command", required=True)
     start.add_argument("--fetch-domain", action="append", default=[])
-    start.add_argument("--timeout-minutes", type=float, default=30)
+    start.add_argument("--timeout-minutes", type=float, default=None)
     start.add_argument("--effort", choices=EFFORTS, default="medium")
     try:
         args = parser.parse_args(argv)
@@ -372,7 +378,8 @@ def main(argv):
     else:
         result = run(os.path.abspath(args.worktree), brief, args.test_command, args.fetch_domain,
                      [cli] if isinstance(cli, str) else cli, base_url(), config_dir(),
-                     timeout_s=int(args.timeout_minutes * 60), effort=args.effort)
+                     timeout_s=int(args.timeout_minutes * 60) if args.timeout_minutes else None,
+                     effort=args.effort)
     print(json.dumps(result))
     return EXIT_CODES[result["status"]]
 
