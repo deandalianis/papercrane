@@ -24,6 +24,7 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `pause-work` skill | Pauses the whole project or one item at a safe point and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/dean-agent-workflow/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
 | `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
 | `delegate-to-strata` skill | When the project turns it on, sends coding pieces of an item to the local Strata model through `hooks/strata_run.py`; Claude keeps the item, checks the result and reviews it. |
+| `strata-skills/` | Not part of the plugin: skills and rules for everyday chatting with Strata in its own app (explain, rewrite, web search, deep research and more). See its README. |
 | `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
 | `adopt-workflow` skill | Sets up a project for the workflow. |
 | SessionStart hook | Shows the core rules at the start of every session in a project that uses the workflow. |
