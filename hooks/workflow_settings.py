@@ -85,6 +85,20 @@ def missing_settings(settings):
     return [name for name in REQUIRED if not settings.get(name)]
 
 
+STRATA_MODES = ("off", "smart", "strata-first")
+STRATA_SETTING = "Strata delegation"
+
+
+def strata_mode(settings):
+    """Return the "Strata delegation" setting: off, smart or strata-first.
+
+    Only the first word counts; a missing or unknown value means off.
+    """
+    match = re.match(r"\s*([A-Za-z-]+)", settings.get(STRATA_SETTING, ""))
+    word = match.group(1).lower() if match else ""
+    return word if word in STRATA_MODES else "off"
+
+
 def plane_key(settings):
     """Return the Plane project identifier in upper case, or "" when it is not set.
 

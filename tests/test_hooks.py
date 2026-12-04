@@ -11,7 +11,7 @@ HOOKS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HOOKS)
 
 from guard_git import check  # noqa: E402
-from workflow_settings import parse_settings, plane_key  # noqa: E402
+from workflow_settings import parse_settings, plane_key, strata_mode  # noqa: E402
 
 AGENTS = """# Guide
 
@@ -28,6 +28,12 @@ AGENTS = """# Guide
 
 
 class SettingsTest(unittest.TestCase):
+    def test_strata_mode(self):
+        self.assertEqual(strata_mode({}), "off")
+        self.assertEqual(strata_mode({"Strata delegation": "Smart"}), "smart")
+        self.assertEqual(strata_mode({"Strata delegation": "strata-first (easy/medium)"}), "strata-first")
+        self.assertEqual(strata_mode({"Strata delegation": "always"}), "off")
+
     def test_reads_settings_and_strips_backticks(self):
         settings = parse_settings(AGENTS)
         self.assertEqual(settings["Owner"], "Dean")
@@ -292,6 +298,21 @@ class HookProcessTest(unittest.TestCase):
         self.write_agents("## Workflow settings\n\n- Owner: Dean\n")
         out = self.run_hook("session_start.py", {"cwd": self.folder}).stdout
         self.assertIn("lack: Plane project, Test command", out)
+
+    def test_session_start_names_strata_only_when_on(self):
+        event = {"cwd": self.folder}
+        self.write_agents(AGENTS)
+        self.assertNotIn("strata_run.py", self.run_hook("session_start.py", event).stdout)
+        self.write_agents(AGENTS.replace("- No-test-run", "- Strata delegation: smart\n- No-test-run"))
+        out = self.run_hook("session_start.py", event).stdout
+        self.assertIn("Strata delegation: smart", out)
+        self.assertIn("delegate-to-strata", out)
+        self.assertIn(os.path.join(HOOKS, "strata_run.py"), out)
+        self.write_agents(AGENTS.replace("- No-test-run", "- Strata delegation: always\n- No-test-run"))
+        out = self.run_hook("session_start.py", event).stdout
+        self.assertIn("Strata delegation: off", out)
+        self.assertIn("not a known value", out)
+        self.assertNotIn("strata_run.py", out)
 
 
 if __name__ == "__main__":

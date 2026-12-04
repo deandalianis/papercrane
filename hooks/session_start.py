@@ -8,9 +8,30 @@ import os
 import sys
 
 from pause_state import notice_for as pause_notice
-from workflow_settings import load_settings, missing_settings, plane_key
+from workflow_settings import (
+    STRATA_MODES, STRATA_SETTING, load_settings, missing_settings, plane_key, strata_mode,
+)
 
 PAUSE_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pause_state.py")
+STRATA_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "strata_run.py")
+
+STRATA_RULE = """
+Strata delegation: {mode}. Coding pieces may go to the local Strata model; use the
+delegate-to-strata skill. Its runner:
+  python "{strata_tool}" check | run
+"""
+
+
+def strata_notice(settings):
+    """The rule about Strata delegation, or "" when it is off and not set."""
+    mode = strata_mode(settings)
+    if mode != "off":
+        return STRATA_RULE.format(mode=mode, strata_tool=STRATA_TOOL)
+    value = settings.get(STRATA_SETTING, "").strip()
+    if value and value.split()[0].lower() != "off":
+        return '\nStrata delegation: off ("%s" is not a known value: %s).\n' % (
+            value, ", ".join(STRATA_MODES))
+    return ""
 
 RULES = """\
 This project uses the dean-agent-workflow plugin (its AGENTS.md has a "Workflow
@@ -79,6 +100,7 @@ def main():
         shared=settings.get("Shared files") or "AGENTS.md, README.md",
         pause_tool=PAUSE_TOOL,
     )
+    text += strata_notice(settings)
     missing = missing_settings(settings)
     if missing:
         text += (
