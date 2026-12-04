@@ -53,9 +53,12 @@ plain words:
   data, and when; ask it for nothing else that needs a command;
 - what you found when you looked into it, including any web research (Strata cannot
   search the web: search yourself and put the findings in the brief);
-- the domains it may fetch pages from, if any;
-- that it must not commit, must not change the tests unless told to, and must stop
-  when the tests pass.
+- the domains it may fetch pages from, if any.
+
+The runner ends every brief with the commands Strata may run and its standing worker
+rules: read before editing, keep edits small, leave the tests alone unless told,
+never commit, stop when the tests pass, and end with a short summary. Do not repeat
+them; add a rule to the brief only when the piece needs something else.
 
 ## Run Strata
 

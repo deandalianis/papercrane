@@ -18,7 +18,7 @@ sys.path.insert(0, HOOKS)
 
 import strata_run  # noqa: E402
 from strata_run import (  # noqa: E402
-    acquire_lock, brief_with_commands, build_command, build_env, check_strata, release_lock,
+    WORKER_RULES, acquire_lock, brief_with_commands, build_command, build_env, check_strata, release_lock,
     run,
 )
 
@@ -136,6 +136,12 @@ class CommandTest(unittest.TestCase):
         self.assertIn("- `python t.py`", text)
         self.assertIn("- `npm test` followed by any arguments", text)
         self.assertIn("- `git diff`", text)
+
+    def test_brief_ends_with_the_worker_rules(self):
+        text = brief_with_commands("Do it.\n", "python t.py")
+        self.assertTrue(text.endswith(WORKER_RULES))
+        self.assertLess(text.index("## Commands you can run"), text.index("## How to work"))
+        self.assertIn("Do not commit", WORKER_RULES)
 
     def test_command_without_domains_has_no_webfetch(self):
         cmd = build_command(["claude"], "t", [])

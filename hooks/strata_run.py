@@ -9,8 +9,8 @@ Both print one JSON object. `run` starts the headless Claude Code CLI against St
 in DIR, with the brief on stdin and only these tools: Read, Glob, Grep, Edit and Write
 inside DIR; Bash for the test command, each --allow-command (exactly as written, or
 any arguments after a command that ends in ":*") and the read-only `git status` and
-`git diff`; and WebFetch for the named domains. The brief gets a closing note that
-lists those commands. Only
+`git diff`; and WebFetch for the named domains. The brief gets closing notes that
+list those commands and the standing worker rules. Only
 one run at a time. A run has no time limit unless --timeout-minutes gives one; a run
 past that limit is stopped.
 
@@ -155,8 +155,20 @@ def build_command(cli, test_command, fetch_domains, effort="medium", commands=()
     ]
 
 
+WORKER_RULES = """## How to work
+
+- Read a file before you change it, and change only what the task needs.
+- Make small edits with Edit; use Write only for a new file.
+- Do not change the tests unless the task says so.
+- Do not commit, and run no git command but `git status` and `git diff`.
+- Run the test command after your changes. When the tests pass, stop.
+- If you cannot finish, stop and say what blocked you instead of guessing.
+- End with a short summary: what you changed, in which files, and the test result.
+"""
+
+
 def brief_with_commands(brief, test_command, commands=()):
-    """The brief with a closing note on the commands Strata may run."""
+    """The brief with closing notes: the commands Strata may run and the worker rules."""
     lines = []
     for command in run_commands(test_command, commands):
         if command.endswith(":*"):
@@ -164,7 +176,7 @@ def brief_with_commands(brief, test_command, commands=()):
         else:
             lines.append("- `%s`" % command)
     return (brief.rstrip() + "\n\n## Commands you can run\n\nFrom the worktree folder, only "
-            "these; any other command is refused:\n\n" + "\n".join(lines) + "\n")
+            "these; any other command is refused:\n\n" + "\n".join(lines) + "\n\n" + WORKER_RULES)
 
 
 def build_env(environ, url, model, context, config):
