@@ -11,7 +11,9 @@ HOOKS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HOOKS)
 
 from guard_git import check  # noqa: E402
-from workflow_settings import parse_settings, plane_key, strata_mode  # noqa: E402
+from workflow_settings import (  # noqa: E402
+    parse_settings, plane_key, strata_commands, strata_mode,
+)
 
 AGENTS = """# Guide
 
@@ -28,6 +30,12 @@ AGENTS = """# Guide
 
 
 class SettingsTest(unittest.TestCase):
+    def test_strata_commands(self):
+        self.assertEqual(strata_commands({}), [])
+        self.assertEqual(
+            strata_commands({"Strata commands": "`npm run format`, `npm test:*` (web)"}),
+            ["npm run format", "npm test:*"])
+
     def test_strata_mode(self):
         self.assertEqual(strata_mode({}), "off")
         self.assertEqual(strata_mode({"Strata delegation": "Smart"}), "smart")
@@ -308,6 +316,12 @@ class HookProcessTest(unittest.TestCase):
         self.assertIn("Strata delegation: smart", out)
         self.assertIn("delegate-to-strata", out)
         self.assertIn(os.path.join(HOOKS, "strata_run.py"), out)
+        self.assertNotIn("--allow-command", out)
+        self.write_agents(AGENTS.replace(
+            "- No-test-run",
+            "- Strata delegation: smart\n- Strata commands: `npm run lint`\n- No-test-run"))
+        out = self.run_hook("session_start.py", event).stdout
+        self.assertIn('Pass each Strata command as --allow-command: "npm run lint"', out)
         self.write_agents(AGENTS.replace("- No-test-run", "- Strata delegation: always\n- No-test-run"))
         out = self.run_hook("session_start.py", event).stdout
         self.assertIn("Strata delegation: off", out)

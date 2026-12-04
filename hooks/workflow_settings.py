@@ -87,6 +87,7 @@ def missing_settings(settings):
 
 STRATA_MODES = ("off", "smart", "strata-first")
 STRATA_SETTING = "Strata delegation"
+STRATA_COMMANDS_SETTING = "Strata commands"
 
 
 def strata_mode(settings):
@@ -97,6 +98,18 @@ def strata_mode(settings):
     match = re.match(r"\s*([A-Za-z-]+)", settings.get(STRATA_SETTING, ""))
     word = match.group(1).lower() if match else ""
     return word if word in STRATA_MODES else "off"
+
+
+def strata_commands(settings):
+    """The commands the "Strata commands" setting lists, each in backticks.
+
+    A single command has lost its backticks in parse_settings, so a value without any
+    is one command.
+    """
+    value = settings.get(STRATA_COMMANDS_SETTING, "").strip()
+    if "`" not in value:
+        return [value] if value else []
+    return [c.strip() for c in re.findall(r"`([^`]+)`", value) if c.strip()]
 
 
 def plane_key(settings):

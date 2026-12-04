@@ -90,7 +90,12 @@ a local model server, to spend fewer Claude tokens. Add to its Workflow settings
 
 ```markdown
 - Strata delegation: smart
+- Strata commands: `npm --prefix web run format`, `npm --prefix web test:*`
 ```
+
+"Strata commands" is optional: the commands Strata may run besides the test command,
+from the repository folder, such as formatting, lint or regenerating data. Each runs
+exactly as written; one ending in `:*` also lets Strata add arguments after it.
 
 `off` (the default) changes nothing. `smart` lets Claude judge, piece by piece, what
 Strata is likely to get right. `strata-first` sends the coding of every easy or medium
@@ -100,9 +105,11 @@ Claude does it.
 
 Strata must be running with a model loaded, at `http://127.0.0.1:47831` (set
 `STRATA_BASE_URL` otherwise). `hooks/strata_run.py` runs the Claude Code CLI against
-it, one run at a time, with no time limit unless `--timeout-minutes` sets one, with only these tools: reading files,
-editing files in the worktree, the project's test command, and fetching pages from
-domains the brief names. Its own settings and history live in
+it, one run at a time, with no time limit unless `--timeout-minutes` sets one, with only
+these tools: reading files, editing files in the worktree, the project's test command,
+the "Strata commands" (`--allow-command`), the read-only `git status` and `git diff`,
+and fetching pages from domains the brief names. The brief ends with the list of
+commands it may run. Strata makes no worktrees and runs no other git command. Its own settings and history live in
 `~/.claude-strata-runner` (`STRATA_CONFIG_DIR`); it refuses to run when that folder's
 `settings.json` sets permissions, hooks or plugins, since those would widen Strata's
 tools. Claude picks a reasoning effort for each run (`--effort low`,
@@ -113,7 +120,8 @@ Checked against Strata on 2026-12-04: writing outside the worktree was refused, 
 so was the test command chained to `git commit`. Claude Code still lets read-only
 commands such as `git status` through.
 
-This is not a sandbox: the test command runs code Strata wrote, with your rights, and
+This is not a sandbox: the test command and the Strata commands run code Strata wrote,
+with your rights, so list only commands you would let it run unwatched; and
 a fetched page could try to steer it.
 
 ## Tests

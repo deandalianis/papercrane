@@ -9,7 +9,8 @@ import sys
 
 from pause_state import notice_for as pause_notice
 from workflow_settings import (
-    STRATA_MODES, STRATA_SETTING, load_settings, missing_settings, plane_key, strata_mode,
+    STRATA_MODES, STRATA_SETTING, load_settings, missing_settings, plane_key, strata_commands,
+    strata_mode,
 )
 
 PAUSE_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pause_state.py")
@@ -26,7 +27,12 @@ def strata_notice(settings):
     """The rule about Strata delegation, or "" when it is off and not set."""
     mode = strata_mode(settings)
     if mode != "off":
-        return STRATA_RULE.format(mode=mode, strata_tool=STRATA_TOOL)
+        rule = STRATA_RULE.format(mode=mode, strata_tool=STRATA_TOOL)
+        commands = strata_commands(settings)
+        if commands:
+            rule += "Pass each Strata command as --allow-command: %s\n" % ", ".join(
+                '"%s"' % command for command in commands)
+        return rule
     value = settings.get(STRATA_SETTING, "").strip()
     if value and value.split()[0].lower() != "off":
         return '\nStrata delegation: off ("%s" is not a known value: %s).\n' % (

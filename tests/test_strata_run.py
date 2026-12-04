@@ -18,7 +18,8 @@ sys.path.insert(0, HOOKS)
 
 import strata_run  # noqa: E402
 from strata_run import (  # noqa: E402
-    acquire_lock, build_command, build_env, check_strata, release_lock, run,
+    acquire_lock, brief_with_commands, build_command, build_env, check_strata, release_lock,
+    run,
 )
 
 FAKE_CLI = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_claude.py")]
@@ -118,6 +119,23 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(value_after(build_command(["claude"], "t", [], effort="high"), "--effort"), "high")
         with self.assertRaises(ValueError):
             build_command(["claude"], "t", [], effort="huge")
+
+    def test_command_allows_listed_commands_and_read_only_git(self):
+        cmd = build_command(["claude"], "t", [], commands=["npm run format", "npm test:*", "t"])
+        allowed = values_after(cmd, "--allowedTools")
+        for rule in ("Bash(t)", "Bash(npm run format)", "Bash(npm test:*)",
+                     "Bash(git status)", "Bash(git diff)"):
+            self.assertIn(rule, allowed)
+        self.assertEqual(allowed.count("Bash(t)"), 1)
+        self.assertNotIn("Bash(git commit)", allowed)
+        self.assertFalse(any("worktree" in rule for rule in allowed))
+
+    def test_brief_ends_with_the_commands(self):
+        text = brief_with_commands("Do it.\n", "python t.py", ["npm test:*"])
+        self.assertTrue(text.startswith("Do it.\n\n## Commands you can run"))
+        self.assertIn("- `python t.py`", text)
+        self.assertIn("- `npm test` followed by any arguments", text)
+        self.assertIn("- `git diff`", text)
 
     def test_command_without_domains_has_no_webfetch(self):
         cmd = build_command(["claude"], "t", [])

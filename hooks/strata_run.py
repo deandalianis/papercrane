@@ -2,19 +2,23 @@
 
     python strata_run.py check
     python strata_run.py run --worktree DIR --brief-file FILE --test-command CMD
-                             [--fetch-domain DOMAIN]... [--timeout-minutes N]
-                             [--effort low|medium|high|max]
+                             [--allow-command CMD]... [--fetch-domain DOMAIN]...
+                             [--timeout-minutes N] [--effort low|medium|high|max]
 
 Both print one JSON object. `run` starts the headless Claude Code CLI against Strata
 in DIR, with the brief on stdin and only these tools: Read, Glob, Grep, Edit and Write
-inside DIR, Bash for the test command only, and WebFetch for the named domains. Only
+inside DIR; Bash for the test command, each --allow-command (exactly as written, or
+any arguments after a command that ends in ":*") and the read-only `git status` and
+`git diff`; and WebFetch for the named domains. The brief gets a closing note that
+lists those commands. Only
 one run at a time. A run has no time limit unless --timeout-minutes gives one; a run
 past that limit is stopped.
 
 Exit codes: 0 done (or Strata ready), 1 failed or timed out, 2 bad arguments,
 3 busy or Strata unavailable.
 
-This is not a sandbox: the test command runs code Strata wrote, with your rights.
+This is not a sandbox: the test command and the allowed commands run code Strata
+wrote, with your rights.
 """
 
 import argparse
@@ -110,12 +114,31 @@ def find_cli():
     return copies[-1] if copies else None
 
 
-def build_command(cli, test_command, fetch_domains, effort="medium"):
-    """The CLI command line for one run; the brief goes in on stdin, not here."""
+# Read-only commands every run may use, to see what it has changed.
+GIT_COMMANDS = ("git status", "git diff")
+
+
+def run_commands(test_command, commands=()):
+    """Every command Strata may run, the test command first, without duplicates."""
+    found = []
+    for command in (test_command, *commands, *GIT_COMMANDS):
+        command = command.strip()
+        if command and command not in found:
+            found.append(command)
+    return found
+
+
+def build_command(cli, test_command, fetch_domains, effort="medium", commands=()):
+    """The CLI command line for one run; the brief goes in on stdin, not here.
+
+    A command ending in ":*" lets Strata add arguments after it; any other runs only
+    exactly as written.
+    """
     if effort not in EFFORTS:
         raise ValueError("unknown effort %r: use %s" % (effort, ", ".join(EFFORTS)))
     tools = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"]
-    allowed = ["Read", "Glob", "Grep", "Edit(./**)", "Write(./**)", "Bash(%s)" % test_command]
+    allowed = ["Read", "Glob", "Grep", "Edit(./**)", "Write(./**)"]
+    allowed += ["Bash(%s)" % command for command in run_commands(test_command, commands)]
     if fetch_domains:
         tools.append("WebFetch")
         allowed += ["WebFetch(domain:%s)" % domain for domain in fetch_domains]
@@ -130,6 +153,18 @@ def build_command(cli, test_command, fetch_domains, effort="medium"):
         "--disable-slash-commands",
         "--setting-sources", "user",
     ]
+
+
+def brief_with_commands(brief, test_command, commands=()):
+    """The brief with a closing note on the commands Strata may run."""
+    lines = []
+    for command in run_commands(test_command, commands):
+        if command.endswith(":*"):
+            lines.append("- `%s` followed by any arguments" % command[:-2])
+        else:
+            lines.append("- `%s`" % command)
+    return (brief.rstrip() + "\n\n## Commands you can run\n\nFrom the worktree folder, only "
+            "these; any other command is refused:\n\n" + "\n".join(lines) + "\n")
 
 
 def build_env(environ, url, model, context, config):
@@ -287,7 +322,7 @@ def _report(status, summary, started, changed=(), turns=0, denied=()):
 
 
 def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_s=None,
-        effort="medium"):
+        effort="medium", commands=()):
     """One Strata run in the worktree; returns the result dict (see the module docstring).
 
     timeout_s None means no time limit: the run goes on until the CLI finishes.
@@ -314,7 +349,7 @@ def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_
             "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
         try:
             process = subprocess.Popen(
-                build_command(cli, test_command, fetch_domains, effort), cwd=worktree,
+                build_command(cli, test_command, fetch_domains, effort, commands), cwd=worktree,
                 env=build_env(os.environ, url, strata["model"], strata["context"], config),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, encoding="utf-8", errors="replace", **options,
@@ -323,7 +358,8 @@ def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_
             return _report("failed", "Could not start the CLI: %s" % error, started)
         timed_out = False
         try:
-            output, errors = process.communicate(brief, timeout=timeout_s)
+            output, errors = process.communicate(
+                brief_with_commands(brief, test_command, commands), timeout=timeout_s)
         except subprocess.TimeoutExpired:
             timed_out = True
             _kill_tree(process)
@@ -355,6 +391,7 @@ def main(argv):
     start.add_argument("--worktree", required=True)
     start.add_argument("--brief-file", required=True)
     start.add_argument("--test-command", required=True)
+    start.add_argument("--allow-command", action="append", default=[])
     start.add_argument("--fetch-domain", action="append", default=[])
     start.add_argument("--timeout-minutes", type=float, default=None)
     start.add_argument("--effort", choices=EFFORTS, default="medium")
@@ -379,7 +416,7 @@ def main(argv):
         result = run(os.path.abspath(args.worktree), brief, args.test_command, args.fetch_domain,
                      [cli] if isinstance(cli, str) else cli, base_url(), config_dir(),
                      timeout_s=int(args.timeout_minutes * 60) if args.timeout_minutes else None,
-                     effort=args.effort)
+                     effort=args.effort, commands=args.allow_command)
     print(json.dumps(result))
     return EXIT_CODES[result["status"]]
 

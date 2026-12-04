@@ -49,6 +49,8 @@ plain words:
 - the task, and the piece's own "Done when" points;
 - the files to read and the files to change;
 - the test command, and that the tests must pass;
+- which of the commands it may run (below) to use, such as formatting or regenerating
+  data, and when; ask it for nothing else that needs a command;
 - what you found when you looked into it, including any web research (Strata cannot
   search the web: search yourself and put the findings in the brief);
 - the domains it may fetch pages from, if any;
@@ -61,8 +63,17 @@ The runner's full path is in the session rules.
 
 ```
 python "<plugin>/hooks/strata_run.py" check
-python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <brief> --test-command "<test command>" [--effort low|medium|high] [--fetch-domain <domain>]...
+python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <brief> --test-command "<test command>" [--allow-command "<command>"]... [--effort low|medium|high] [--fetch-domain <domain>]...
 ```
+
+- Strata may run only the test command, `git status`, `git diff` and each
+  `--allow-command`, from the worktree folder. Pass every command the "Strata
+  commands" setting lists (the session rules show them), so it can format, lint or
+  regenerate files itself; leave out one the piece must not run. A command runs
+  exactly as written, unless it ends in `:*`, which lets Strata add arguments. The
+  runner adds the list to the end of the brief.
+- Strata cannot make worktrees, commit or run any other git command: those stay
+  yours.
 
 - Pass `--effort` for how much Strata should think, by the piece, not the item:
   `low` for a mechanical change (a rename, a text or data change, code you spelled
@@ -85,6 +96,7 @@ python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <br
 - `denied_tools` shows what Strata tried and was refused. Repeated refusals mean the
   brief is missing something.
 - Run the test command yourself. Strata's word that the tests pass is not enough.
+- Run the project's format and lint checks yourself too, even when Strata ran them.
 - Then go on as usual: commit, and `review-work` before merging.
 
 ## When a piece fails
