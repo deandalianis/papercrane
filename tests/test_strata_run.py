@@ -3,14 +3,23 @@
 import http.server
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
+import time
 import unittest
 
 HOOKS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks")
 sys.path.insert(0, HOOKS)
 
-from strata_run import build_command, build_env, check_strata  # noqa: E402
+import strata_run  # noqa: E402
+from strata_run import (  # noqa: E402
+    acquire_lock, build_command, build_env, check_strata, release_lock, run,
+)
+
+FAKE_CLI = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_claude.py")]
 
 STRATA_MODELS = {"object": "list", "data": [{
     "id": "iq3_s", "object": "model", "status": {"value": "loaded"},
@@ -112,6 +121,89 @@ class CommandTest(unittest.TestCase):
             self.assertEqual(env[key], "iq3_s")
         self.assertEqual(env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "131072")
         self.assertEqual(env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "131072")
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+        self.tree = os.path.join(self.base, "tree")
+        os.makedirs(self.tree)
+        subprocess.run(["git", "init", "-q", self.tree], check=True)
+        self.config = os.path.join(self.base, "config")
+        self.lock = os.path.join(self.config, "strata-run.lock")
+        strata = FakeStrata(STRATA_MODELS)
+        self.addCleanup(strata.close)
+        self.url = strata.url
+
+    def go(self, brief, url=None, timeout_s=60):
+        return run(self.tree, brief, "python -m unittest", [], FAKE_CLI,
+                   url or self.url, self.config, timeout_s=timeout_s)
+
+    def test_run_reports_changed_files(self):
+        result = self.go("write a.txt")
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(result["changed_files"], ["a.txt"])
+        self.assertEqual(result["turns"], 2)
+
+    def test_error_result_is_failed(self):
+        self.assertEqual(self.go("error")["status"], "failed")
+
+    def test_unparseable_output_is_failed(self):
+        result = self.go("garbage")
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("not json", result["summary"])
+
+    def test_denials_are_reported(self):
+        self.assertEqual(self.go("deny")["denied_tools"], ["Bash"])
+
+    def test_timeout_stops_the_run(self):
+        started = time.monotonic()
+        result = self.go("sleep 30", timeout_s=2)
+        self.assertEqual(result["status"], "timeout")
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_second_run_is_busy(self):
+        self.assertTrue(acquire_lock(self.lock))
+        self.addCleanup(release_lock, self.lock)
+        result = self.go("write a.txt")
+        self.assertEqual(result["status"], "busy")
+        self.assertFalse(os.path.exists(os.path.join(self.tree, "a.txt")))
+
+    def test_stale_lock_is_taken_over(self):
+        os.makedirs(self.config, exist_ok=True)
+        with open(self.lock, "w") as handle:
+            handle.write("999999999")
+        self.assertEqual(self.go("write a.txt")["status"], "done")
+
+    def test_strata_down_is_unavailable(self):
+        result = self.go("write a.txt", url="http://127.0.0.1:1")
+        self.assertEqual(result["status"], "unavailable")
+        self.assertFalse(os.path.exists(os.path.join(self.tree, "a.txt")))
+
+    def test_lock_released_after_failure(self):
+        self.go("error")
+        self.assertTrue(acquire_lock(self.lock))
+        release_lock(self.lock)
+
+    def test_main_exit_codes(self):
+        brief = os.path.join(self.base, "brief.txt")
+        os.environ["STRATA_BASE_URL"] = self.url
+        os.environ["STRATA_CONFIG_DIR"] = self.config
+        self.addCleanup(os.environ.pop, "STRATA_BASE_URL", None)
+        self.addCleanup(os.environ.pop, "STRATA_CONFIG_DIR", None)
+        original = strata_run.find_cli
+        strata_run.find_cli = lambda: FAKE_CLI
+        self.addCleanup(setattr, strata_run, "find_cli", original)
+        args = ["run", "--worktree", self.tree, "--brief-file", brief, "--test-command", "t"]
+        for text, code in (("write b.txt", 0), ("error", 1)):
+            with open(brief, "w", encoding="utf-8") as handle:
+                handle.write(text)
+            self.assertEqual(strata_run.main(args), code)
+        self.assertTrue(acquire_lock(self.lock))
+        self.addCleanup(release_lock, self.lock)
+        self.assertEqual(strata_run.main(args), 3)
+        self.assertEqual(strata_run.main(["run"]), 2)
 
 
 if __name__ == "__main__":

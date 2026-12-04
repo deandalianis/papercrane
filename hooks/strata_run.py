@@ -15,11 +15,16 @@ Exit codes: 0 done (or Strata ready), 1 failed or timed out, 2 bad arguments,
 This is not a sandbox: the test command runs code Strata wrote, with your rights.
 """
 
+import argparse
 import glob
 import json
 import os
 import re
 import shutil
+import signal
+import subprocess
+import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -119,3 +124,190 @@ def build_env(environ, url, model, context, config):
         "API_TIMEOUT_MS": "1800000",
     })
     return env
+
+
+def _pid_running(pid):
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        try:
+            return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259
+        finally:
+            kernel.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def acquire_lock(path):
+    """Take the one-run-at-a-time lock; a lock whose process is gone is taken over."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    for _attempt in range(2):
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                with open(path, encoding="utf-8") as existing:
+                    owner = int(existing.read().strip() or 0)
+            except (OSError, ValueError):
+                owner = 0
+            if _pid_running(owner):
+                return False
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            continue
+        with os.fdopen(handle, "w", encoding="utf-8") as lock:
+            lock.write(str(os.getpid()))
+        return True
+    return False
+
+
+def release_lock(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def _changed_paths(worktree):
+    """`git status --porcelain` lines for the worktree, untracked files one by one."""
+    out = subprocess.run(
+        ["git", "-C", worktree, "status", "--porcelain", "--untracked-files=all"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+    ).stdout
+    return [line for line in out.splitlines() if line.strip()]
+
+
+def _path_of(line):
+    path = line[3:].split(" -> ")[-1].strip()
+    return path[1:-1] if path.startswith('"') and path.endswith('"') else path
+
+
+def _kill_tree(process):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                       capture_output=True, check=False)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def _parse_result(output):
+    for line in reversed(output.splitlines()):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("type") == "result":
+            return data
+    return None
+
+
+def _report(status, summary, started, changed=(), turns=0, denied=()):
+    return {
+        "status": status, "summary": summary, "changed_files": list(changed),
+        "seconds": int(time.monotonic() - started), "turns": turns, "denied_tools": list(denied),
+    }
+
+
+def run(worktree, brief, test_command, fetch_domains, cli, url, config, timeout_s=1800):
+    """One Strata run in the worktree; returns the result dict (see the module docstring)."""
+    started = time.monotonic()
+    strata = check_strata(url)
+    if not strata["ok"]:
+        return _report("unavailable", strata["reason"], started)
+    lock = os.path.join(config, "strata-run.lock")
+    if not acquire_lock(lock):
+        return _report("busy", "Another Strata run is going.", started)
+    try:
+        before = set(_changed_paths(worktree))
+        options = {"start_new_session": True} if os.name != "nt" else {
+            "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        process = subprocess.Popen(
+            build_command(cli, test_command, fetch_domains), cwd=worktree,
+            env=build_env(os.environ, url, strata["model"], strata["context"], config),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace", **options,
+        )
+        timed_out = False
+        try:
+            output, errors = process.communicate(brief, timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            _kill_tree(process)
+            output, errors = process.communicate()
+        changed = sorted({_path_of(line) for line in set(_changed_paths(worktree)) - before})
+        if timed_out:
+            return _report("timeout", "Stopped after %d seconds." % timeout_s, started, changed)
+        data = _parse_result(output or "")
+        if data is None:
+            tail = ((output or "") + (errors or "")).strip()[-2000:]
+            return _report("failed", "No result from the CLI: " + tail, started, changed)
+        denied = [d.get("tool_name", "?") for d in data.get("permission_denials") or []
+                  if isinstance(d, dict)]
+        status = "failed" if data.get("is_error") or process.returncode else "done"
+        return _report(status, str(data.get("result", "")), started, changed,
+                       int(data.get("num_turns") or 0), denied)
+    finally:
+        release_lock(lock)
+
+
+EXIT_CODES = {"done": 0, "failed": 1, "timeout": 1, "busy": 3, "unavailable": 3}
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="strata_run.py")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check")
+    start = commands.add_parser("run")
+    start.add_argument("--worktree", required=True)
+    start.add_argument("--brief-file", required=True)
+    start.add_argument("--test-command", required=True)
+    start.add_argument("--fetch-domain", action="append", default=[])
+    start.add_argument("--timeout-minutes", type=float, default=30)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit:
+        return 2
+    if args.command == "check":
+        result = check_strata(base_url())
+        print(json.dumps(result))
+        return 0 if result["ok"] else 3
+    try:
+        with open(args.brief_file, encoding="utf-8-sig") as handle:
+            brief = handle.read()
+    except OSError as error:
+        print(json.dumps({"status": "failed", "summary": "Cannot read the brief: %s" % error}))
+        return 2
+    cli = find_cli()
+    if cli is None:
+        result = _report("unavailable", "The Claude Code CLI was not found.", time.monotonic())
+    else:
+        result = run(os.path.abspath(args.worktree), brief, args.test_command, args.fetch_domain,
+                     [cli] if isinstance(cli, str) else cli, base_url(), config_dir(),
+                     timeout_s=int(args.timeout_minutes * 60))
+    print(json.dumps(result))
+    return EXIT_CODES[result["status"]]
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main(sys.argv[1:]))
