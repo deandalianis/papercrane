@@ -5,8 +5,9 @@ Refuses, with exit code 2 and a reason on stderr:
 - git stash (other than list and show), because all worktrees share one stash;
 - a forced push, a push with --mirror, or a push that deletes main;
 - git update-ref -d of main;
-- git branch -D, a forced branch delete, or moving main with git branch -f/--force/-M/-C;
-- git worktree remove --force;
+- git branch -D or a forced branch delete of anything but an item branch
+  (<key>-<number>-...), and moving main with git branch -f/--force/-M/-C;
+  (git worktree remove --force is allowed: archive-session checks for files first);
 - git worktree add while the project, or the item the branch is for, is paused
   (pause-work skill);
 - git -c alias.* (or --config-env alias.*), which could hide any of the above;
@@ -396,23 +397,20 @@ def _check_git(sub, args, folder, heredocs, key, in_main_folder, read_file,
     if sub == "branch":
         delete = "--delete" in args or _short_flag(args, "d")
         forced = "--force" in args or _short_flag(args, "f")
-        if _short_flag(args, "D") or (delete and forced):
-            return (
-                "Do not force-delete a branch. Set its upstream to origin/main and "
-                "use git branch -d, which refuses unmerged work."
-            )
         names = _positional(args, ("-u", "--set-upstream-to"))
+        if _short_flag(args, "D") or (delete and forced):
+            item = re.compile(re.escape(key) + r"-\d+(-|$)", re.I)
+            if not names or not all(item.match(n) for n in names):
+                return (
+                    "Force-delete only item branches (" + key.lower() + "-<number>-...), "
+                    "after archive-session's checks. For any other branch, set its "
+                    "upstream to origin/main and use git branch -d, or ask the owner."
+                )
         renaming = _short_flag(args, "M") or _short_flag(args, "C")
         if (forced and names[:1] == ["main"]) or (renaming and names[-1:] == ["main"]):
             return (
                 "Never move or overwrite main with git branch. main changes only by "
                 "merging an item branch (merge-branch skill)."
-            )
-    if sub == "worktree" and args and args[0] == "remove":
-        if "--force" in args or _short_flag(args[1:], "f"):
-            return (
-                "Do not force-remove a worktree. Check git status --short --ignored "
-                "in it, and tell the owner if files would be lost."
             )
     if sub in ("reset", "clean", "checkout", "restore") and in_main_folder(folder):
         if sub == "reset" and "--hard" in args:

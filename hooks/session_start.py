@@ -34,8 +34,8 @@ Core rules:
   If your item needs a change that belongs to another running item, say so instead
   of making it.
 - Code changes are reviewed by a fresh agent before merging (review-work). Merge by
-  rebasing on origin/main and pushing HEAD:main (merge-branch). Never force a push,
-  never git branch -D, never git worktree remove --force.
+  rebasing on origin/main and pushing HEAD:main (merge-branch). Never force a push.
+  Force-remove worktrees and force-delete item branches only as archive-session says.
 - Move an item to Done only when it is merged, all tests pass, every "Done when" point
   is checked and code was reviewed (finish-item). Then remove your worktree and hand
   over your session.

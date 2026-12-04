@@ -25,7 +25,7 @@ description: Use when a work item's work is merged into main, or is ready to mer
 After the merge, move out of the worktree (`cd` to the repository folder): nothing,
 including your own shell or session, may still be working inside it. If your session
 cannot move out of it, because it was started inside it, do not remove it: the chat
-that started you removes it, or the owner does.
+that started you removes it (`archive-session`).
 
 From the repository folder, with your own worktree folder and branch name:
 
@@ -43,8 +43,9 @@ repository folder is on `main`, check that the incoming files do not clash with 
 local changes, then bring it up to date with `git pull --ff-only`. Ask the owner
 before discarding any local change.
 
-If removing the worktree reports "Permission denied", Git has already deleted its files
-and forgotten it. Delete the empty folder once nothing uses it, and carry on.
+If Git refuses to remove the worktree, or says it "is not a working tree", or reports
+"Permission denied", follow step 3 of `archive-session`: it covers each case, and you
+run every command there yourself.
 
 ## Hand over the session
 

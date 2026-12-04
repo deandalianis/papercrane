@@ -23,38 +23,52 @@ finished session is not kept open "in case".
      lists no changed or untracked files, and nothing it lists as ignored (`!!`) is
      worth keeping. Build caches, such as `.godot/` or `node_modules/`, are not.
 2. Archive the session (`mcp__ccd_session_mgmt__archive_session`).
-3. Remove the worktrees and merged branches that are left, from the repository folder:
+3. Remove what it left yourself, from the repository folder. Never hand the owner a
+   cleanup command: everything here is yours to run. First see what is really there,
+   because a worktree may already be gone:
 
    ```
    git fetch origin
-   git worktree remove <worktree-folder>
+   git worktree prune
+   git worktree list --porcelain
+   ```
+
+   Then, for each worktree folder of the item:
+   - **Listed by Git:** `git worktree remove <worktree-folder>`. If Git refuses because
+     of untracked or changed files, or because the worktree is locked, and step 1
+     found nothing worth keeping, run `git worktree remove --force <worktree-folder>`
+     (twice `--force` for a locked one).
+   - **Not listed, and the folder is gone:** nothing to do.
+   - **Not listed, but the folder is still there:** Git already forgot it (this
+     happens when removing it reported "Permission denied"). If it is empty or holds
+     only build caches, delete the folder (`Remove-Item -Recurse <folder>` or
+     `rm -r <folder>`). If it holds anything else, leave it and tell the owner what is
+     in it.
+
+   Then remove the item's branches:
+
+   ```
    git branch -u origin/main <branch>
    git branch -d <branch>
    ```
 
-   Delete the branch on the remote too if it was pushed there
-   (`git push origin --delete <branch>`). If a worktree is already gone ("is not a
-   working tree"), run `git worktree prune` and carry on. If removing it reports
-   "Permission denied", Git has already deleted its files and forgotten it: delete the
-   empty folder once nothing uses it, and carry on.
+   and delete the branch on the remote too if it was pushed there
+   (`git push origin --delete <branch>`). If a branch is already gone, carry on.
 4. If the repository folder is on `main`, check that the incoming files do not clash
    with its local changes, then run `git pull --ff-only`. Ask the owner before
    discarding any local change.
 
 ## A Cancelled item
 
-A Cancelled item's branch is not merged, so `git branch -d` refuses it, and the
-workflow's hook refuses `git branch -D` and `git worktree remove --force`. Archive the
-session, then tell the owner which worktree and branch are left, what unmerged commits
-the branch has (`git log --oneline origin/main..<branch>`) and the commands that
-remove them, for the owner to run:
+A Cancelled item's branch is not merged, so `git branch -d` refuses it. Before
+deleting it, comment on the item with the branch's unmerged commits
+(`git log --oneline origin/main..<branch>`) and their last commit id, so the work can
+be found again. Then remove its worktree as step 3 says and delete the branch with
+`git branch -D <branch>`. The workflow's hook allows force-deleting item branches
+(`<key>-<number>-...`) only; ask the owner about any other branch.
 
-```
-git worktree remove --force <worktree-folder>
-git branch -D <branch>
-```
+If a check in step 1 fails, or something would lose files that look worth keeping,
+leave it as it is and tell the owner in one line what is left and why.
 
-If a check fails or a command refuses, leave what is left as it is and tell the owner.
-Never force it yourself.
-
-If your tool cannot archive sessions, tell the owner what is left.
+If your tool cannot archive sessions, tell the owner which session to archive; still
+remove the worktree and branches yourself once the session is no longer working.
