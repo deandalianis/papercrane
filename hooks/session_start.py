@@ -9,7 +9,7 @@ import sys
 
 from pause_state import notice_for as pause_notice
 from workflow_settings import (
-    STRATA_MODES, STRATA_SETTING, load_settings, missing_settings, plane_key, strata_commands,
+    STRATA_MODES, STRATA_SETTING, integration_branch, load_settings, missing_settings, plane_key, strata_commands,
     strata_mode,
 )
 
@@ -52,16 +52,17 @@ Test command: {test}
 Core rules:
 - Take only the item you were asked to do. Before starting it, use the pick-up-item
   skill: it checks the item is ready, moves it and makes your worktree.
-- Every item has its own branch and worktree, made from the latest origin/main outside
-  the repository folder. Never work in the repository folder itself, and never use
-  git stash (all worktrees share one stash).
+- Every item has its own branch and worktree, made from the latest
+  origin/{integration} outside the repository folder. Never work in the repository
+  folder itself, and never use git stash (all worktrees share one stash).
 - Every commit subject starts with its item: "[{key}-<number>] <summary>", one item per
   commit. If no item covers a change, ask for one before committing.
 - Other items run at the same time. Keep changes to shared files small ({shared}).
   If your item needs a change that belongs to another running item, say so instead
   of making it.
 - Code changes are reviewed by a fresh agent before merging (review-work). Merge by
-  rebasing on origin/main and pushing HEAD:main (merge-branch). Never force a push.
+  rebasing on origin/{integration} and pushing HEAD:{integration} (merge-branch). Never
+  force a push.{main_rule}
   Force-remove worktrees and force-delete item branches only as archive-session says.
 - Move an item to Done only when it is merged, all tests pass, every "Done when" point
   is checked and code was reviewed (finish-item). Then remove your worktree and hand
@@ -87,6 +88,11 @@ Core rules:
   python "{pause_tool}" status | pause | stopped | resume
 """
 
+MAIN_RULE = """
+  The integration branch is {integration}: where a skill or rule says main, read
+  {integration}. Never push to main: it changes only when the owner merges
+  {integration} into it by hand. The git hook refuses pushes to main."""
+
 
 def main():
     try:
@@ -99,12 +105,15 @@ def main():
     if settings is None:
         return 0
     key = plane_key(settings) or "KEY"
+    integration = integration_branch(settings)
     text = RULES.format(
         owner=settings.get("Owner") or "(not set)",
         key=key,
         test=settings.get("Test command") or "(not set)",
         shared=settings.get("Shared files") or "AGENTS.md, README.md",
         pause_tool=PAUSE_TOOL,
+        integration=integration,
+        main_rule=MAIN_RULE.format(integration=integration) if integration != "main" else "",
     )
     text += strata_notice(settings)
     missing = missing_settings(settings)

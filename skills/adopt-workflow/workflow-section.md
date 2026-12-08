@@ -9,6 +9,7 @@ plugin, follow this file.
 - Owner: <name of the person who decides; agents ask them>
 - Plane project: <IDENTIFIER>
 - Test command: `<command run from the repository folder>`
+- Integration branch: `<branch agents merge into>`   <leave this line out to use main; see adopt-workflow, "Integration branch">
 - No-test-run files: `*.md`
 - Shared files: `AGENTS.md`, `README.md`<, other files many items change>
 - Strata delegation: off   <off, smart or strata-first; see the delegate-to-strata skill>

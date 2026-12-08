@@ -12,7 +12,7 @@ sys.path.insert(0, HOOKS)
 
 from guard_git import check  # noqa: E402
 from workflow_settings import (  # noqa: E402
-    parse_settings, plane_key, strata_commands, strata_mode,
+    integration_branch, parse_settings, plane_key, strata_commands, strata_mode,
 )
 
 AGENTS = """# Guide
@@ -59,6 +59,18 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings["Owner"], "Dean")
         self.assertEqual(settings["Test command"], "*.md")
         self.assertNotIn("Later", settings)
+
+    def test_integration_branch(self):
+        self.assertEqual(integration_branch(parse_settings(AGENTS)), "main")
+        self.assertEqual(integration_branch({}), "main")
+        self.assertEqual(integration_branch(None), "main")
+        with_setting = AGENTS.replace("- No-test-run", "- Integration branch: `develop`\n- No-test-run")
+        self.assertEqual(integration_branch(parse_settings(with_setting)), "develop")
+        for value in ("`develop` (GitHub default)", "develop", "**develop**",
+                      "refs/heads/develop", "origin/develop"):
+            with self.subTest(value=value):
+                settings = parse_settings("## Workflow settings\n- Integration branch: %s\n" % value)
+                self.assertEqual(integration_branch(settings), "develop")
 
     def test_no_section_means_workflow_off(self):
         self.assertIsNone(parse_settings("# Guide\n\n## Other\n- Owner: x\n"))
@@ -224,6 +236,95 @@ class GuardTest(unittest.TestCase):
         self.assertIsNotNone(check('git commit -m "Add"', key_for))
 
 
+class IntegrationBranchGuardTest(unittest.TestCase):
+    """A project whose agents merge into develop; main changes only by the owner."""
+
+    def reason(self, command, integration="develop"):
+        return check(command, "PAPERPLANE", integration_for=integration)
+
+    def test_refuses_pushes_that_update_main(self):
+        for command in [
+            "git push origin HEAD:main",
+            "git push origin main",
+            "git push origin refs/heads/main",
+            "git push origin HEAD:refs/heads/main",
+            "git push origin develop:main",
+            "git push origin x:refs/heads/main",
+            "git push -u origin feature:main",
+            "git push origin --all",
+            "git push --branches origin",
+            "git push origin HEAD:develop main",
+            'bash -c "git push origin HEAD:main"',
+        ]:
+            with self.subTest(command=command):
+                reason = self.reason(command)
+                self.assertIsNotNone(reason)
+                self.assertIn("main", reason)
+
+    def test_main_reason_names_the_integration_branch(self):
+        reason = self.reason("git push origin HEAD:main")
+        self.assertIn("owner's manual merge", reason)
+        self.assertIn("HEAD:develop", reason)
+
+    def test_protects_the_integration_branch(self):
+        for command in [
+            "git push origin :develop",
+            "git push origin :refs/heads/develop",
+            "git push origin --delete develop",
+            "git push -d origin develop",
+            "git push --force origin HEAD:develop",
+            "git push origin +HEAD:develop",
+            "git branch -D develop",
+            "git branch -d develop",
+            "git branch --delete develop",
+            "git branch -f develop HEAD~1",
+            "git branch -M develop",
+            "git branch -m other -M develop",
+            "git update-ref -d refs/heads/develop",
+            "git update-ref refs/heads/develop HEAD~1",
+            "git update-ref refs/heads/main HEAD~1",
+            "git push origin :main",
+            "git push origin --delete main",
+            "git branch -f main HEAD~1",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.reason(command))
+
+    def test_messages_name_the_integration_branch(self):
+        self.assertIn("origin/develop", self.reason("git push --force origin HEAD:develop"))
+        self.assertIn("origin/develop", self.reason("git branch -D feature-x"))
+        self.assertIn("Never delete develop", self.reason("git push origin :develop"))
+
+    def test_allows_the_workflow_commands(self):
+        for command in [
+            "git push origin HEAD:develop",
+            "git push origin HEAD:refs/heads/develop",
+            "git push origin paperplane-12-map",
+            "git push -u origin HEAD",
+            "git push origin --delete paperplane-12-map",
+            "git fetch origin main",
+            "git rebase origin/develop",
+            "git checkout main",
+            "git branch -u origin/develop paperplane-12-map",
+            "git branch -d paperplane-12-map",
+            "git branch -D paperplane-12-map",
+            "git worktree add -b paperplane-12-map ../x-12 origin/develop",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(self.reason(command))
+
+    def test_without_the_setting_main_stays_the_integration_branch(self):
+        for command in ["git push origin HEAD:main", "git push origin main",
+                        "git push origin --all", "git push origin HEAD:develop",
+                        "git branch -d develop"]:
+            with self.subTest(command=command):
+                self.assertIsNone(self.reason(command, integration=None))
+        reason = self.reason("git push --force origin HEAD:main", integration=None)
+        self.assertIn("origin/main", reason)
+        self.assertIsNotNone(self.reason("git push origin :main", integration=None))
+        self.assertIsNotNone(self.reason("git branch -d main", integration=None))
+
+
 class HookProcessTest(unittest.TestCase):
     """Runs the hook scripts as Claude Code does: JSON on stdin."""
 
@@ -301,6 +402,29 @@ class HookProcessTest(unittest.TestCase):
         self.assertIn("[PAPERPLANE-<number>]", out)
         self.assertIn("Owner: Dean", out)
         self.assertNotIn("lack", out)
+
+    def test_guard_reads_the_integration_branch_setting(self):
+        self.write_agents(AGENTS)
+        self.assertEqual(self.guard("git push origin HEAD:main").returncode, 0)
+        self.write_agents(AGENTS.replace("- No-test-run", "- Integration branch: `develop`\n- No-test-run"))
+        result = self.guard("git push origin HEAD:main")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("push to develop", result.stderr.lower())
+        self.assertEqual(self.guard("git push origin HEAD:develop").returncode, 0)
+        self.assertEqual(self.guard("git push origin --delete develop").returncode, 2)
+
+    def test_session_start_names_the_integration_branch(self):
+        event = {"cwd": self.folder}
+        self.write_agents(AGENTS)
+        out = self.run_hook("session_start.py", event).stdout
+        self.assertIn("pushing HEAD:main", out)
+        self.assertNotIn("integration branch is", out)
+        self.write_agents(AGENTS.replace("- No-test-run", "- Integration branch: `develop`\n- No-test-run"))
+        out = self.run_hook("session_start.py", event).stdout
+        self.assertIn("origin/develop", out)
+        self.assertIn("pushing HEAD:develop", out)
+        self.assertIn("Never push to main", out)
+        self.assertNotIn("origin/main", out)
 
     def test_session_start_names_missing_settings(self):
         self.write_agents("## Workflow settings\n\n- Owner: Dean\n")

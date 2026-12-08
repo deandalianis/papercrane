@@ -5,6 +5,9 @@ description: Use when asked to work on a Plane work item (such as "do KEY-12" or
 
 # Pick up a work item
 
+`<integration>` below is the integration branch: the "Integration branch" Workflow
+setting, or `main` when it is unset.
+
 Take only the item you were asked to do. The project's AGENTS.md has a "Workflow
 settings" section: the Plane project key, the owner and the test command come from
 there. "The owner" below is the person it names. When this skill says to ask, ask the
@@ -34,21 +37,21 @@ Every item has its own branch and worktree, even if you seem to be alone, becaus
 other agents work in the same repository at the same time.
 
 - If your tool already started you in a separate worktree for this item, use it, but
-  first rebase it on `origin/main` (`git fetch origin`, `git rebase origin/main`) so
-  it starts from the latest `main`.
-- Otherwise, from the repository folder, make one from the latest `main`, outside the
+  first rebase it on `origin/<integration>` (`git fetch origin`, `git rebase origin/<integration>`) so
+  it starts from the latest `<integration>`.
+- Otherwise, from the repository folder, make one from the latest `<integration>`, outside the
   repository folder. Use the Plane key in lower case and the item number:
 
   ```
   git fetch origin
-  git worktree add -b <key>-<number>-<short-name> ../<repo-folder>-<number> origin/main
+  git worktree add -b <key>-<number>-<short-name> ../<repo-folder>-<number> origin/<integration>
   ```
 
   Then work only inside that folder: run commands there (`cd` into it, or
   `git -C <folder>`), and give file tools its paths.
 - If the folder or a branch for your item already exists and the item's comments do
   not name it as this item's, another agent may have it. Stop and ask.
-- Keep the repository folder itself on `main` and do not work in it. If it is on
+- Keep the repository folder itself on `<integration>` and do not work in it. If it is on
   another branch or has changes you did not make, leave it as it is.
 - Do not use `git stash`: all worktrees share one stash.
 

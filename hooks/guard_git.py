@@ -3,10 +3,15 @@
 Works only in a repository whose AGENTS.md has a "Workflow settings" section.
 Refuses, with exit code 2 and a reason on stderr:
 - git stash (other than list and show), because all worktrees share one stash;
-- a forced push, a push with --mirror, or a push that deletes main;
-- git update-ref -d of main;
+- a forced push, a push with --mirror, or a push that deletes main or the
+  integration branch;
+- when the project's integration branch (Workflow settings "Integration branch") is not
+  main: any push that updates main on a remote (main:main, HEAD:main, x:refs/heads/main,
+  --all, --branches), because main then changes only by the owner's own merge;
+- git update-ref of main or the integration branch (deleting or moving it);
 - git branch -D or a forced branch delete of anything but an item branch
-  (<key>-<number>-...), and moving main with git branch -f/--force/-M/-C;
+  (<key>-<number>-...), deleting main or the integration branch, and moving either
+  with git branch -f/--force/-M/-C;
   (git worktree remove --force is allowed: archive-session checks for files first);
 - git worktree add while the project, or the item the branch is for, is paused
   (pause-work skill);
@@ -35,7 +40,9 @@ import os
 import re
 import sys
 
-from workflow_settings import find_repository_root, load_settings, plane_key
+from workflow_settings import (
+    DEFAULT_INTEGRATION, find_repository_root, integration_branch, load_settings, plane_key,
+)
 
 _SEPARATORS = ";&|()`\n"
 _GLOBAL_WITH_VALUE = (
@@ -355,8 +362,41 @@ def _positional(args, with_value=()):
     return result
 
 
-def _names_main(args):
-    return any(a in ("main", "refs/heads/main") for a in args)
+def _protected(integration):
+    """The branches agents must never delete or move: main and the integration branch."""
+    return ["main"] + ([integration] if integration != "main" else [])
+
+
+def _branch_name(ref):
+    """The branch a ref names: refs/heads/x and heads/x give x."""
+    for prefix in ("refs/heads/", "heads/"):
+        if ref.startswith(prefix):
+            return ref[len(prefix):]
+    return ref
+
+
+def _names_any(args, branches):
+    return next((_branch_name(a) for a in args if _branch_name(a) in branches), None)
+
+
+_PUSH_WITH_VALUE = ("--repo", "-o", "--push-option", "--receive-pack", "--exec")
+
+
+def _push_destinations(args):
+    """The remote branches a push's refspecs update ("" for a refspec without a source).
+
+    A refspec without ":" updates the remote branch of the same name; HEAD alone is
+    left out, since its name depends on the checked-out branch.
+    """
+    refspecs = _positional(args, _PUSH_WITH_VALUE)[1:]
+    destinations = []
+    for spec in refspecs:
+        spec = spec.lstrip("+")
+        if ":" in spec:
+            destinations.append(_branch_name(spec.split(":", 1)[1]))
+        elif spec != "HEAD":
+            destinations.append(_branch_name(spec))
+    return destinations
 
 
 def _worktree_branch(args):
@@ -371,7 +411,8 @@ def _worktree_branch(args):
 
 
 def _check_git(sub, args, folder, heredocs, key, in_main_folder, read_file,
-               pause_reason=None):
+               pause_reason=None, integration=DEFAULT_INTEGRATION):
+    protected = _protected(integration)
     if sub == "worktree" and args and args[0] == "add" and pause_reason:
         reason = pause_reason(folder, _worktree_branch(args))
         if reason:
@@ -382,18 +423,34 @@ def _check_git(sub, args, folder, heredocs, key, in_main_folder, read_file,
         forced = any(a.startswith("--force") for a in args) or _short_flag(args, "f")
         if forced or any(a.startswith("+") for a in args):
             return (
-                "Never force a push. If the push to main was rejected, fetch, rebase "
-                "on origin/main and push again (merge-branch skill)."
+                "Never force a push. If the push to " + integration + " was rejected, "
+                "fetch, rebase on origin/" + integration + " and push again "
+                "(merge-branch skill)."
             )
         if "--mirror" in args:
             return "Never push with --mirror: it can overwrite or delete every branch on the remote."
         deleting = "--delete" in args or _short_flag(args, "d")
-        if any(a in (":main", ":refs/heads/main") for a in args) or (
-            deleting and _names_main(args)
-        ):
-            return "Never delete main on the remote."
-    if sub == "update-ref" and ("-d" in args or "--delete" in args) and _names_main(args):
-        return "Never delete main."
+        refspecs = _positional(args, _PUSH_WITH_VALUE)[1:]
+        removed = [_branch_name(r[1:]) for r in refspecs if r.startswith(":")]
+        if deleting:
+            removed += [_branch_name(r) for r in refspecs]
+        removed = next((r for r in removed if r in protected), None)
+        if removed:
+            return "Never delete " + removed + " on the remote."
+        if integration != "main" and not deleting:
+            all_branches = any(a in ("--all", "--branches") for a in args)
+            if all_branches or "main" in _push_destinations(args):
+                return (
+                    "Never push to main in this project: main changes only by the "
+                    "owner's manual merge of " + integration + ". Push to " + integration
+                    + " (git push origin HEAD:" + integration + ", merge-branch skill)."
+                )
+    if sub == "update-ref":
+        target = _names_any(_positional(args, ("-m",))[:1], protected)
+        if target and ("-d" in args or "--delete" in args):
+            return "Never delete " + target + "."
+        if target and "--stdin" not in args:
+            return "Never move " + target + " with git update-ref: it changes only by merging."
     if sub == "branch":
         delete = "--delete" in args or _short_flag(args, "d")
         forced = "--force" in args or _short_flag(args, "f")
@@ -404,14 +461,22 @@ def _check_git(sub, args, folder, heredocs, key, in_main_folder, read_file,
                 return (
                     "Force-delete only item branches (" + key.lower() + "-<number>-...), "
                     "after archive-session's checks. For any other branch, set its "
-                    "upstream to origin/main and use git branch -d, or ask the owner."
+                    "upstream to origin/" + integration + " and use git branch -d, or "
+                    "ask the owner."
                 )
+        if delete:
+            removed = _names_any(names, protected)
+            if removed:
+                return "Never delete " + removed + "."
         renaming = _short_flag(args, "M") or _short_flag(args, "C")
-        if (forced and names[:1] == ["main"]) or (renaming and names[-1:] == ["main"]):
-            return (
-                "Never move or overwrite main with git branch. main changes only by "
-                "merging an item branch (merge-branch skill)."
-            )
+        moved = (names[:1] if forced else []) + (names[-1:] if renaming else [])
+        moved = next((n for n in moved if _branch_name(n) in protected), None)
+        if moved:
+            if moved == "main" and integration != "main":
+                how = "main changes only by the owner's manual merge of " + integration + "."
+            else:
+                how = moved + " changes only by merging an item branch (merge-branch skill)."
+            return "Never move or overwrite " + moved + " with git branch. " + how
     if sub in ("reset", "clean", "checkout", "restore") and in_main_folder(folder):
         if sub == "reset" and "--hard" in args:
             return "Do not run git reset --hard in the repository folder. " + _MAIN_FOLDER
@@ -441,7 +506,7 @@ def _check_git(sub, args, folder, heredocs, key, in_main_folder, read_file,
 
 
 def check(command, key_for, in_main_folder=None, read_file=None, _depth=0,
-          pause_reason=None):
+          pause_reason=None, integration_for=None):
     """Return the reason to refuse command, or None to let it run.
 
     key_for(folder) gives the Plane key for the repository at folder (None means the
@@ -451,10 +516,15 @@ def check(command, key_for, in_main_folder=None, read_file=None, _depth=0,
     read_file(folder, path) returns a file's text or None (default: None).
     pause_reason(folder, branch) gives the reason a `git worktree add` of branch is
     refused while work is paused, or None (default: never refused).
+    integration_for(folder) gives the repository's integration branch; a plain string is
+    used for every folder (default: main).
     """
     if isinstance(key_for, str):
         fixed = key_for
         key_for = lambda _folder: fixed  # noqa: E731
+    if not callable(integration_for):
+        fixed_branch = integration_for or DEFAULT_INTEGRATION
+        integration_for = lambda _folder: fixed_branch  # noqa: E731
     in_main_folder = in_main_folder or (lambda _folder: False)
     read_file = read_file or (lambda _folder, _path: None)
     for words in split_commands(command):
@@ -462,7 +532,7 @@ def check(command, key_for, in_main_folder=None, read_file=None, _depth=0,
         if _depth < _MAX_DEPTH:
             for script in inner_scripts(program_words):
                 reason = check(script, key_for, in_main_folder, read_file, _depth + 1,
-                               pause_reason)
+                               pause_reason, integration_for)
                 if reason:
                     return reason
         parsed = parse_git(program_words)
@@ -483,7 +553,7 @@ def check(command, key_for, in_main_folder=None, read_file=None, _depth=0,
             )
         reason = _check_git(
             sub, args, folder, getattr(words, "heredocs", []), key, in_main_folder,
-            read_file, pause_reason,
+            read_file, pause_reason, integration_for(folder),
         )
         if reason:
             return reason
@@ -542,6 +612,10 @@ def main():
         settings, _root = load_settings(resolve(folder))
         return None if settings is None else plane_key(settings)
 
+    def integration_for(folder):
+        settings, _root = load_settings(resolve(folder))
+        return integration_branch(settings)
+
     def in_main_folder(folder):
         root = find_repository_root(resolve(folder))
         return root is not None and os.path.isdir(os.path.join(root, ".git"))
@@ -558,7 +632,8 @@ def main():
         from pause_state import item_pause_reason
         return item_pause_reason(resolve(folder), branch)
 
-    reason = check(command, key_for, in_main_folder, read_file, pause_reason=pause_reason)
+    reason = check(command, key_for, in_main_folder, read_file, pause_reason=pause_reason,
+                   integration_for=integration_for)
     if reason:
         sys.stderr.write("dean-agent-workflow: " + reason + "\n")
         return 2

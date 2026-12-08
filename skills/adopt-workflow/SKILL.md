@@ -14,7 +14,9 @@ project that already has code or in a new, empty folder.
 Look first, then ask, all at once and only what you could not find out yourself:
 
 - Is the folder a Git repository? Does it have a `main` branch and an `origin`
-  remote? Is there code, and in which language?
+  remote? Is there code, and in which language? Is there another long-lived branch
+  that work goes into before `main` (such as `develop`, often the GitHub default
+  branch)?
 - Does AGENTS.md (or CLAUDE.md) exist, and does it already have a "Workflow settings"
   section or an old copy of the workflow rules? (For the latter, see
   "Moving an existing copy of the rules".)
@@ -30,7 +32,9 @@ Then ask the owner only what is still open, with the question tool
 "(Recommended)"; see "Asking the owner" in `pick-up-item`): the owner's name, which Plane project (or a new one, with a suggested
 identifier), where the repository should live if it has no remote, and the test
 command if you could not settle it, and whether Strata delegation should be `off`,
-`smart` or `strata-first` (`off` unless the owner runs Strata). If a section already
+`smart` or `strata-first` (`off` unless the owner runs Strata), and, when the project
+has such a branch, whether agents should merge into it instead of `main` (the
+"Integration branch" setting, below). If a section already
 exists, say so and ask whether to check it and fill gaps rather than start again.
 
 ## Setting up again
@@ -70,16 +74,27 @@ a GitHub repository). Everything inside the repository you may do, then show the
    conventions, how the code is built) in AGENTS.md as before; in a new project, add
    a short "Project" section with what you know. Fill in "Strata commands" as the
    next section says, even when Strata delegation is `off`, so that turning it on
-   later needs nothing more.
+   later needs nothing more. Add "Integration branch" only when agents merge into a
+   branch other than `main` (see "Integration branch").
 5. **Line endings.** If `.gitattributes` does not set them, add
    `* text=auto eol=lf` (say so; skip it if the project clearly needs CRLF files).
 6. **Setup item.** Create a work item "Set up the agent workflow" (`plan-in-plane`),
    rated easy, and move it to In Progress.
 7. **Commit and push.** Commit as `[KEY-<number>] Set up the agent workflow` and push
-   to `main`. In a new repository this is the first commit. Then move the setup item
+   to the integration branch (`main` unless the setting names another). In a new repository this is the first commit. Then move the setup item
    to Done with a comment on what was set up.
 8. **Report.** Tell the owner what you set up, what you chose yourself (so they can
    change it) and that new sessions in this project now show the workflow's rules.
+
+## Integration branch
+
+The "Integration branch" setting names the branch agents rebase on and push to, such
+as `develop`. Leave it out to use `main`. When it names another branch, the plugin's
+git hook refuses every push that would update `main` on the remote, and any deleting
+or force-moving of either branch: `main` then changes only when the owner merges the
+integration branch into it by hand (for example by a pull request). Make sure the
+branch exists on `origin` before setting it, and ask the owner before making it the
+GitHub default branch.
 
 ## Strata commands
 

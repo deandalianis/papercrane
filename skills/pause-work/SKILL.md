@@ -5,6 +5,9 @@ description: Use when the owner says to pause, hold, freeze or stop work for now
 
 # Pause and resume work
 
+`<integration>` below is the integration branch: the "Integration branch" Workflow
+setting, or `main` when it is unset.
+
 A pause stops work at a safe point and records where it stopped, so that it can be
 resumed later by this chat, by a coordinator, or by a new session after a restart.
 Pausing changes nothing in Plane except a comment: a paused item stays In Progress.
@@ -41,7 +44,7 @@ Whoever is working on a paused item stops like this:
    middle of a rebase, a merge, a push or a half-written file. If a step would take
    long, stop before it instead.
 2. Commit what is done on your branch (with the usual `[KEY-<number>]` subject), and
-   push the branch if you pushed it before. Never push to `main` because of a pause.
+   push the branch if you pushed it before. Never push to `<integration>` because of a pause.
 3. Record the stopping point:
    `pause_state.py stopped KEY-12 --where "<what is done, what comes next>"`, with
    `--session <your session id>` if you know it.

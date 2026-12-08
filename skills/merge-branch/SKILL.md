@@ -1,27 +1,32 @@
 ---
 name: merge-branch
-description: Use when a work item's branch is ready to go into main (tests pass, "Done when" met, code reviewed), when a push to main is rejected, or when rebasing an item branch, in a project whose AGENTS.md has a "Workflow settings" section.
+description: Use when a work item's branch is ready to go into the integration branch (tests pass, "Done when" met, code reviewed), when a push to the integration branch is rejected, or when rebasing an item branch, in a project whose AGENTS.md has a "Workflow settings" section.
 ---
 
 # Merge your branch
 
+`<integration>` below is the integration branch: the "Integration branch" Workflow
+setting, or `main` when it is unset.
+
 Merge on your own, without asking, when all tests pass or your branch needs no test
 run, every "Done when" point is met and any code changes have been reviewed
-(`review-work`). There are no pull requests: you rebase on `main` and push to it.
+(`review-work`). There are no pull requests: you rebase on `<integration>` and push to it.
+When `<integration>` is not `main`, never push to `main`: the owner alone merges
+`<integration>` into it, and the git hook refuses such a push.
 
 ## Steps
 
 1. Commit your work.
-2. Get the latest `main`, list the files changed on each side and rebase:
+2. Get the latest `<integration>`, list the files changed on each side and rebase:
 
    ```
    git fetch origin
-   git diff --name-only --no-renames HEAD...origin/main
-   git diff --name-only --no-renames origin/main...HEAD
-   git rebase origin/main
+   git diff --name-only --no-renames HEAD...origin/<integration>
+   git diff --name-only --no-renames origin/<integration>...HEAD
+   git rebase origin/<integration>
    ```
 
-   The first list is what the new commits on `main` change. The second is what your
+   The first list is what the new commits on `<integration>` change. The second is what your
    branch changes.
 3. If the rebase brought in new commits, run all tests (the "Test command" setting),
    unless your branch needs no test run or your last run still counts (below). Then
@@ -29,26 +34,26 @@ run, every "Done when" point is met and any code changes have been reviewed
    - You resolved a conflict by hand.
    - A file that is not a `.md` file is in both lists.
 
-   If neither is true, push at once without another review, so that `main` has little
+   If neither is true, push at once without another review, so that `<integration>` has little
    time to move again.
-4. Merge by pushing your branch to `main`:
+4. Merge by pushing your branch to `<integration>`:
 
    ```
-   git push origin HEAD:main
+   git push origin HEAD:<integration>
    ```
 
-5. If the push is rejected because `main` moved, go back to step 2. Never force a push.
+5. If the push is rejected because `<integration>` moved, go back to step 2. Never force a push.
 
 If a rebase conflict has no clear resolution, run `git rebase --abort` and ask the
-owner. If a test fails because of another item's change on `main`, do not fix it as
+owner. If a test fails because of another item's change on `<integration>`, do not fix it as
 part of yours and do not merge: move your item to Blocked and comment on the failure.
 
 After the push, unless a coordinator started you (it pulls, so that two sessions never
 pull in the same folder at once), bring the repository folder up to date: if it is on
-`main`, check that the incoming files do not clash with its local changes, then run
+`<integration>`, check that the incoming files do not clash with its local changes, then run
 `git pull --ff-only` there. Ask the owner before discarding any local change.
 
-If a test fails because of a change already on `main` whose item is Done, create a fix
+If a test fails because of a change already on `<integration>` whose item is Done, create a fix
 item for it (`plan-in-plane`), put it in your item's "Blocked by" line and say so, so
 that someone owns the fix.
 
@@ -59,7 +64,7 @@ The "No-test-run files" setting names them, usually `*.md`.
 - When every file your branch changes is a no-test-run file, you may merge it and
   finish the item without running the tests. This also holds after a rebase or a review.
 - A branch whose last run of all tests passed need not run them again after a rebase
-  when every file the new commits on `main` change is a no-test-run file, and every
+  when every file the new commits on `<integration>` change is a no-test-run file, and every
   file you changed since that run is one too. That run then still counts.
 - When the new commits change any other file, including one they delete or rename, run
   all tests again.

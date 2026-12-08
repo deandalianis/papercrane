@@ -1,15 +1,18 @@
 ---
 name: finish-item
-description: Use when a work item's work is merged into main, or is ready to merge, and the item should be moved to Done, its worktree removed and its session handed over, in a project whose AGENTS.md has a "Workflow settings" section.
+description: Use when a work item's work is merged into the integration branch, or is ready to merge, and the item should be moved to Done, its worktree removed and its session handed over, in a project whose AGENTS.md has a "Workflow settings" section.
 ---
 
 # Finish a work item
+
+`<integration>` below is the integration branch: the "Integration branch" Workflow
+setting, or `main` when it is unset.
 
 ## Steps
 
 1. Merge your branch (`merge-branch`) if you have not yet.
 2. Move the item to Done, but only when all of these are true:
-   - The work is merged into `main`.
+   - The work is merged into `<integration>`.
    - All tests pass, unless your branch needs no test run.
    - You have checked every point under "Done when".
    - If it changed code, the changes have been reviewed (`review-work`).
@@ -33,14 +36,14 @@ From the repository folder, with your own worktree folder and branch name:
 ```
 git fetch origin
 git worktree remove <worktree-folder>
-git branch -u origin/main <branch>
+git branch -u origin/<integration> <branch>
 git branch -d <branch>
 ```
 
-The third command makes `git branch -d` check against `main` on the remote. It refuses
+The third command makes `git branch -d` check against `<integration>` on the remote. It refuses
 to delete work that is not merged there; do not force it. If you pushed the branch to
 the remote, delete it there too. Unless a coordinator started you (it pulls), if the
-repository folder is on `main`, check that the incoming files do not clash with its
+repository folder is on `<integration>`, check that the incoming files do not clash with its
 local changes, then bring it up to date with `git pull --ff-only`. Ask the owner
 before discarding any local change.
 

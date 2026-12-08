@@ -5,6 +5,9 @@ description: Use when asked to run, coordinate or orchestrate several Plane work
 
 # Coordinate several work items
 
+`<integration>` below is the integration branch: the "Integration branch" Workflow
+setting, or `main` when it is unset.
+
 Do this only when the owner asks. You coordinate; each item's own session does the
 item's work.
 
@@ -42,7 +45,7 @@ while the project is paused, start nothing.
    file overlap, not by a count, and name any files two running items may share.
 3. Start a separate session for each item (`mcp__ccd_session__start_session`) with
    `context: "fresh"`, `use_worktree: false` (the session makes its own worktree from
-   `origin/main` with `pick-up-item`, so its branch follows the naming rule and the
+   `origin/<integration>` with `pick-up-item`, so its branch follows the naming rule and the
    session can remove it at the end) and `wake_when_done: true` (so that you are
    woken each time it ends a turn). Do not run an item as a background agent of your
    own, because the owner cannot talk with it directly. If you cannot start sessions,
@@ -103,7 +106,7 @@ Each time you are woken, and when you start, do these in order:
      in one line which session asks what, with a link to it, so the owner can answer
      there with a click. Never answer it for the owner.
    - BLOCKED: tell the owner what is needed. If the cause is a change already on
-     `main` from an item that is Done, propose a fix item, or create and start it in
+     `<integration>` from an item that is Done, propose a fix item, or create and start it in
      keep-going mode.
    - RATING RAISED: raise the session's model or effort as model-and-effort.md says
      ("Change course").
@@ -125,7 +128,7 @@ Each time you are woken, and when you start, do these in order:
    or Cancelled, an item In Progress whose session is gone — goes to
    `archive-session`, or, when it is not clearly finished, to the owner as a short
    list.
-6. **Pull.** After each merge to `main` that you notice, bring the repository folder
+6. **Pull.** After each merge to `<integration>` that you notice, bring the repository folder
    up to date with `git pull --ff-only`, after checking that the incoming files do not
    clash with its local changes. You are the only one who pulls while you run. Ask
    the owner before discarding any local change.

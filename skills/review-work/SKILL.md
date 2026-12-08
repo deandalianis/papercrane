@@ -5,6 +5,9 @@ description: Use when a work item's code changes are written and its tests pass,
 
 # Review the work
 
+`<integration>` below is the integration branch: the "Integration branch" Workflow
+setting, or `main` when it is unset.
+
 An item that changes code or data is reviewed before it is merged. Only a branch that
 changes nothing but documentation (`.md` files) needs no review.
 
@@ -12,7 +15,7 @@ changes nothing but documentation (`.md` files) needs no review.
 
 1. Start a fresh agent that did not write the code (the Agent tool). Give it:
    - the changes: the branch name and worktree folder, or the diff
-     (`git diff origin/main...HEAD`);
+     (`git diff origin/<integration>...HEAD`);
    - the item's "Done when" list;
    - any design note the item links to;
    - the path of the project's AGENTS.md.
@@ -42,6 +45,6 @@ finishing comment.
 ## Review after a rebase
 
 When `merge-branch` sends you here after a rebase, review only the conflicts you
-resolved by hand and the files that both `main` and your branch changed, with a
+resolved by hand and the files that both `<integration>` and your branch changed, with a
 reviewer from the "Review after a rebase" row of model-and-effort.md. Fix serious
 findings, run all tests again and commit.

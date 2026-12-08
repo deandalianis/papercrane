@@ -5,6 +5,9 @@ description: Use when a session you started for a work item is finished (its sta
 
 # Archive a finished session
 
+`<integration>` below is the integration branch: the "Integration branch" Workflow
+setting, or `main` when it is unset.
+
 The chat that started a session archives it and removes what it left, including a
 worktree the session could not remove itself. The owner has approved this for a
 session that passes every check below. Do it as soon as the session is finished: a
@@ -17,8 +20,8 @@ finished session is not kept open "in case".
      (`mcp__ccd_session_mgmt__list_sessions` with `linked: true` shows its state; its
      last status says Finished, or its items are Done or Cancelled in Plane).
    - Its items are Done or Cancelled in Plane.
-   - For a Done item, its work is in `main`: after `git fetch origin`,
-     `git merge-base --is-ancestor <branch> origin/main` exits 0.
+   - For a Done item, its work is in `<integration>`: after `git fetch origin`,
+     `git merge-base --is-ancestor <branch> origin/<integration>` exits 0.
    - No file would be lost. In each of its worktrees, `git status --short --ignored`
      lists no changed or untracked files, and nothing it lists as ignored (`!!`) is
      worth keeping. Build caches, such as `.godot/` or `node_modules/`, are not.
@@ -48,13 +51,13 @@ finished session is not kept open "in case".
    Then remove the item's branches:
 
    ```
-   git branch -u origin/main <branch>
+   git branch -u origin/<integration> <branch>
    git branch -d <branch>
    ```
 
    and delete the branch on the remote too if it was pushed there
    (`git push origin --delete <branch>`). If a branch is already gone, carry on.
-4. If the repository folder is on `main`, check that the incoming files do not clash
+4. If the repository folder is on `<integration>`, check that the incoming files do not clash
    with its local changes, then run `git pull --ff-only`. Ask the owner before
    discarding any local change.
 
@@ -62,7 +65,7 @@ finished session is not kept open "in case".
 
 A Cancelled item's branch is not merged, so `git branch -d` refuses it. Before
 deleting it, comment on the item with the branch's unmerged commits
-(`git log --oneline origin/main..<branch>`) and their last commit id, so the work can
+(`git log --oneline origin/<integration>..<branch>`) and their last commit id, so the work can
 be found again. Then remove its worktree as step 3 says and delete the branch with
 `git branch -D <branch>`. The workflow's hook allows force-deleting item branches
 (`<key>-<number>-...`) only; ask the owner about any other branch.

@@ -112,6 +112,25 @@ def strata_commands(settings):
     return [c.strip() for c in re.findall(r"`([^`]+)`", value) if c.strip()]
 
 
+INTEGRATION_SETTING = "Integration branch"
+DEFAULT_INTEGRATION = "main"
+
+
+def integration_branch(settings):
+    """Return the branch agents merge into: the "Integration branch" setting, or main.
+
+    Only the first word counts, without backticks or a refs/heads/ prefix:
+    "`develop` (GitHub default)" gives "develop".
+    """
+    value = (settings or {}).get(INTEGRATION_SETTING, "").replace("`", " ").strip()
+    word = value.split()[0] if value else ""
+    if word.startswith("refs/heads/"):
+        word = word[len("refs/heads/"):]
+    if word.startswith("origin/"):
+        word = word[len("origin/"):]
+    return word or DEFAULT_INTEGRATION
+
+
 def plane_key(settings):
     """Return the Plane project identifier in upper case, or "" when it is not set.
 
