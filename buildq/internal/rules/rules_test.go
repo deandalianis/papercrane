@@ -1,0 +1,140 @@
+package rules
+
+import "testing"
+
+func TestClassify(t *testing.T) {
+	set, err := Compile(nil, []string{`^npm run test:unit-fast`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct{ shell, cmd, rule, prefix string }{
+		{"bash", "./gradlew build", "gradle", ""},
+		{"powershell", `.\gradlew.bat test --info`, "gradle", ""},
+		{"powershell", `& "C:\My Tools\gradlew.bat" build`, "gradle", ""},
+		{"bash", "gradlew --version", "", ""},
+		{"bash", "gradle bootRun", "", ""},
+		{"bash", "cd web && npm ci && npm run build", "node-build", "cd web &&"},
+		{"bash", "cd web || exit 1; npm test", "node-build", ""},
+		{"powershell", `$env:CI="1"; cd web; npm test`, "node-build", `$env:CI="1"; cd web;`},
+		{"bash", "npm --prefix apps/web run build 2>&1 | tail -40", "node-build", ""},
+		{"bash", "pnpm --filter web test", "node-build", ""},
+		{"bash", "pnpm -r build", "node-build", ""},
+		{"bash", "npm run dev", "", ""},
+		{"bash", "npm run build && npm start", "", ""},
+		{"bash", "npx vitest --watch", "", ""},
+		{"bash", "npx vitest run", "node-build", ""},
+		{"bash", "npm test -- --watchAll=false", "node-build", ""},
+		{"bash", "npm run test:unit-fast", "", ""},
+		{"bash", "npx playwright test", "browser-tests", ""},
+		{"bash", "CI=1 timeout 300 mvn -q verify", "maven", ""},
+		{"bash", "docker compose -f a.yml build", "docker", ""},
+		{"bash", "docker compose up -d --build", "docker", ""},
+		{"bash", "docker compose up --build", "", ""},
+		{"bash", "docker ps", "", ""},
+		{"bash", "docker builder prune", "", ""},
+		{"bash", `"/c/Godot/Godot_v4.5-stable_win64_console.exe" --headless --path . --export-release Win`, "godot", ""},
+		{"bash", "cargo +nightly test", "cargo", ""},
+		{"bash", "cargo --version", "", ""},
+		{"bash", "dotnet build -c Release", "dotnet", ""},
+		{"bash", "go test ./...", "go", ""},
+		{"bash", "python -m pytest -x", "python-tests", ""},
+		{"bash", `bash -c "cd x && npm run build"`, "node-build", ""},
+		{"bash", `powershell -NoProfile -Command "./gradlew build"`, "gradle", ""},
+		{"bash", `cmd /c "gradlew.bat build"`, "gradle", ""},
+		{"bash", `git commit -m "npm run build; npm test"`, "", ""},
+		{"bash", "cat <<'EOF' > notes.md\nnpm run build\nEOF\nls", "", ""},
+		{"bash", "echo hi # npm run build", "", ""},
+		{"bash", "npm run build &", "", ""},
+		{"bash", "npm run build > out.txt 2>&1", "node-build", ""},
+		{"bash", "grep -r 'npm run build' .", "", ""},
+		{"bash", "git status; ls", "", ""},
+		{"bash", "(cd a && npm test)", "node-build", ""},
+	}
+	for _, c := range cases {
+		r := set.Classify(c.cmd, c.shell)
+		if r.Rule != c.rule || r.Heavy != (c.rule != "") {
+			t.Errorf("%q: got rule %q (%s), want %q", c.cmd, r.Rule, r.Reason, c.rule)
+		}
+		if r.Heavy && r.Prefix != c.prefix {
+			t.Errorf("%q: got prefix %q, want %q", c.cmd, r.Prefix, c.prefix)
+		}
+	}
+}
+
+func TestLargestPartSetsCost(t *testing.T) {
+	set, _ := Compile(nil, nil)
+	r := set.Classify("npm ci && cargo build", "bash")
+	if r.CPU != 6 || r.RAMGB != 4 || r.Rule != "cargo" {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestCustomRuleReplacesDefault(t *testing.T) {
+	set, err := Compile([]Rule{{Name: "gradle", Match: `^gradlew`, CPU: 1, RAMGB: 1}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := set.Classify("gradlew build", "bash"); r.CPU != 1 {
+		t.Fatalf("got %+v", r)
+	}
+	if _, err := Compile([]Rule{{Name: "x", Match: "(", CPU: 1, RAMGB: 1}}, nil); err == nil {
+		t.Fatal("a broken pattern must be reported")
+	}
+}
+
+func TestOnlyChecksAreReused(t *testing.T) {
+	set, err := Compile([]Rule{{Name: "mine", Match: "^verify-all", CPU: 1, RAMGB: 1, Reuse: true}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for cmd, want := range map[string]bool{
+		"npm test": true, "npm run lint && npm run typecheck": true, "npm test 2>&1 | tail -20": true,
+		"cd web && npm run test:unit": true, "./gradlew test --tests com.x.FooTest": true, "./gradlew :api:check": true,
+		"npx vitest run src/a.test.ts": true, "npx tsc --noEmit": true, "go test ./...": true, "verify-all": true,
+		"npm run build": false, "npm ci && npm test": false, "./gradlew clean test": false, "./gradlew build": false,
+		"npm run test:e2e": false, "npm test -- -u": false, "npm run lint -- --fix": false, "npm test > out.txt": false,
+		"npm test; echo done": false, "npm test | tee log": false, "go test -count=1 ./...": false, "npx tsc": false,
+		"npm run test:integration": false, "npm test || true": false, "mvn verify": false,
+	} {
+		if r := set.Classify(cmd, "bash"); r.Reuse != want || !r.Heavy {
+			t.Errorf("%q: reuse %v (heavy %v), want %v", cmd, r.Reuse, r.Heavy, want)
+		}
+	}
+}
+
+func TestProjectTestCommand(t *testing.T) {
+	set, _ := Compile(nil, nil)
+	if err := set.AddTestCommand("python tools/run_tests.py --walks-if-affected"); err != nil {
+		t.Fatal(err)
+	}
+	for cmd, want := range map[string]string{
+		"python tools/run_tests.py":                                "project-tests",
+		"python tools/run_tests.py --train 2>&1 | tail -30":        "project-tests",
+		"cd ../shop-12 && python tools/run_tests.py a_test.gd":     "project-tests",
+		`python "D:/My Code/shop/tools/run_tests.py" --level unit`: "project-tests",
+		"py -3 tools\\run_tests.py":                                "project-tests",
+		"PYTHONUTF8=1 python -u ./tools/run_tests.py":              "project-tests",
+		"python tools/run_tests.py --list":                         "",
+		"python tools/run_tests.py --help":                         "",
+		"python tools/check.py":                                    "",
+		"python tools/not_run_tests.py":                            "",
+		"cat tools/run_tests.py":                                   "",
+		"git add tools/run_tests.py":                               "",
+		"npm test":                                                 "node-build",
+	} {
+		r := set.Classify(cmd, "bash")
+		if r.Rule != want || r.Reuse && want == "project-tests" {
+			t.Errorf("%q: got %+v, want %q", cmd, r, want)
+		}
+	}
+	set, _ = Compile(nil, nil)
+	set.AddTestCommand("node scripts/run-tests.mjs")
+	if r := set.Classify("node scripts/run-tests.mjs", "bash"); r.Limit != 180 {
+		t.Errorf("got %+v", r)
+	}
+	set, _ = Compile(nil, nil)
+	set.AddTestCommand("npm test")
+	if r := set.Classify("npm test", "bash"); r.Rule != "node-build" || !r.Reuse {
+		t.Errorf("a known command must keep its own rule: %+v", r)
+	}
+}

@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>buildq</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --ground: #dfe7ea; --sheet: #f6f9fa; --ink: #14303b; --soft: #4c6570; --line: #b4c4ca;
+  --frame: #b3123f; --hatch: #a9bac1; --bad: #a3221b; --good: #1d6b46;
+  --head: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", sans-serif;
+  --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ground: #17282f; --sheet: #20353e; --ink: #e4eef1; --soft: #a3b8c0; --line: #3f5862;
+    --frame: #ff7d9c; --hatch: #48616b; --bad: #ff9d94; --good: #7fd6a8; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--text); }
+main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 64px; }
+header { display: flex; align-items: baseline; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
+h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
+h1 { font-size: 30px; }
+h2 { font-size: 20px; margin: 36px 0 8px; }
+#summary { font-size: 17px; flex: 1; }
+button { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--soft); border-radius: 3px; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
+button:hover { background: var(--ink); color: var(--sheet); }
+button.plain { border-color: transparent; text-decoration: underline; padding: 3px 6px; }
+:focus-visible { outline: 3px solid var(--frame); outline-offset: 2px; }
+#problem { border-left: 5px solid var(--bad); background: var(--sheet); padding: 10px 14px; margin-bottom: 16px; }
+.yard { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 28px; background: var(--sheet); padding: 18px 22px 18px 12px; }
+svg { width: 100%; height: auto; display: block; touch-action: none; font-family: var(--head); }
+svg text { fill: var(--ink); font-size: 13px; }
+svg .axis { fill: var(--soft); }
+#corner { cursor: nwse-resize; }
+.controls label { display: block; margin-bottom: 18px; }
+.controls b { font: 600 26px/1.2 var(--head); font-variant-numeric: tabular-nums; }
+.controls span { color: var(--soft); }
+.controls input { width: 100%; accent-color: var(--frame); margin: 4px 0 0; }
+.controls p { margin: 0; color: var(--soft); font-size: 14px; }
+.job { display: grid; grid-template-columns: 8px 52px minmax(0, 1fr) auto; gap: 0 14px; align-items: center; background: var(--sheet); margin-bottom: 3px; padding: 9px 14px 9px 0; }
+.job i { align-self: stretch; margin: -9px 0; }
+.job .id { font: 600 18px var(--head); font-variant-numeric: tabular-nums; text-align: right; }
+.job .cmd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job small { color: var(--soft); font-size: 13.5px; display: block; }
+.acts { display: flex; gap: 6px; }
+.lead { color: var(--soft); margin: 0 0 10px; max-width: 70ch; }
+.line { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; margin: 10px 0; }
+.line label { color: var(--soft); font-size: 14px; }
+.line input { display: block; }
+input:not([type=range]):not([type=checkbox]), select { font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; padding: 3px 8px; }
+input[type=number] { width: 84px; } input[type=time] { width: 116px; } #programName { width: min(300px, 80vw); }
+.tick { display: inline-flex; gap: 8px; align-items: center; } .tick input { accent-color: var(--frame); width: 17px; height: 17px; }
+.pick { color: var(--soft); } .controls #why { color: var(--frame); font: 600 17px/1.3 var(--head); margin-bottom: 16px; }
+.program { display: flex; gap: 16px; align-items: center; background: var(--sheet); padding: 9px 14px; margin-bottom: 3px; }
+.program div { flex: 1; min-width: 0; } .program small { display: block; color: var(--soft); font-size: 13.5px; }
+.empty { color: var(--soft); margin: 4px 0; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 600; color: var(--soft); font-size: 13.5px; }
+th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.cmd { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.passed { color: var(--good); } .failed, .lost { color: var(--bad); }
+.wide { overflow-x: auto; }
+dialog { width: min(1000px, 94vw); height: 84vh; border: 0; padding: 0; background: var(--sheet); color: var(--ink); }
+dialog::backdrop { background: rgb(10 25 32 / .6); }
+dialog form { display: flex; justify-content: space-between; gap: 16px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+pre { margin: 0; padding: 14px 18px; height: calc(84vh - 56px); overflow: auto; font: 13px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 800px) { .yard { grid-template-columns: 1fr; } main { padding: 14px 12px 48px; }
+  .job { grid-template-columns: 8px 40px minmax(0, 1fr); } .job i { grid-row: 1 / 3; } .acts { grid-column: 3; margin-top: 6px; flex-wrap: wrap; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>buildq</h1><div id="summary" role="status">Connecting</div><label class="pick">Mode <select id="mode"></select></label><button id="pause">Pause</button></header>
+  <div id="problem" hidden></div>
+  <section class="yard" aria-label="Overall budget">
+    <svg id="map" viewBox="0 0 800 430" role="img" aria-label="Running builds inside the CPU and RAM budget"></svg>
+    <div class="controls">
+      <p id="why"></p>
+      <label><span>CPU for all builds</span><br><b id="cpuText"></b><input id="cpu" type="range" min="1" step="1"></label>
+      <label><span>RAM for all builds</span><br><b id="ramText"></b><input id="ram" type="range" min="1" step="1"></label>
+      <label><span>Always leave free</span><br><b id="freeText"></b><input id="free" type="range" min="0" step="1"></label>
+      <p id="note"></p>
+    </div>
+  </section>
+  <h2>Running</h2><div id="running"></div>
+  <h2>Waiting</h2><div id="waiting"></div>
+  <h2>Programs that come first</h2>
+  <p class="lead">While one of these runs, builds move to the last few cores and give way to everything else.</p>
+  <div id="programs"></div>
+  <form id="addProgram" class="line">
+    <label>Program <input id="programName" list="open" placeholder="League of Legends.exe" autocomplete="off" required></label><datalist id="open"></datalist>
+    <label>Cores left for builds <input id="programCpu" type="number" min="0" step="1" required></label>
+    <button>Add program</button>
+  </form>
+  <label class="tick"><input id="fullscreen" type="checkbox"> Also step aside for any game that takes over the full screen</label>
+  <h2>Modes</h2>
+  <p class="lead">Outside these times, the normal budget applies. Leave the times empty to only pick a mode by hand.</p>
+  <form id="modes"></form>
+  <h2>Projects</h2><div id="projects" class="wide"></div>
+  <h2>Finished</h2>
+  <label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label> <span id="saved"></span><div id="finished" class="wide"></div>
+</main>
+<dialog id="log"><form method="dialog"><strong id="logTitle"></strong><button>Close</button></form><pre id="logText" tabindex="0"></pre></dialog>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const colors = ['#2f7f93', '#c9822b', '#6a5fb0', '#4f8a4b', '#b5547d', '#8a6d3b', '#3f6fb5', '#7d8790'];
+let state, draft = null, saving = 0, dragging = false, logJob = 0, notice = '';
+
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k === 'style' ? Object.assign(e.style, v) : (e[k] = v);
+  e.append(...kids);
+  return e;
+}
+function sv(tag, attrs, text) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+const n1 = (x) => (Math.round(x * 10) / 10).toString();
+function span(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return s + ' s';
+  if (s < 3600) return Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  return Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min';
+}
+function color(main) {
+  const all = [...new Set([...state.active, ...state.history].map((j) => j.main))].sort();
+  return colors[Math.max(0, all.indexOf(main)) % colors.length];
+}
+function problem(text) { $('problem').hidden = !text; $('problem').textContent = text || ''; }
+
+async function post(path, data) {
+  const r = await fetch(path, { method: 'POST', body: JSON.stringify(data || {}) });
+  if (!r.ok) {
+    const t = await r.text();
+    let m = t;
+    try { m = JSON.parse(t).error; } catch { /* plain text */ }
+    throw new Error(m);
+  }
+}
+async function act(path, data) {
+  try { await post(path, data); notice = ''; await load(); } catch (e) { notice = e.message; settingsKey = ''; problem(notice); setTimeout(() => { notice = ''; }, 8000); }
+}
+async function saveBudget() {
+  const mine = ++saving;
+  try {
+    await post('/api/settings', draft);
+  } catch (e) { problem(e.message); }
+  if (mine === saving && !dragging) { draft = null; load(); }
+}
+const budget = () => draft || { cpu: Math.min(state.budget.cpu, state.cores), ram_gb: state.budget.ram_gb, min_free_ram_gb: state.config.min_free_ram_gb };
+
+const L = 46, T = 14, W = 736, H = 372;
+function drawMap() {
+  const svg = $('map'), b = budget(), cores = state.cores, gb = Math.max(1, state.total_gb);
+  const x = (c) => L + Math.min(c, cores) / cores * W, y = (g) => T + H - Math.min(g, gb) / gb * H;
+  const out = [];
+  const defs = sv('defs', {});
+  const pat = sv('pattern', { id: 'hatch', width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+  pat.append(sv('line', { x1: 0, y1: 0, x2: 0, y2: 7, stroke: 'var(--hatch)', 'stroke-width': 2.5 }));
+  defs.append(pat); out.push(defs);
+  const running = state.active.filter((j) => j.state === 'running');
+  const others = Math.max(0, gb - state.free_gb - running.reduce((a, j) => a + j.now_ram_gb, 0));
+  out.push(sv('rect', { x: L, y: T, width: W, height: H, fill: 'none', stroke: 'var(--line)' }));
+  out.push(sv('rect', { x: L, y: T, width: W, height: others / gb * H, fill: 'url(#hatch)' }));
+  const label = 'Other programs use ' + n1(others) + ' GB';
+  out.push(sv('rect', { x: L + W - 12 - label.length * 7, y: T + 6, width: label.length * 7 + 6, height: 20, fill: 'var(--sheet)' }));
+  out.push(sv('text', { x: L + W - 10, y: T + 21, 'text-anchor': 'end' }, label));
+  const cs = Math.max(1, Math.ceil(cores / 8)), gs = [1, 2, 4, 8, 16, 32, 64, 128].find((v) => gb / v <= 8) || 256;
+  for (let c = 0; c <= cores; c += cs) out.push(sv('text', { x: x(c), y: T + H + 18, 'text-anchor': 'middle', class: 'axis' }, c));
+  for (let g = 0; g <= gb; g += gs) out.push(sv('text', { x: L - 8, y: y(g) + 4, 'text-anchor': 'end', class: 'axis' }, g));
+  out.push(sv('text', { x: L + W, y: T + H + 36, 'text-anchor': 'end', class: 'axis' }, 'CPU cores'));
+  out.push(sv('text', { x: L, y: T + H + 36, class: 'axis' }, 'Up: GB of RAM'));
+  // Running builds form a staircase: each starts where the last one ended.
+  let c0 = 0, g0 = 0;
+  for (const j of running) {
+    const g = Math.max(j.ram_gb, j.now_ram_gb), x0 = x(c0), y1 = y(g0 + g);
+    const w = Math.max(3, x(c0 + j.cpu) - x0), h = Math.max(3, y(g0) - y1), k = color(j.main);
+    const box = sv('g', {});
+    box.append(sv('title', {}, `Job ${j.id}, ${j.project}: ${j.command}\nReserved ${n1(j.cpu)} cores and ${n1(j.ram_gb)} GB, using ${n1(j.now_cpu)} cores and ${n1(j.now_ram_gb)} GB`));
+    box.append(sv('rect', { x: x0, y: y1, width: w, height: h, fill: k, 'fill-opacity': .28, stroke: k, 'stroke-width': 1.5 }));
+    const uw = Math.min(w, j.now_cpu / cores * W), uh = Math.min(h, j.now_ram_gb / gb * H);
+    box.append(sv('rect', { x: x0, y: y1 + h - uh, width: uw, height: uh, fill: k }));
+    const name = j.id + ' ' + j.project;
+    if (w > name.length * 6.5) box.append(sv('text', { x: x0 + 1, y: y1 - 6 }, name));
+    out.push(box);
+    c0 += j.cpu; g0 += g;
+  }
+  const bx = x(b.cpu), by = y(b.ram_gb);
+  out.push(sv('path', { d: `M${L} ${by}H${bx}V${T + H}`, fill: 'none', stroke: 'var(--frame)', 'stroke-width': 3 }));
+  out.push(sv('text', { x: Math.max(L + 6, bx - 14), y: by + 26, 'text-anchor': bx - L > 150 ? 'end' : 'start', style: 'fill:var(--frame);font-size:15px;font-weight:600' }, 'Budget'));
+  const grip = sv('g', { id: 'corner' });
+  grip.append(sv('circle', { cx: bx, cy: by, r: 22, fill: 'transparent' }), sv('circle', { cx: bx, cy: by, r: 8, fill: 'var(--frame)' }));
+  out.push(grip);
+  svg.replaceChildren(...out);
+}
+$('map').addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#corner')) return;
+  dragging = true; draft = budget();
+  $('map').setPointerCapture(e.pointerId);
+});
+$('map').addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  const r = $('map').getBoundingClientRect(), k = 800 / r.width;
+  const c = ((e.clientX - r.left) * k - L) / W * state.cores, g = (T + H - (e.clientY - r.top) * k) / H * state.total_gb;
+  draft = { ...draft, cpu: Math.min(state.cores, Math.max(1, Math.round(c))), ram_gb: Math.min(Math.floor(state.total_gb), Math.max(1, Math.round(g))) };
+  drawMap(); drawControls();
+});
+for (const n of ['pointerup', 'pointercancel']) $('map').addEventListener(n, () => { if (dragging) { dragging = false; saveBudget(); } });
+
+function drawControls() {
+  const b = budget(), top = Math.max(1, Math.floor(state.total_gb));
+  for (const [id, v, max, text] of [['cpu', b.cpu, state.cores, `${n1(b.cpu)} of ${state.cores} cores`], ['ram', b.ram_gb, top, `${n1(b.ram_gb)} of ${Math.round(state.total_gb)} GB`], ['free', b.min_free_ram_gb, Math.max(1, Math.floor(top / 2)), `${n1(b.min_free_ram_gb)} GB`]]) {
+    $(id).max = max;
+    if (Number($(id).value) !== v) $(id).value = v;
+    $(id + 'Text').textContent = text;
+  }
+  const f = state.budget, by = { normal: 'Normal budget', mode: f.name + (f.until ? ' until ' + f.until : ' mode'), quiet: 'Quiet, picked by you' };
+  $('why').textContent = by[f.kind] || `Stepping aside for ${f.name}` + (f.hold ? ', nothing new starts' : '');
+  $('note').textContent = (state.vm_gb > 0 ? `Docker's virtual machine uses ${n1(state.vm_gb)} GB and ${n1(state.vm_cores)} cores. ` : '') + (state.cap_works ? 'The CPU limit applies at once, also to running builds. ' : '') +
+    (state.config.hard_ram_limit ? 'The RAM limit is strict: builds that go over it fail.' : 'A lower RAM budget holds back new builds and never kills running ones.');
+}
+for (const [id, key] of [['cpu', 'cpu'], ['ram', 'ram_gb'], ['free', 'min_free_ram_gb']]) {
+  $(id).addEventListener('input', () => { draft = { ...budget(), [key]: Number($(id).value) }; drawMap(); drawControls(); });
+  $(id).addEventListener('change', saveBudget);
+}
+
+function jobRow(j) {
+  const now = Date.now(), run = j.state === 'running', acts = el('div', { className: 'acts' });
+  const add = (text, path) => { const b = el('button', { textContent: text }); b.dataset.key = path; b.onclick = () => act(`/api/jobs/${j.id}/${path}`); acts.append(b); };
+  let detail;
+  if (run) {
+    const b = el('button', { textContent: 'Log' }); b.dataset.key = 'log'; b.onclick = () => openLog(j); acts.append(b);
+    detail = `${j.project}, ${span(now - new Date(j.started))}, using ${n1(j.now_cpu)} cores and ${n1(j.now_ram_gb)} GB`;
+  } else {
+    add('Run next', 'bump');
+    add(j.held ? 'Release' : 'Hold', j.held ? 'release' : 'hold');
+    detail = `${j.project}, waiting ${span(now - new Date(j.queued))}: ${j.why || 'starting'}`;
+  }
+  add('Cancel', 'cancel');
+  const row = el('div', { className: 'job' }, el('i', { style: { background: color(j.main) } }), el('div', { className: 'id', textContent: j.id }),
+    el('div', {}, el('div', { className: 'cmd', textContent: j.command, title: j.command + '\n' + j.cwd }), el('small', { textContent: detail })), acts);
+  row.dataset.id = j.id;
+  return row;
+}
+function fill(id, jobs, empty) {
+  // Keep keyboard focus on the same button while the list refreshes.
+  const f = document.activeElement, at = f && f.closest('#' + id + ' .job');
+  const want = at && [at.dataset.id, f.dataset.key];
+  $(id).replaceChildren(...(jobs.length ? jobs.map(jobRow) : [el('p', { className: 'empty', textContent: empty })]));
+  if (want) $(id).querySelector(`[data-id="${want[0]}"] [data-key="${want[1]}"]`)?.focus();
+}
+function table(heads, rows) {
+  return el('table', {}, el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', { textContent: h })))), el('tbody', {}, ...rows));
+}
+const cell = (t, c) => el('td', { textContent: t, className: c || '', title: c === 'cmd' ? t : '' });
+
+let slowKey = '';
+function drawTables() {
+  const key = JSON.stringify([state.config.projects, state.config.all_projects, state.history[0]?.id, state.history.length]);
+  if (key === slowKey) return;
+  slowKey = key;
+  const by = new Map(state.config.projects.map((p) => [p, { main: p, on: true, jobs: [] }]));
+  for (const j of state.history) {
+    if (!by.has(j.main)) by.set(j.main, { main: j.main, on: state.config.all_projects, jobs: [] });
+    by.get(j.main).jobs.push(j);
+  }
+  const rows = [...by.values()].map((p) => {
+    const ran = p.jobs.filter((j) => j.started && j.ended), sum = (f) => ran.reduce((a, j) => a + f(j), 0);
+    const listed = state.config.projects.includes(p.main);
+    const b = el('button', { className: 'plain', textContent: listed ? 'Stop managing' : 'Manage' });
+    b.onclick = () => act('/api/settings', listed ? { disable: p.main } : { enable: p.main });
+    return el('tr', {}, cell(p.main, 'cmd'), cell(String(p.jobs.length)), cell(span(sum((j) => new Date(j.ended) - new Date(j.started)))),
+      cell(span(sum((j) => new Date(j.started) - new Date(j.queued)))), el('td', {}, ...(state.config.all_projects ? ['All projects are managed'] : [b])));
+  });
+  $('projects').replaceChildren(rows.length ? table(['Folder', 'Recent jobs', 'Time building', 'Time waiting', ''], rows)
+    : el('p', { className: 'empty', textContent: 'No project is managed yet. In a terminal, run: buildq enable <project folder>' }));
+  $('finished').replaceChildren(state.history.length ? table(['Job', 'Project', 'Command', 'Result', 'Took', 'Waited', 'Peak RAM', ''], state.history.map((j) => {
+    const b = el('button', { className: 'plain', textContent: 'Log' });
+    b.onclick = () => openLog(j);
+    const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
+    const r = cell(result, j.state); r.title = j.note || '';
+    const ran = j.started && j.ended;
+    return el('tr', {}, cell(String(j.id)), cell(j.project), cell(j.command, 'cmd'), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : ''),
+      cell(span(new Date(j.started || j.ended) - new Date(j.queued))), cell(ran ? n1(j.peak_gb) + ' GB' : ''), el('td', {}, ...(ran ? [b] : [])));
+  })) : el('p', { className: 'empty', textContent: 'Finished builds show up here.' }));
+}
+
+let settingsKey = '';
+function drawSettings() {
+  const c = state.config, busy = document.activeElement && document.activeElement.closest('#modes, #programs, #addProgram');
+  const key = JSON.stringify([c.mode, c.modes, c.programs, c.fullscreen_games, c.reuse_minutes, state.seen]);
+  const n = state.saved.count;
+  $('saved').textContent = n ? `${n} ${n === 1 ? 'run' : 'runs'} skipped so far, saving ${span(state.saved.time / 1e6)}.` : '';
+  if (key === settingsKey || busy) return;
+  settingsKey = key;
+  const opts = [['', 'Automatic'], ['normal', 'Normal'], ...c.modes.map((m) => [m.name.toLowerCase(), m.name]), ['quiet', 'Quiet']];
+  $('mode').replaceChildren(...opts.map(([v, t]) => el('option', { value: v, textContent: t })));
+  $('mode').value = c.mode || '';
+  $('fullscreen').checked = c.fullscreen_games;
+  $('reuse').checked = c.reuse_minutes > 0;
+  if (!$('programCpu').value) $('programCpu').value = c.quiet.cpu;
+  $('programs').replaceChildren(...(c.programs.length ? c.programs.map((p) => {
+    const b = el('button', { textContent: 'Remove', type: 'button' });
+    b.onclick = () => { b.blur(); act('/api/settings', { drop_program: p.name }); };
+    return el('div', { className: 'program' }, el('div', {}, p.name, el('small', { textContent: (p.cpu < 1 ? 'No new builds start' : `Builds get ${n1(p.cpu)} ${p.cpu === 1 ? 'core' : 'cores'}`) + (state.seen.includes(p.name) ? ', running now' : '') })), b);
+  }) : [el('p', { className: 'empty', textContent: 'No programs yet. Start the program and pick it from the list, or type its file name.' })]));
+  $('modes').replaceChildren(...c.modes.map(modeRow), el('div', { className: 'line' },
+    Object.assign(el('button', { type: 'button', textContent: 'Add mode' }), { onclick: (e) => { e.target.parentNode.before(modeRow({ name: '', from: '', to: '', cpu: c.cpu, ram_gb: c.ram_gb })); $('modes').querySelectorAll('.mode:last-of-type input')[0]?.focus(); } }),
+    el('button', { textContent: 'Save modes' })));
+}
+function modeRow(m) {
+  const f = (label, name, type, value, extra) => el('label', {}, label, el('input', { name, type, value, ...extra }));
+  const b = el('button', { type: 'button', textContent: 'Remove' });
+  const row = el('div', { className: 'line mode' }, f('Name', 'name', 'text', m.name, { required: true, size: 14 }), f('From', 'from', 'time', m.from), f('To', 'to', 'time', m.to),
+    f('Cores', 'cpu', 'number', m.cpu, { min: 1, max: state.cores, required: true }), f('RAM in GB', 'ram_gb', 'number', m.ram_gb, { min: 1, required: true }), b);
+  b.onclick = () => row.remove();
+  return row;
+}
+$('modes').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const modes = [...$('modes').querySelectorAll('.mode')].map((r) => {
+    const v = (n) => r.querySelector(`[name=${n}]`).value;
+    return { name: v('name').trim(), from: v('from'), to: v('to'), cpu: Number(v('cpu')), ram_gb: Number(v('ram_gb')) };
+  });
+  document.activeElement.blur(); settingsKey = '';
+  act('/api/settings', { modes });
+});
+$('addProgram').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const program = { name: $('programName').value.trim(), cpu: Number($('programCpu').value) };
+  $('programName').value = ''; document.activeElement.blur();
+  act('/api/settings', { program });
+});
+$('programName').addEventListener('focus', async () => {
+  const r = await fetch('/api/programs');
+  if (r.ok) $('open').replaceChildren(...(await r.json()).map((p) => el('option', { value: p.name, textContent: p.title })));
+});
+$('mode').onchange = () => { $('mode').blur(); act('/api/settings', { mode: $('mode').value }); };
+$('fullscreen').onchange = () => act('/api/settings', { fullscreen_games: $('fullscreen').checked });
+$('reuse').onchange = () => act('/api/settings', { reuse_minutes: $('reuse').checked ? 120 : 0 });
+
+async function openLog(j) { logJob = j.id; $('logTitle').textContent = `Job ${j.id}, ${j.project}`; $('logText').textContent = ''; $('log').showModal(); await loadLog(true); }
+async function loadLog(first) {
+  const r = await fetch(`/api/jobs/${logJob}/log`), p = $('logText'), end = first || p.scrollTop + p.clientHeight > p.scrollHeight - 30;
+  const t = (await r.text()).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '') || 'No output yet.';
+  if (t !== p.textContent) { p.textContent = t; if (end) p.scrollTop = p.scrollHeight; }
+}
+$('log').addEventListener('close', () => { logJob = 0; });
+$('pause').onclick = () => act('/api/settings', { paused: !state.config.paused });
+
+async function load() {
+  const r = await fetch('/api/state');
+  if (r.status === 401) throw new Error('This page has expired. In a terminal, run: buildq ui');
+  state = await r.json();
+  const run = state.active.filter((j) => j.state === 'running');
+  const wait = state.active.filter((j) => j.state === 'queued').sort((a, b) => b.priority - a.priority || a.id - b.id);
+  $('summary').textContent = `${run.length} running, ${wait.length} waiting` + (state.config.paused ? '. Paused, so nothing new starts' : '');
+  document.title = run.length + wait.length ? `${run.length} running, ${wait.length} waiting` : 'buildq';
+  $('pause').textContent = state.config.paused ? 'Resume' : 'Pause';
+  problem(notice || state.error);
+  if (!dragging) { drawMap(); drawControls(); }
+  fill('running', run, 'Nothing is running.');
+  fill('waiting', wait, 'Nothing is waiting.');
+  drawSettings();
+  drawTables();
+  if (logJob && run.some((j) => j.id === logJob)) loadLog(false);
+}
+async function loop() {
+  try { await load(); } catch (e) {
+    problem(e instanceof TypeError ? 'The buildq service isn\'t running. It starts again with the next build, or run: buildq start' : e.message);
+    $('summary').textContent = 'Not connected';
+  }
+  setTimeout(loop, document.hidden ? 5000 : 1000);
+}
+loop();
+</script>
+</body>
+</html>

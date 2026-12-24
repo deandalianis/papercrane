@@ -1,0 +1,276 @@
+package rules
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// Rule describes one kind of heavy command and what it costs.
+type Rule struct {
+	Name    string            `json:"name"`
+	Match   string            `json:"match"`
+	Exclude string            `json:"exclude,omitempty"`
+	CPU     float64           `json:"cpu"`
+	RAMGB   float64           `json:"ram_gb"`
+	Env     map[string]string `json:"env,omitempty"`
+	// Share lets identical commands in different worktrees of a project share
+	// one run, when both are on the same commit with no local changes.
+	Share bool `json:"share,omitempty"`
+	// Reuse marks commands that only check code, so a pass can be repeated
+	// without running while nothing has changed.
+	Reuse bool `json:"reuse,omitempty"`
+	// LimitMinutes replaces run_limit_minutes for long jobs.
+	LimitMinutes int `json:"limit_minutes,omitempty"`
+}
+
+// Defaults are starting guesses. Real measurements replace them after a run.
+var Defaults = []Rule{
+	{Name: "gradle", Match: `^gradlew?\b`, Exclude: `(--version|--status|--stop|\s(tasks|projects|properties|dependencies|help|wrapper)\b)`, CPU: 4, RAMGB: 4,
+		Env: map[string]string{"GRADLE_OPTS": "-Dorg.gradle.daemon=false"}},
+	{Name: "maven", Match: `^(mvnw?|mvnd)\b`, Exclude: `(\s-v\b|--version|help:|dependency:(tree|list))`, CPU: 3, RAMGB: 3},
+	{Name: "node-install", Match: `^(npm|pnpm|yarn|bun)\s+(ci|install|i|add)\b|^(yarn|pnpm install)$`, CPU: 2, RAMGB: 1.5},
+	{Name: "browser-tests", Match: `^(playwright test|cypress run)\b|^(npm|pnpm|yarn|bun)\s+(run\s+)?\S*(e2e|playwright|cypress)\S*`, CPU: 4, RAMGB: 4},
+	{Name: "node-build", Match: `^(npm|pnpm|yarn|bun)\s+(run\s+|run-script\s+)?\S*(build|test|lint|typecheck|type-check|check|compile|coverage|verify|bundle)\S*|^npm t\b|^(vite|next|astro|nuxt|ng|expo) (build|export|test)\b|^(turbo|nx|lerna)\s|^(tsc|eslint|webpack|rollup|vitest|jest|vue-tsc)\b`,
+		Exclude: `\s(--init|graph)\b`, CPU: 3, RAMGB: 2.5},
+	{Name: "docker", Match: `^docker(-compose)?\s+(.*\s)?(build|bake)\b|^docker(-compose)?\s.*\bup\b.*--build`, Exclude: `\bbuilder?\s+(prune|ls|du)\b`, CPU: 4, RAMGB: 4},
+	{Name: "godot", Match: `^godot\S*\s.*(--export|--import|--build-solutions|--headless|--test)`, Exclude: `\s--server\b`, CPU: 4, RAMGB: 4},
+	{Name: "blender", Match: `^blender\S*\s.*(-b|--background)\b`, CPU: 6, RAMGB: 6},
+	{Name: "cargo", Match: `^cargo\s+(\+\S+\s+)?(build|b|test|t|check|c|clippy|nextest|bench|doc|install)\b`, CPU: 6, RAMGB: 4},
+	{Name: "dotnet", Match: `^(dotnet\s+(build|test|publish|restore|pack|msbuild)|msbuild)\b`, CPU: 4, RAMGB: 3,
+		Env: map[string]string{"MSBUILDDISABLENODEREUSE": "1"}},
+	{Name: "go", Match: `^go\s+(build|test|vet|install|generate)\b`, CPU: 4, RAMGB: 2},
+	{Name: "python-tests", Match: `^(pytest|tox|nox)\b`, CPU: 2, RAMGB: 2},
+	{Name: "native", Match: `^(make|ninja|cmake\s+--build|ctest|bazel(isk)?\s+(build|test))\b`, CPU: 6, RAMGB: 4},
+}
+
+// Commands that never finish must not hold a slot.
+var endless = regexp.MustCompile(`(?i)(^(npm|pnpm|yarn|bun)\s+(run\s+)?(\S*:)?(dev|start|serve|watch|preview|storybook)(:\S*)?(\s|$)|\s--watch(All)?(\s|$|=true)|\bbootRun\b|spring-boot:run|quarkus:dev|quarkusDev|^(next|astro|nuxt|vite|ng|expo) (dev|start|serve|preview)\b|^vite$|^(cargo|dotnet) watch\b|--continuous\b)`)
+var info = regexp.MustCompile(`(^|\s)(--help|--version|-h)(\s|$)`)
+var composeUp = regexp.MustCompile(`^docker(-compose)?\s.*\bup\b`)
+var detached = regexp.MustCompile(`\s(-d|--detach|--wait)\b`)
+
+type compiled struct {
+	Rule
+	match, exclude *regexp.Regexp
+}
+
+// Set is a compiled, ordered list of rules. The first match wins.
+type Set struct {
+	rules []compiled
+	skip  []*regexp.Regexp
+}
+
+func (s *Set) add(r Rule) error {
+	if r.Name == "" || r.Match == "" {
+		return fmt.Errorf("a rule needs both a name and a match")
+	}
+	if r.CPU <= 0 || r.RAMGB <= 0 {
+		return fmt.Errorf("rule %q needs cpu and ram_gb above 0", r.Name)
+	}
+	m, err := regexp.Compile(r.Match)
+	if err != nil {
+		return fmt.Errorf("rule %q: %w", r.Name, err)
+	}
+	c := compiled{Rule: r, match: m}
+	if r.Exclude != "" {
+		if c.exclude, err = regexp.Compile(r.Exclude); err != nil {
+			return fmt.Errorf("rule %q: %w", r.Name, err)
+		}
+	}
+	s.rules = append(s.rules, c)
+	return nil
+}
+
+// AddTestCommand queues a project's own test script, such as
+// `python tools/run_tests.py`, with any arguments. Commands that another rule
+// already covers are left to that rule.
+func (s *Set) AddTestCommand(cmd string) error {
+	n := Normalize(cmd)
+	if n == "" || len(Split(cmd, "bash")) != 1 || s.one(n).Heavy {
+		return nil
+	}
+	var words []string
+	for _, w := range strings.Fields(n) {
+		if strings.HasPrefix(w, "-") {
+			break
+		}
+		words = append(words, w)
+	}
+	match := "^" + regexp.QuoteMeta(strings.Join(words, " ")) + `(\s|$)`
+	if len(words) > 1 && interpreter.MatchString(words[0]) {
+		// The script may be named by another path to the same file.
+		script := words[1][strings.LastIndexAny(words[1], `/\`)+1:]
+		match = `^(python3?|py|node|deno|bun|ruby|perl|bash|sh|pwsh|powershell)\s+(-\S+\s+)*("[^"]*[\\/]|'[^']*[\\/]|(\S*[\\/])?|["'])` + regexp.QuoteMeta(script) + `(["'\s]|$)`
+	}
+	return s.add(Rule{Name: "project-tests", Match: match, Exclude: `\s--list\b`, CPU: 6, RAMGB: 5, LimitMinutes: 180})
+}
+
+var interpreter = regexp.MustCompile(`^(python3?|py|node|deno|bun|ruby|perl|bash|sh|pwsh|powershell)$`)
+
+// Compile puts custom rules before the defaults. A custom rule that reuses a
+// default's name replaces it.
+func Compile(custom []Rule, skip []string) (*Set, error) {
+	set := &Set{}
+	taken := map[string]bool{}
+	add := set.add
+	for _, r := range custom {
+		if err := add(r); err != nil {
+			return nil, err
+		}
+		taken[r.Name] = true
+	}
+	for _, r := range Defaults {
+		if !taken[r.Name] {
+			if err := add(r); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, s := range skip {
+		re, err := regexp.Compile(s)
+		if err != nil {
+			return nil, fmt.Errorf("skip %q: %w", s, err)
+		}
+		set.skip = append(set.skip, re)
+	}
+	return set, nil
+}
+
+// Result says whether to queue a command, and why.
+type Result struct {
+	Heavy  bool
+	Rule   string
+	CPU    float64
+	RAMGB  float64
+	Env    map[string]string
+	Share  bool
+	Reuse  bool
+	Limit  int
+	Prefix string // leading cd/export commands that must stay in the caller's shell
+	Rest   string // what the queue runs
+	Reason string
+}
+
+var keepOutside = regexp.MustCompile(`(?i)^(cd|pushd|export|source|\.|set-location|sl|chdir)\s|^\$env:\w+\s*=`)
+
+// Classify inspects a whole command line.
+func (s *Set) Classify(cmd, shell string) Result {
+	r := s.classify(cmd, shell, 0)
+	if !r.Heavy {
+		return r
+	}
+	cut := 0
+	for _, seg := range Split(cmd, shell) {
+		if !keepOutside.MatchString(seg.Text) || (seg.Op != "&&" && seg.Op != ";" && seg.Op != "\n") {
+			break
+		}
+		cut = seg.End
+	}
+	r.Prefix, r.Rest = cmd[:cut], strings.TrimSpace(cmd[cut:])
+	r.Reuse = s.onlyChecks(r.Rest, shell)
+	return r
+}
+
+var (
+	quiet   = regexp.MustCompile(`\s*(?:2>&1|[12&]?>\s*(?:/dev/null|\$null))`)
+	filters = regexp.MustCompile(`^(tail|head|grep|wc|select-object|select-string|select)\b[^/\\]*$`)
+	// Tests, linters and type checks. Builds are left out, because their output
+	// files may be gone even when the code is the same.
+	checks = regexp.MustCompile(`^(npm|pnpm|yarn|bun)\s+(run\s+|run-script\s+)?(t|test|lint|typecheck|type-check|check|types)([:-]\S+)?(\s|$)` +
+		`|^(vitest|jest|eslint|pytest|tox|nox)\b|^(tsc|vue-tsc)\b.*--noEmit` +
+		`|^gradlew?(\s+(--tests\s+\S+|-\S+|(:?[\w-]+:)*(test|check|lint\w*|detekt|ktlintCheck|spotlessCheck)))+$` +
+		`|^mvnw?(\s+(-\S+|test))+$|^cargo\s+(test|check|clippy|nextest run)\b|^go\s+(test|vet)\b|^dotnet\s+test\b`)
+	// These change files, talk to other systems, or ask for a fresh run.
+	notChecks = regexp.MustCompile(`(?i)(\s-u\b|--?update|--fix|--write|:fix|:write|e2e|integration|smoke|playwright|cypress|bench|--lf\b|--last-failed|rerun|retry|no-cache|-count\b|--refresh)`)
+)
+
+func (s *Set) onlyChecks(cmd, shell string) bool {
+	plain := quiet.ReplaceAllString(cmd, "")
+	if strings.ContainsAny(plain, "<>`") || strings.Contains(plain, "$(") {
+		return false
+	}
+	prev := "&&"
+	for _, seg := range Split(plain, shell) {
+		n := Normalize(seg.Text)
+		switch prev {
+		case "|":
+			if !filters.MatchString(strings.ToLower(n)) {
+				return false
+			}
+		case "&&":
+			r := s.one(n)
+			if !r.Heavy || !(r.Reuse || checks.MatchString(n)) || notChecks.MatchString(n) {
+				return false
+			}
+		default:
+			return false
+		}
+		prev = seg.Op
+	}
+	return prev == ""
+}
+
+func (s *Set) classify(cmd, shell string, depth int) Result {
+	res := Result{Reason: "no heavy command found"}
+	for _, seg := range Split(cmd, shell) {
+		n := Normalize(seg.Text)
+		for _, re := range s.skip {
+			if re.MatchString(n) {
+				return Result{Reason: "matches a skip pattern: " + re.String()}
+			}
+		}
+		if endless.MatchString(n) || (composeUp.MatchString(n) && !detached.MatchString(n)) {
+			return Result{Reason: "looks like a server or watcher that never finishes: " + n}
+		}
+		var hit Result
+		if script, sh, ok := inner(seg.Text); ok && depth < 3 {
+			hit = s.classify(script, sh, depth+1)
+			if !hit.Heavy && strings.HasPrefix(hit.Reason, "looks like") {
+				return hit
+			}
+		} else {
+			hit = s.one(n)
+		}
+		if !hit.Heavy {
+			continue
+		}
+		if seg.Op == "&" {
+			return Result{Reason: "runs in the background inside the shell"}
+		}
+		if !res.Heavy {
+			res = hit
+			continue
+		}
+		// Parts run one after another, so the cost is the largest one.
+		if hit.RAMGB > res.RAMGB {
+			res.RAMGB, res.Rule = hit.RAMGB, hit.Rule
+		}
+		res.CPU = max(res.CPU, hit.CPU)
+		res.Limit = max(res.Limit, hit.Limit)
+		res.Share = res.Share && hit.Share
+		env := map[string]string{}
+		for _, m := range []map[string]string{res.Env, hit.Env} {
+			for k, v := range m {
+				env[k] = v
+			}
+		}
+		res.Env = env
+	}
+	return res
+}
+
+func (s *Set) one(n string) Result {
+	if info.MatchString(n) {
+		return Result{}
+	}
+	for _, r := range s.rules {
+		if r.match.MatchString(n) {
+			if r.exclude != nil && r.exclude.MatchString(n) {
+				return Result{}
+			}
+			return Result{Heavy: true, Rule: r.Name, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share, Reuse: r.Reuse, Limit: r.LimitMinutes, Reason: "matches rule " + r.Name}
+		}
+	}
+	return Result{}
+}

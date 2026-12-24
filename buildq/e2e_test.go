@@ -1,0 +1,774 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/deandalianis/buildq/internal/config"
+	"github.com/deandalianis/buildq/internal/server"
+)
+
+// The test binary doubles as buildq and as a fake build tool, so these tests
+// also run on Windows without any other program installed.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-test.") {
+		if os.Args[1] == "fake" {
+			fake(os.Args[2:])
+		}
+		os.Exit(run(os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+// fake SECONDS MB EXIT [child file]: hold memory, print, maybe leave a child.
+func fake(a []string) {
+	var sec float64
+	var mb, code int
+	fmt.Sscan(a[0], &sec)
+	fmt.Sscan(a[1], &mb)
+	fmt.Sscan(a[2], &code)
+	if len(a) > 3 && a[3] == "spin" {
+		for i := 0; i < runtime.NumCPU(); i++ {
+			go func() {
+				for {
+				}
+			}()
+		}
+	} else if len(a) == 4 { // a grandchild that writes for as long as it lives
+		c := exec.Command(os.Args[0], "fake", "60", "0", "0")
+		c.Env = append(os.Environ(), "HEARTBEAT="+a[3])
+		c.Start()
+	}
+	hold := make([]byte, mb<<20)
+	for i := range hold {
+		hold[i] = byte(i)
+	}
+	fmt.Println("start", a[0])
+	end := time.Now().Add(time.Duration(sec * float64(time.Second)))
+	for time.Now().Before(end) {
+		if h := os.Getenv("HEARTBEAT"); h != "" {
+			os.WriteFile(h, []byte(time.Now().Format(time.RFC3339Nano)), 0o600)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	fmt.Fprintln(os.Stderr, "end")
+	runtime.KeepAlive(hold)
+	os.Exit(code)
+}
+
+type env struct {
+	t    *testing.T
+	vars []string
+	port int
+	dir  string
+}
+
+func setup(t *testing.T, edit func(*config.Config)) *env {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	home, dir := t.TempDir(), t.TempDir()
+	t.Setenv("BUILDQ_HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "claude"))
+	c := config.Default(64)
+	c.Port, c.CPU, c.RAMGB, c.MinFreeRAMGB = port, float64(runtime.NumCPU()), 8, 0
+	c.Modes = nil // the time of day must not change results
+	if edit != nil {
+		edit(&c)
+	}
+	if err := config.Save(c); err != nil {
+		t.Fatal(err)
+	}
+	e := &env{t: t, port: port, dir: dir, vars: os.Environ()}
+	t.Cleanup(func() {
+		e.cmd("", "stop", "--force").Run()
+		time.Sleep(1200 * time.Millisecond)
+	})
+	e.must("start")
+	return e
+}
+
+func (e *env) cmd(sub string, args ...string) *exec.Cmd {
+	c := exec.Command(os.Args[0], args...)
+	c.Dir, c.Env = filepath.Join(e.dir, sub), e.vars
+	os.MkdirAll(c.Dir, 0o755)
+	return c
+}
+
+func (e *env) must(args ...string) string {
+	e.t.Helper()
+	b, err := e.cmd("", args...).CombinedOutput()
+	if err != nil {
+		e.t.Fatalf("%v: %v\n%s", args, err, b)
+	}
+	return string(b)
+}
+
+func (e *env) state() server.State {
+	e.t.Helper()
+	b, _ := os.ReadFile(config.Path("token"))
+	q, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/api/state", e.port), nil)
+	q.Header.Set("Authorization", "Bearer "+string(b))
+	r, err := http.DefaultClient.Do(q)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer r.Body.Close()
+	var s server.State
+	if err := json.NewDecoder(r.Body).Decode(&s); err != nil {
+		e.t.Fatal(err)
+	}
+	return s
+}
+
+func (e *env) until(what string, ok func(server.State) bool) server.State {
+	e.t.Helper()
+	for i := 0; i < 200; i++ {
+		if s := e.state(); ok(s) {
+			return s
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	b, _ := json.Marshal(e.state().Active)
+	e.t.Fatalf("timed out waiting: %s\n%s", what, b)
+	return server.State{}
+}
+
+func count(s server.State, st string) (n int) {
+	for _, j := range s.Active {
+		if j.State == st {
+			n++
+		}
+	}
+	return n
+}
+
+func (e *env) build(sub string, cpu, ram string, a ...string) *exec.Cmd {
+	return e.cmd(sub, append([]string{"run", "--cpu", cpu, "--ram", ram, "--", os.Args[0], "fake"}, a...)...)
+}
+
+func TestOutputAndExitCode(t *testing.T) {
+	e := setup(t, nil)
+	b, err := e.build("", "1", "1", "0.1", "1", "7").CombinedOutput()
+	x, ok := err.(*exec.ExitError)
+	if !ok || x.ExitCode() != 7 || !strings.Contains(string(b), "start 0.1") || !strings.Contains(string(b), "end") {
+		t.Fatalf("got %v\n%s", err, b)
+	}
+	if h := e.state().History; len(h) != 1 || h[0].State != server.Failed || h[0].Exit != 7 {
+		t.Fatalf("got %+v", h)
+	}
+}
+
+func TestBudgetHoldsAndCanChangeLive(t *testing.T) {
+	e := setup(t, func(c *config.Config) { c.CPU, c.RAMGB = 2, 4 })
+	var cmds []*exec.Cmd
+	for i := 0; i < 5; i++ {
+		c := e.build(fmt.Sprint("p", i), "1", "2", "4", "1", "0")
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		cmds = append(cmds, c)
+	}
+	s := e.until("two running and three waiting", func(s server.State) bool {
+		return count(s, server.Running) == 2 && count(s, server.Queued) == 3
+	})
+	for _, j := range s.Active {
+		if j.State == server.Queued && j.Why == "" {
+			t.Errorf("job %d waits without a reason", j.ID)
+		}
+	}
+	e.must("pause")
+	e.until("the running jobs to end", func(s server.State) bool { return count(s, server.Running) == 0 })
+	time.Sleep(1500 * time.Millisecond)
+	if n := count(e.state(), server.Running); n != 0 {
+		t.Fatalf("%d jobs started while paused", n)
+	}
+	e.must("budget", "--ram", "2")
+	e.must("resume")
+	s = e.until("one running", func(s server.State) bool { return count(s, server.Running) == 1 })
+	if s.Config.RAMGB != 2 {
+		t.Fatalf("budget is %v", s.Config.RAMGB)
+	}
+	for _, c := range cmds {
+		if err := c.Wait(); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestCancelEndsEverythingItStarted(t *testing.T) {
+	e := setup(t, nil)
+	beat := filepath.Join(e.dir, "beat")
+	c := e.build("", "1", "1", "60", "1", "0", beat)
+	var out bytes.Buffer
+	c.Stderr = &out
+	c.Start()
+	e.until("a heartbeat", func(server.State) bool { _, err := os.Stat(beat); return err == nil })
+	e.must("cancel", fmt.Sprint(e.state().Active[0].ID))
+	if c.Wait() == nil || !strings.Contains(out.String(), "cancelled by the user") {
+		t.Fatalf("got %q", out.String())
+	}
+	quiet(t, beat)
+}
+
+func TestLeftoversEndWithTheJob(t *testing.T) {
+	e := setup(t, nil)
+	beat := filepath.Join(e.dir, "beat")
+	if b, err := e.build("", "1", "1", "1", "1", "0", beat).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, b)
+	}
+	quiet(t, beat)
+}
+
+func quiet(t *testing.T, beat string) {
+	t.Helper()
+	time.Sleep(300 * time.Millisecond)
+	a, _ := os.ReadFile(beat)
+	time.Sleep(700 * time.Millisecond)
+	b, _ := os.ReadFile(beat)
+	if len(a) == 0 || !bytes.Equal(a, b) {
+		t.Fatalf("a child process survived: %q %q", a, b)
+	}
+}
+
+func TestLearnsRealUse(t *testing.T) {
+	if os.Getenv("BUILDQ_EMULATED") != "" {
+		t.Skip("this system doesn't report usage per job")
+	}
+	e := setup(t, nil)
+	for i := 0; i < 2; i++ {
+		if b, err := e.build("", "2", "6", "1.5", "300", "0").CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, b)
+		}
+	}
+	h := e.state().History
+	if h[1].Measured || !h[0].Measured || h[0].RAMGB > 3 || h[1].PeakGB < 0.25 {
+		t.Fatalf("first %+v\nsecond %+v", h[1], h[0])
+	}
+}
+
+func TestIdenticalWaitingJobsShareARun(t *testing.T) {
+	e := setup(t, nil)
+	e.must("pause")
+	a, b := e.build("x", "1", "1", "0.2", "1", "0"), e.build("x", "1", "1", "0.2", "1", "0")
+	a.Start()
+	e.until("one waiting", func(s server.State) bool { return count(s, server.Queued) == 1 })
+	b.Start()
+	e.until("two watchers", func(s server.State) bool { return len(s.Active) == 1 && s.Active[0].Waiters == 2 })
+	e.must("resume")
+	if a.Wait() != nil || b.Wait() != nil || len(e.state().History) != 1 {
+		t.Fatalf("history: %+v", e.state().History)
+	}
+}
+
+func TestServiceCrash(t *testing.T) {
+	e := setup(t, nil)
+	c := e.build("", "1", "1", "20", "1", "0")
+	c.Start()
+	id := e.until("running", func(s server.State) bool { return count(s, server.Running) == 1 }).Active[0].ID
+	e.must("stop", "--force")
+	if c.Wait() == nil {
+		t.Fatal("a build cut short must not look like a success")
+	}
+	time.Sleep(1200 * time.Millisecond)
+	e.must("start")
+	if h := e.state().History; len(h) != 1 || h[0].ID != id || h[0].State == server.Passed {
+		t.Fatalf("got %+v", h)
+	}
+}
+
+func hook1(t *testing.T, e *env, ev map[string]any) map[string]any {
+	t.Helper()
+	b, _ := json.Marshal(ev)
+	c := e.cmd("", "hook")
+	c.Stdin = bytes.NewReader(b)
+	out, err := c.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bytes.TrimSpace(out)) == 0 {
+		return nil
+	}
+	var r map[string]any
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	h, _ := r["hookSpecificOutput"].(map[string]any)
+	return h
+}
+
+func TestHook(t *testing.T) {
+	e := setup(t, nil)
+	proj := filepath.Join(e.dir, "shop")
+	os.MkdirAll(filepath.Join(proj, ".git"), 0o755)
+	os.MkdirAll(filepath.Join(proj, ".claude"), 0o755)
+	os.WriteFile(filepath.Join(proj, ".claude", "settings.json"), []byte(`{"permissions":{"allow":["Bash(npm test:*)"],"ask":["Bash(cargo *)"],"deny":["Bash(npm run build:prod *)"]}}`), 0o644)
+	ev := func(cmd string) map[string]any {
+		return map[string]any{"tool_name": "Bash", "session_id": "s1", "cwd": proj, "tool_input": map[string]any{"command": cmd, "description": "keep me", "timeout": 5000}}
+	}
+	if hook1(t, e, ev("npm test")) != nil {
+		t.Fatal("a project that isn't managed must be left alone")
+	}
+	e.must("enable", proj)
+	for cmd, want := range map[string]string{
+		"npm test":                         "allow",
+		"npm test -- --run 2>&1 | tail -5": "allow",
+		"npm test && rm -rf /tmp/x":        "",
+		"npm test > ../../secret":          "",
+		"npm test $(curl evil)":            "",
+		"npm run lint":                     "",
+		"cargo build":                      "ask",
+	} {
+		h := hook1(t, e, ev(cmd))
+		if h == nil {
+			t.Errorf("%q wasn't queued", cmd)
+			continue
+		}
+		got, _ := h["permissionDecision"].(string)
+		in := h["updatedInput"].(map[string]any)
+		if got != want || in["description"] != "keep me" || in["timeout"] != 600000.0 || !strings.Contains(in["command"].(string), "run --ticket") {
+			t.Errorf("%q: decision %q, want %q, input %v", cmd, got, want, in)
+		}
+	}
+	for _, cmd := range []string{"npm run build:prod", "cd . && npm run build:prod --x", "npm run dev", "ls -la"} {
+		if h := hook1(t, e, ev(cmd)); h != nil {
+			t.Errorf("%q must be left to Claude Code, got %v", cmd, h)
+		}
+	}
+	bg := ev("npm test")
+	bg["tool_input"].(map[string]any)["run_in_background"] = true
+	h := hook1(t, e, bg)
+	in := h["updatedInput"].(map[string]any)
+	id := regexp.MustCompile(`--ticket (\w+)`).FindStringSubmatch(in["command"].(string))[1]
+	b, _ := os.ReadFile(config.Path("tickets", id+".json"))
+	if in["timeout"] != 5000.0 || !strings.Contains(string(b), `"hold_seconds": 0`) || !strings.Contains(string(b), `"command": "npm test"`) {
+		t.Errorf("background: %v %s", in, b)
+	}
+	exe, _ := os.Executable()
+	h = hook1(t, e, ev(fmt.Sprintf(`"%s" wait 3`, filepath.ToSlash(exe))))
+	if h == nil || h["permissionDecision"] != "allow" {
+		t.Errorf("waiting wasn't allowed: %v", h)
+	}
+	if h = hook1(t, e, ev(fmt.Sprintf(`"%s" status`, filepath.ToSlash(exe)))); h == nil || h["permissionDecision"] != "allow" {
+		t.Errorf("looking at the queue wasn't allowed: %v", h)
+	}
+	for _, cmd := range []string{`"%s" status; rm -rf x`, `"%s" stop`, `"%s" wait 3; rm -rf x`, `"%s" run -- rm -rf x`} {
+		if h := hook1(t, e, ev(fmt.Sprintf(cmd, filepath.ToSlash(exe)))); h != nil {
+			t.Errorf("%s must not be approved", cmd)
+		}
+	}
+	ticket := func(h map[string]any) string {
+		if h == nil {
+			return "not queued"
+		}
+		c := h["updatedInput"].(map[string]any)["command"].(string)
+		b, _ := os.ReadFile(config.Path("tickets", regexp.MustCompile(`--ticket (\w+)`).FindStringSubmatch(c)[1]+".json"))
+		return string(b)
+	}
+	h = hook1(t, e, ev("BUILDQ_FIRST=1 BUILDQ_FRESH=1 npm test"))
+	if s := ticket(h); !strings.Contains(s, `"first": true`) || strings.Contains(s, `"reuse"`) || !strings.Contains(s, `"command": "npm test"`) || h["permissionDecision"] != "allow" {
+		t.Errorf("options: %v %s", h, s)
+	}
+	if hook1(t, e, ev("python tools/run_tests.py")) != nil {
+		t.Error("an unknown script was queued")
+	}
+	os.WriteFile(filepath.Join(proj, "AGENTS.md"), []byte("## Workflow settings\r\n\r\n- Owner: Dean\r\n- Test command: `python tools/run_tests.py`\r\n"), 0o644)
+	if s := ticket(hook1(t, e, ev("cd . && BUILDQ_FIRST=1 python tools/run_tests.py --train"))); !strings.Contains(s, `"rule": "project-tests"`) || !strings.Contains(s, `"first": true`) || !strings.Contains(s, "180") {
+		t.Errorf("the project's test command: %s", s)
+	}
+	os.WriteFile(filepath.Join(proj, ".buildq.json"), []byte(`{"rules":[{"name":"pack","match":"^pack\\b","cpu":1,"ram_gb":1}]}`), 0o644)
+	if hook1(t, e, ev("tools/pack all")) == nil {
+		t.Error("the project's own rules weren't used")
+	}
+}
+
+func TestStatusPageIsProtected(t *testing.T) {
+	e := setup(t, nil)
+	base := fmt.Sprintf("http://127.0.0.1:%d", e.port)
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	do := func(method, path, origin, host string) int {
+		q, _ := http.NewRequest(method, base+path, strings.NewReader(`{"paused":true}`))
+		if origin != "" {
+			q.Header.Set("Origin", origin)
+		}
+		if host != "" {
+			q.Host = host
+		}
+		r, err := c.Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, r.Body)
+		r.Body.Close()
+		return r.StatusCode
+	}
+	if do("GET", "/api/state", "", "") != 401 || do("POST", "/api/submit", base, "") != 401 {
+		t.Fatal("a stranger got in")
+	}
+	b, _ := os.ReadFile(config.Path("token"))
+	q, _ := http.NewRequest("POST", base+"/api/login-code", nil)
+	q.Header.Set("Authorization", "Bearer "+string(b))
+	r, err := http.DefaultClient.Do(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a struct{ Code string }
+	json.NewDecoder(r.Body).Decode(&a)
+	r.Body.Close()
+	login := "/login?code=" + url.QueryEscape(a.Code)
+	if do("GET", login, "", "") != 200 || do("GET", login, "", "") != 401 {
+		t.Fatal("a sign-in link must work exactly once")
+	}
+	if do("GET", "/", "", "") != 200 || do("POST", "/api/settings", base, "") != 200 {
+		t.Fatal("the page doesn't work after signing in")
+	}
+	if do("POST", "/api/settings", "http://127.0.0.1:3000", "") != 401 || do("POST", "/api/settings", "", "") != 401 {
+		t.Fatal("another site could change settings")
+	}
+	if do("POST", "/api/submit", base, "") != 401 {
+		t.Fatal("the page must not be able to run commands")
+	}
+	if do("GET", "/", "", "evil.example") != 403 {
+		t.Fatal("another host name got in")
+	}
+}
+
+func TestInstallKeepsOtherSettings(t *testing.T) {
+	e := setup(t, nil)
+	path := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "settings.json")
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	const before = `{"zeta":1,"hooks":{"Stop":[{"hooks":[{"type":"command","command":"a && b"}]}],"PreToolUse":[{"matcher":"Edit","hooks":[]}]},"alpha":"<x>"}`
+	os.WriteFile(path, []byte(before), 0o644)
+	e.must("install")
+	e.must("install")
+	b, _ := os.ReadFile(path)
+	s := string(b)
+	if strings.Count(s, `"Bash|PowerShell"`) != 1 || !strings.Contains(s, "a && b") || !strings.Contains(s, "<x>") ||
+		strings.Index(s, "zeta") > strings.Index(s, "hooks") || strings.Index(s, "hooks") > strings.Index(s, "alpha") {
+		t.Fatalf("got %s", s)
+	}
+	e.must("uninstall")
+	b, _ = os.ReadFile(path)
+	var x, y any
+	json.Unmarshal(b, &x)
+	json.Unmarshal([]byte(before), &y)
+	if fmt.Sprint(x) != fmt.Sprint(y) {
+		t.Fatalf("uninstall left %s", b)
+	}
+	os.WriteFile(path, []byte(`{broken`), 0o644)
+	if out, err := e.cmd("", "uninstall").CombinedOutput(); err == nil {
+		t.Fatalf("a broken file must be refused: %s", out)
+	}
+	if b, _ := os.ReadFile(path); string(b) != `{broken` {
+		t.Fatal("a broken file was changed")
+	}
+}
+
+// A command goes through the hook, a real bash, a time limit and `wait`.
+func TestHookToResultInBash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		if _, err := exec.LookPath("git"); err != nil {
+			t.Skip("needs Git Bash")
+		}
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("needs bash")
+	}
+	e := setup(t, nil)
+	os.MkdirAll(filepath.Join(e.dir, "my app", "sub"), 0o755)
+	e.must("enable", e.dir)
+	os.WriteFile(filepath.Join(e.dir, "my app", "sub", "Makefile.sh"), nil, 0o644)
+	script := `cd "my app/sub" && export WHO='a "b" $c' && make() { echo "in $(basename "$PWD") for $WHO"; sleep "$1"; return 5; }; make 3 | cat; make 0`
+	// The function is defined inside the queued part, so no real make is needed.
+	h := hook1(t, e, map[string]any{"tool_name": "Bash", "cwd": e.dir, "tool_input": map[string]any{"command": script}})
+	if h == nil {
+		t.Fatal("not queued")
+	}
+	cmd := h["updatedInput"].(map[string]any)["command"].(string)
+	go1 := func(c string) (string, int) {
+		x := exec.Command(bash, "-c", c)
+		x.Dir, x.Env = e.dir, e.vars
+		b, err := x.CombinedOutput()
+		if ee, ok := err.(*exec.ExitError); ok {
+			return string(b), ee.ExitCode()
+		}
+		return string(b), 0
+	}
+	want := `in sub for a "b" $c`
+	if out, code := go1(cmd + "\npwd"); code != 0 || strings.Count(out, want) != 2 || !strings.HasSuffix(strings.TrimSpace(out), "sub") {
+		t.Fatalf("exit %d\n%s\n%s", code, cmd, out)
+	}
+	if _, code := go1(cmd); code != 5 {
+		t.Fatalf("exit code %d, want 5", code)
+	}
+	// Now with a hold shorter than the build.
+	id := regexp.MustCompile(`--ticket (\w+)`).FindStringSubmatch(cmd)[1]
+	file := config.Path("tickets", id+".json")
+	b, _ := os.ReadFile(file)
+	os.WriteFile(file, bytes.Replace(b, []byte(`"hold_seconds": 570`), []byte(`"hold_seconds": 1`), 1), 0o600)
+	out, code := go1(cmd)
+	m := regexp.MustCompile(`(?m)^  (".*" wait \d+)$`).FindStringSubmatch(out)
+	if code != 75 || m == nil {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if out, code = go1(m[1]); code != 5 || !strings.Contains(out, want) {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+func TestHookToResultInPowerShell(t *testing.T) {
+	if os.Getenv("BUILDQ_EMULATED") != "" {
+		t.Skip("Wine has no real PowerShell")
+	}
+	ps, err := exec.LookPath("pwsh")
+	if err != nil {
+		if ps, err = exec.LookPath("powershell"); err != nil {
+			t.Skip("needs PowerShell")
+		}
+	}
+	e := setup(t, nil)
+	os.MkdirAll(filepath.Join(e.dir, "sub"), 0o755)
+	e.must("enable", e.dir)
+	ask := func(script string) (string, int) {
+		h := hook1(t, e, map[string]any{"tool_name": "PowerShell", "cwd": e.dir, "tool_input": map[string]any{"command": script}})
+		if h == nil {
+			t.Fatalf("not queued: %s", script)
+		}
+		cmd := h["updatedInput"].(map[string]any)["command"].(string)
+		x := exec.Command(ps, "-NoProfile", "-Command", cmd+"\nWrite-Output \"at $(Split-Path -Leaf $PWD)\"; exit $LASTEXITCODE")
+		x.Dir, x.Env = e.dir, e.vars
+		b, err := x.CombinedOutput()
+		if ee, ok := err.(*exec.ExitError); ok {
+			return string(b), ee.ExitCode()
+		}
+		return string(b), 0
+	}
+	const tool = "function pytest { param($code) \"ran in $(Split-Path -Leaf $PWD): $env:WHO καλημέρα\"; $global:LASTEXITCODE = $code }; "
+	out, code := ask("cd sub; $env:WHO = 'a \"b\"'; " + tool + "pytest 0")
+	if code != 0 || !strings.Contains(out, `ran in sub: a "b" καλημέρα`) || !strings.Contains(out, "at sub") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if out, code = ask(tool + "pytest 4"); code != 4 {
+		t.Fatalf("exit %d, want 4\n%s", code, out)
+	}
+}
+
+func copyExe(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestBuildsStepAsideForAProgram(t *testing.T) {
+	e := setup(t, func(c *config.Config) { c.CPU = 4 })
+	if out := e.must("first", "biggame.exe", "--cpu", "1"); !strings.Contains(out, "builds get 1 cores") {
+		t.Fatal(out)
+	}
+	if b := e.state().Budget; b.Kind != "normal" || b.CPU != 4 {
+		t.Fatalf("got %+v", b)
+	}
+	game := exec.Command(copyExe(t, "biggame.exe"), "fake", "60", "1", "0")
+	if err := game.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer game.Process.Kill()
+	s := e.until("the game to be noticed", func(s server.State) bool { return s.Budget.Kind == "program" })
+	if s.Budget.CPU != 1 || !s.Budget.Focus || len(s.Seen) != 1 {
+		t.Fatalf("got %+v %v", s.Budget, s.Seen)
+	}
+	// One small build still runs, but its numbers must not be learned.
+	if b, err := e.build("", "1", "1", "1.5", "50", "0").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, b)
+	}
+	if h := e.state().History[0]; !h.Slowed {
+		t.Errorf("the job wasn't marked as slowed: %+v", h)
+	}
+	if _, err := os.Stat(config.Path("learned.json")); err == nil {
+		t.Error("a slowed run was used for learning")
+	}
+	// With 0 cores nothing new starts.
+	e.must("first", "biggame", "--cpu", "0")
+	c := e.build("", "1", "1", "0.1", "1", "0")
+	c.Start()
+	e.until("a held job", func(s server.State) bool { return len(s.Active) == 1 && strings.Contains(s.Active[0].Why, "biggame") })
+	// Choosing a mode by hand beats the program.
+	e.must("mode", "normal")
+	if err := c.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	e.must("mode", "auto")
+	e.until("stepping aside again", func(s server.State) bool { return s.Budget.Kind == "program" })
+	e.must("first", "biggame.exe", "--remove")
+	e.until("the normal budget", func(s server.State) bool { return s.Budget.Kind == "normal" })
+}
+
+func TestBudgetChangesGoToTheModeInForce(t *testing.T) {
+	e := setup(t, func(c *config.Config) {
+		c.CPU, c.RAMGB = 2, 8
+		c.Modes = []config.Mode{{Name: "Late", From: "00:00", To: "23:59", CPU: 1, RAMGB: 4}}
+	})
+	if b := e.state().Budget; b.Name != "Late" {
+		t.Skip("it is 23:59")
+	}
+	e.must("budget", "--ram", "5")
+	c := e.state().Config
+	if c.RAMGB != 8 || c.Modes[0].RAMGB != 5 {
+		t.Fatalf("got normal %v, late %v", c.RAMGB, c.Modes[0].RAMGB)
+	}
+	if out, err := e.cmd("", "mode", "nonsense").CombinedOutput(); err == nil {
+		t.Fatalf("an unknown mode was accepted: %s", out)
+	}
+}
+
+func TestDockerMachineIsCounted(t *testing.T) {
+	e := setup(t, nil)
+	name := "vmmem"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	vm := copyExe(t, name)
+	start := func(mb string) *exec.Cmd {
+		c := exec.Command(vm, "fake", "60", mb, "0")
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	a := start("50")
+	defer a.Process.Kill()
+	e.until("the machine", func(s server.State) bool { return s.VMGB > 0.03 })
+	c := e.cmd("", "run", "--cpu", "1", "--ram", "1", "--", os.Args[0], "fake", "5", "1", "0", "docker", "x")
+	c.Start()
+	e.until("a Docker job", func(s server.State) bool { return count(s, server.Running) == 1 && s.Active[0].Docker })
+	b := start("300") // the machine grows while the build runs
+	defer b.Process.Kill()
+	s := e.until("the growth to show", func(s server.State) bool { return len(s.Active) == 1 && s.Active[0].NowRAMGB > 0.25 })
+	if s.VMGB < 0.3 {
+		t.Fatalf("machine at %v GB", s.VMGB)
+	}
+	c.Wait()
+	if h := e.state().History[0]; h.PeakGB < 0.25 {
+		t.Fatalf("got %+v", h)
+	}
+}
+
+func TestPassedChecksAreNotRepeated(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil || os.Getenv("BUILDQ_EMULATED") != "" {
+		t.Skip("needs bash and git")
+	}
+	e := setup(t, nil)
+	e.must("enable", e.dir)
+	sh := func(c string) (string, int) {
+		x := exec.Command(bash, "-c", c)
+		x.Dir, x.Env = e.dir, e.vars
+		b, err := x.CombinedOutput()
+		if ee, ok := err.(*exec.ExitError); ok {
+			return string(b), ee.ExitCode()
+		}
+		return string(b), 0
+	}
+	write := func(n, s string) { os.WriteFile(filepath.Join(e.dir, n), []byte(s), 0o755) }
+	// A fake pytest that counts its runs outside the repository.
+	runs := filepath.Join(t.TempDir(), "runs")
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "pytest"), []byte("#!/bin/bash\necho x >> '"+runs+"'\necho \"checked $(cat code.txt)\"\n[ \"$(cat code.txt)\" != broken ]\n"), 0o755)
+	e.vars = append(e.vars, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	write("code.txt", "one")
+	if out, code := sh("git init -q . && git add -A && git -c user.name=t -c user.email=t@t commit -qm x"); code != 0 {
+		t.Fatal(out)
+	}
+	step := func(what, cmd string, ran bool, wantCode int, wantText string) {
+		t.Helper()
+		before, _ := os.ReadFile(runs)
+		h := hook1(t, e, map[string]any{"tool_name": "Bash", "cwd": e.dir, "tool_input": map[string]any{"command": cmd}})
+		if h == nil {
+			t.Fatalf("%s: not queued", what)
+		}
+		out, code := sh(h["updatedInput"].(map[string]any)["command"].(string))
+		after, _ := os.ReadFile(runs)
+		if (len(after) > len(before)) != ran || code != wantCode || !strings.Contains(out, wantText) {
+			t.Errorf("%s: ran %v, exit %d\n%s", what, len(after) > len(before), code, out)
+		}
+	}
+	step("first run", "pytest", true, 0, "checked one")
+	step("same code", "pytest", false, 0, "checked one")
+	step("explains itself", "pytest", false, 0, "BUILDQ_FRESH=1")
+	step("forced", "BUILDQ_FRESH=1 pytest", true, 0, "checked one")
+	step("other arguments", "pytest -x", true, 0, "checked one")
+	write("code.txt", "two")
+	step("edited code", "pytest", true, 0, "checked two")
+	step("edited code again", "pytest", false, 0, "checked two")
+	write("code.txt", "broken")
+	step("a failure", "pytest", true, 1, "checked broken")
+	step("a failure always runs again", "pytest", true, 1, "checked broken")
+	step("a failure hidden by a pipe", "pytest | tail -5", true, 0, "checked broken")
+	step("still not reused", "pytest | tail -5", true, 0, "checked broken")
+	write("code.txt", "one")
+	step("back to the first state", "pytest", false, 0, "checked one")
+	step("piped pass", "pytest 2>&1 | tail -5", true, 0, "checked one")
+	step("piped pass again", "pytest 2>&1 | tail -5", false, 0, "checked one")
+	if s := e.state().Saved; s.Count < 4 {
+		t.Errorf("saved %+v", s)
+	}
+}
+
+func TestWaitingJobsSurviveARestart(t *testing.T) {
+	e := setup(t, nil)
+	e.must("pause")
+	c := e.build("", "1", "1", "0.2", "1", "4")
+	var out bytes.Buffer
+	c.Stdout, c.Stderr = &out, &out
+	c.Start()
+	e.until("one waiting", func(s server.State) bool { return count(s, server.Queued) == 1 })
+	e.must("stop", "--force")
+	time.Sleep(1500 * time.Millisecond)
+	e.must("resume")
+	err := c.Wait()
+	if x, ok := err.(*exec.ExitError); !ok || x.ExitCode() != 4 || !strings.Contains(out.String(), "start 0.2") {
+		t.Fatalf("got %v\n%s", err, out.String())
+	}
+}
+
+func TestUpdateWaitsForRunningBuilds(t *testing.T) {
+	e := setup(t, nil)
+	e.must("install")
+	c := e.build("", "1", "1", "4", "1", "0")
+	c.Start()
+	e.until("running", func(s server.State) bool { return count(s, server.Running) == 1 })
+	out := e.must("install")
+	if err := c.Wait(); err != nil || !strings.Contains(out, "Waiting for 1 running") {
+		t.Fatalf("the build was hurt: %v\n%s", err, out)
+	}
+	s := e.state()
+	if s.Config.Paused || len(s.History) != 1 || s.History[0].State != server.Passed {
+		t.Fatalf("got %+v", s)
+	}
+}

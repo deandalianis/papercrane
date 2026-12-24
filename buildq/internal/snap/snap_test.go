@@ -1,0 +1,73 @@
+package snap
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+func TestTreeNoticesEveryChange(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("needs git")
+	}
+	d := t.TempDir()
+	git := func(a ...string) {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, a...)...)
+		c.Dir = d
+		if b, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, b)
+		}
+	}
+	write := func(n, s string) {
+		p := filepath.Join(d, n)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(s), 0o644)
+	}
+	if Tree(d) != "" {
+		t.Fatal("a folder without git has no fingerprint")
+	}
+	git("init", "-q")
+	write("a.txt", "1")
+	write("with space.txt", "1")
+	write(".gitignore", "node_modules/\n.env\n*.log\ndist/\n")
+	git("add", "-A")
+	git("commit", "-qm", "x")
+	last := Tree(d)
+	if last == "" || last != Tree(d) {
+		t.Fatal("the same code must give the same fingerprint")
+	}
+	changed := func(what string, want bool, f func()) {
+		t.Helper()
+		f()
+		now := Tree(d)
+		if now == "" || (now != last) != want {
+			t.Errorf("%s: changed=%v, want %v", what, now != last, want)
+		}
+		last = now
+	}
+	changed("edit", true, func() { write("a.txt", "2") })
+	changed("second edit of the same size", true, func() { write("a.txt", "3") })
+	changed("name with a space", true, func() { write("with space.txt", "2") })
+	changed("staging", false, func() { git("add", "a.txt", "with space.txt") })
+	changed("new file", true, func() { write("src/new.txt", "1") })
+	changed("edit of the new file", true, func() { write("src/new.txt", "2") })
+	changed("ignored .env", true, func() { write(".env", "KEY=1") })
+	changed("edit of .env", true, func() { write(".env", "KEY=2") })
+	changed("log file", false, func() { write("x.log", "1") })
+	changed("build output", false, func() { write("dist/out.js", "1") })
+	changed("installed packages", true, func() { write("node_modules/.package-lock.json", "{}") })
+	changed("rename", true, func() { git("mv", "a.txt", "b.txt") })
+	changed("delete", true, func() { os.Remove(filepath.Join(d, "b.txt")) })
+}
+
+func TestKeyIgnoresSessionNoise(t *testing.T) {
+	a := Key([]string{"CI=1", "CLAUDE_SESSION=1", "PWD=/a"}, "x")
+	if a != Key([]string{"PWD=/b", "CI=1"}, "x") {
+		t.Error("session variables changed the key")
+	}
+	if a == Key([]string{"CI=2"}, "x") || a == Key([]string{"CI=1"}, "y") {
+		t.Error("a real difference was missed")
+	}
+}

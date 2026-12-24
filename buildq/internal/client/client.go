@@ -1,0 +1,483 @@
+// Package client talks to the buildq service and runs queued commands.
+package client
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/deandalianis/buildq/internal/config"
+	"github.com/deandalianis/buildq/internal/proc"
+	"github.com/deandalianis/buildq/internal/rules"
+	"github.com/deandalianis/buildq/internal/server"
+	"github.com/deandalianis/buildq/internal/snap"
+)
+
+// StillGoing is the exit code for "not finished yet, ask again".
+const StillGoing = 75
+
+// Client is a connection to the service.
+type Client struct {
+	base, token string
+	http        *http.Client
+}
+
+// Exe returns the path of this program.
+func Exe() string {
+	e, err := os.Executable()
+	if err != nil {
+		return os.Args[0]
+	}
+	return e
+}
+
+func dial() (*Client, error) {
+	cfg, _ := config.Load(config.Default(16))
+	token, err := server.Token()
+	if err != nil {
+		return nil, err
+	}
+	c := &Client{base: fmt.Sprintf("http://127.0.0.1:%d", cfg.Port), token: token,
+		http: &http.Client{Transport: &http.Transport{Proxy: nil}}}
+	ctx, stop := context.WithTimeout(context.Background(), 2*time.Second)
+	defer stop()
+	q, _ := http.NewRequestWithContext(ctx, "GET", c.base+"/healthz", nil)
+	r, err := c.http.Do(q)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(r.Body, 100))
+	if !strings.HasPrefix(string(b), "buildq ") {
+		return nil, fmt.Errorf("port %d is used by another program; set another port in %s", cfg.Port, config.Path("config.json"))
+	}
+	return c, nil
+}
+
+// Connect finds the service, starting it if needed.
+func Connect(start bool) (*Client, error) {
+	c, err := dial()
+	if err == nil || !start {
+		return c, err
+	}
+	if err := proc.StartDetached(func() *exec.Cmd {
+		cmd := exec.Command(Exe(), "serve")
+		cmd.Dir = config.Home()
+		return cmd
+	}); err != nil {
+		return nil, err
+	}
+	for i := 0; i < 50; i++ {
+		time.Sleep(100 * time.Millisecond)
+		if c, err = dial(); err == nil {
+			return c, nil
+		}
+	}
+	return nil, fmt.Errorf("the buildq service didn't start: %w", err)
+}
+
+// Call sends a request and decodes the JSON answer.
+func (c *Client) Call(method, path string, in, out any) error {
+	var b bytes.Buffer
+	if in != nil {
+		if err := json.NewEncoder(&b).Encode(in); err != nil {
+			return err
+		}
+	}
+	q, err := http.NewRequest(method, c.base+path, &b)
+	if err != nil {
+		return err
+	}
+	q.Header.Set("Authorization", "Bearer "+c.token)
+	r, err := c.http.Do(q)
+	if err != nil {
+		return err
+	}
+	defer r.Body.Close()
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	if r.StatusCode == http.StatusUnauthorized {
+		return errors.New("the running service was started with other settings or by another user; stop that one first")
+	}
+	if r.StatusCode != http.StatusOK {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(data, &e) == nil && e.Error != "" {
+			return errors.New(e.Error)
+		}
+		return errors.New(strings.TrimSpace(string(data)))
+	}
+	if out == nil {
+		return nil
+	}
+	if s, ok := out.(*string); ok {
+		*s = string(data)
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+// Ticket carries a command from the hook to `buildq run`.
+type Ticket struct {
+	Command    string            `json:"command"`
+	Argv       []string          `json:"argv,omitempty"`
+	Shell      string            `json:"shell"`
+	Rule       string            `json:"rule"`
+	CPU        float64           `json:"cpu"`
+	RAMGB      float64           `json:"ram_gb"`
+	Env        map[string]string `json:"env,omitempty"`
+	Share      bool              `json:"share,omitempty"`
+	Reuse      bool              `json:"reuse,omitempty"`
+	Limit      int               `json:"limit_minutes,omitempty"`
+	First      bool              `json:"first,omitempty"`
+	HoldSecond int               `json:"hold_seconds"` // 0 waits until the end
+	Session    string            `json:"session,omitempty"`
+	Agent      string            `json:"agent,omitempty"`
+}
+
+var ticketID = regexp.MustCompile(`^[0-9a-f]{12}$`)
+
+// SaveTicket stores a ticket and drops ones older than a week.
+func SaveTicket(id string, t Ticket) error {
+	if old, err := os.ReadDir(config.Path("tickets")); err == nil {
+		for _, e := range old {
+			if i, err := e.Info(); err == nil && time.Since(i.ModTime()) > 7*24*time.Hour {
+				os.Remove(config.Path("tickets", e.Name()))
+			}
+		}
+	}
+	return config.WriteJSON(config.Path("tickets", id+".json"), t)
+}
+
+// LoadTicket reads a ticket back.
+func LoadTicket(id string) (Ticket, error) {
+	var t Ticket
+	if !ticketID.MatchString(id) {
+		return t, errors.New("that isn't a valid ticket")
+	}
+	b, err := os.ReadFile(config.Path("tickets", id+".json"))
+	if err != nil {
+		return t, errors.New("this ticket has expired; run the original command again")
+	}
+	return t, json.Unmarshal(b, &t)
+}
+
+func say(format string, a ...any) { fmt.Fprintf(os.Stderr, "buildq: "+format+"\n", a...) }
+
+func shellPath(shell string) (string, error) {
+	if shell == "powershell" {
+		for _, n := range []string{"pwsh", "powershell"} {
+			if p, err := exec.LookPath(n); err == nil {
+				return p, nil
+			}
+		}
+		return "", errors.New("PowerShell wasn't found")
+	}
+	if runtime.GOOS != "windows" {
+		return exec.LookPath("bash")
+	}
+	// System32\bash.exe is WSL, not Git Bash, so it is never a candidate.
+	list := []string{os.Getenv("CLAUDE_CODE_GIT_BASH_PATH")}
+	for _, v := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
+		list = append(list, filepath.Join(os.Getenv(v), "Git", "bin", "bash.exe"))
+	}
+	list = append(list, filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Git", "bin", "bash.exe"))
+	if g, err := exec.LookPath("git"); err == nil {
+		list = append(list, filepath.Join(filepath.Dir(filepath.Dir(g)), "bin", "bash.exe"))
+	}
+	for _, p := range list {
+		if st, err := os.Stat(p); p != "" && err == nil && !st.IsDir() {
+			return p, nil
+		}
+	}
+	return "", errors.New("Git Bash wasn't found; set CLAUDE_CODE_GIT_BASH_PATH")
+}
+
+// shareKey names the exact code being tested, or is empty if there are local
+// changes.
+func shareKey(cwd string) string {
+	git := func(a ...string) (string, bool) {
+		c := exec.Command("git", a...)
+		c.Dir = cwd
+		b, err := c.Output()
+		return strings.TrimSpace(string(b)), err == nil
+	}
+	head, ok := git("rev-parse", "HEAD")
+	if !ok {
+		return ""
+	}
+	if dirty, ok := git("status", "--porcelain"); !ok || dirty != "" {
+		return ""
+	}
+	sub, ok := git("rev-parse", "--show-prefix")
+	if !ok {
+		return ""
+	}
+	return head + ":" + sub
+}
+
+// Run sends a command through the queue and returns its exit code. If the
+// queue isn't reachable, the command runs directly.
+func Run(t Ticket) int {
+	cwd, err := os.Getwd()
+	if err != nil {
+		say("%v", err)
+		return 1
+	}
+	if t.Shell == "argv" && runtime.GOOS == "windows" {
+		// cmd finds .bat and .cmd files such as gradlew and npm.
+		t.Argv = append([]string{"cmd", "/d", "/c"}, t.Argv...)
+	}
+	path := ""
+	if t.Shell != "argv" {
+		if path, err = shellPath(t.Shell); err != nil {
+			say("%v", err)
+			return 1
+		}
+	}
+	if os.Getenv("BUILDQ_JOB") != "" { // already inside a queued job
+		return direct(t, path)
+	}
+	c, err := Connect(true)
+	if err != nil {
+		say("the queue isn't available, running without it (%v)", err)
+		return direct(t, path)
+	}
+	q := server.Submit{Command: t.Command, Shell: t.Shell, ShellPath: path, Argv: t.Argv, Cwd: cwd, Env: os.Environ(),
+		RuleEnv: t.Env, Rule: t.Rule, CPU: t.CPU, RAMGB: t.RAMGB, Limit: t.Limit, First: t.First, Session: t.Session, Agent: t.Agent}
+	if t.Share {
+		q.ShareKey = shareKey(cwd)
+	}
+	if t.Reuse {
+		p := config.FindProject(cwd)
+		q.ReuseKey = snap.Key(q.Env, p.Worktree, cwd, t.Shell, path, t.Command, fmt.Sprint(t.Env))
+		if tree := snap.Tree(cwd); tree != "" && c.repeat(snap.Join(q.ReuseKey, tree)) {
+			return 0
+		}
+	}
+	return c.submit(t, q, path, 3)
+}
+
+// repeat prints an earlier pass if nothing has changed since.
+func (c *Client) repeat(key string) bool {
+	var a struct {
+		Found        bool
+		Job, Minutes int
+	}
+	if c.Call("POST", "/api/repeat", map[string]string{"key": key}, &a) != nil || !a.Found {
+		return false
+	}
+	var text string
+	if c.Call("GET", fmt.Sprintf("/api/jobs/%d/log", a.Job), nil, &text) != nil {
+		return false
+	}
+	fmt.Print(text)
+	fmt.Printf("\nbuildq: this passed %d min ago as job %d and no code has changed since, so it wasn't run again.\nTo run it anyway, put BUILDQ_FRESH=1 in front of the command (PowerShell: $env:BUILDQ_FRESH=1; first).\n", a.Minutes, a.Job)
+	return true
+}
+
+func (c *Client) submit(t Ticket, q server.Submit, path string, tries int) int {
+	var a struct {
+		ID     int  `json:"id"`
+		Joined bool `json:"joined"`
+	}
+	if err := c.Call("POST", "/api/submit", q, &a); err != nil {
+		say("the queue refused the job, running without it (%v)", err)
+		return direct(t, path)
+	}
+	if a.Joined {
+		say("the same command is already queued as job %d, sharing its result", a.ID)
+	}
+	code, last := c.follow(a.ID, t.HoldSecond, true)
+	if last != nil && last.State == server.Lost && last.Started.IsZero() && tries > 0 {
+		// The service restarted before this job began, so nothing has run yet.
+		time.Sleep(3 * time.Second)
+		if n, err := Connect(true); err == nil {
+			return n.submit(t, q, path, tries-1)
+		}
+		say("the queue isn't available, running without it")
+		return direct(t, path)
+	}
+	if code == StillGoing && last != nil && (last.State == server.Queued || last.State == server.Running) {
+		again := fmt.Sprintf(`"%s" wait %d`, filepath.ToSlash(Exe()), a.ID)
+		if t.Shell == "powershell" {
+			again = "& " + again
+		}
+		stillGoing(last, again)
+	}
+	return code
+}
+
+func stillGoing(j *server.Job, again string) {
+	state := "still running"
+	if j.State == server.Queued {
+		state = "still waiting in the queue"
+		if j.Why != "" {
+			state += " (" + j.Why + ")"
+		}
+	}
+	fmt.Printf("\nbuildq: job %d is %s. This is not a failure and it keeps going on its own.\nDon't start it again. To get the result, run:\n  %s\n", j.ID, state, again)
+}
+
+func direct(t Ticket, path string) int {
+	args := t.Argv
+	if t.Shell != "argv" {
+		args = []string{path, "-c", t.Command}
+		if t.Shell == "powershell" {
+			f, err := os.CreateTemp("", "buildq-*.ps1")
+			if err != nil {
+				say("%v", err)
+				return 1
+			}
+			defer os.Remove(f.Name())
+			f.WriteString("\ufeff" + t.Command + "\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }\n")
+			f.Close()
+			args = []string{path, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", f.Name()}
+		}
+	}
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return ExitCode(cmd.Run())
+}
+
+// ExitCode turns the result of exec.Cmd.Run into a process exit code.
+func ExitCode(err error) int {
+	var e *exec.ExitError
+	if errors.As(err, &e) {
+		if c := e.ExitCode(); c >= 0 {
+			return c
+		}
+		return 1
+	}
+	if err != nil {
+		say("%v", err)
+		return 127
+	}
+	return 0
+}
+
+// follow streams a job until it ends or hold seconds pass.
+func (c *Client) follow(id, hold int, output bool) (int, *server.Job) {
+	ctx, stop := context.WithCancel(context.Background())
+	if hold > 0 {
+		ctx, stop = context.WithTimeout(context.Background(), time.Duration(hold)*time.Second)
+	}
+	defer stop()
+	url := fmt.Sprintf("%s/api/jobs/%d/stream", c.base, id)
+	if !output {
+		url += "?output=0"
+	}
+	q, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+	q.Header.Set("Authorization", "Bearer "+c.token)
+	var last *server.Job
+	r, err := c.http.Do(q)
+	if err == nil {
+		defer r.Body.Close()
+		if r.StatusCode != http.StatusOK {
+			b, _ := io.ReadAll(r.Body)
+			say("%s", strings.TrimSpace(string(b)))
+			return 1, nil
+		}
+		dec := json.NewDecoder(r.Body)
+		told := false
+		for {
+			var e server.Event
+			if err = dec.Decode(&e); err != nil {
+				break
+			}
+			if len(e.Out) > 0 {
+				os.Stdout.Write(e.Out)
+			}
+			if e.Job == nil {
+				continue
+			}
+			last = e.Job
+			switch last.State {
+			case server.Queued:
+				if !told && last.Why != "" {
+					told = true
+					say("job %d is number %d in the queue: %s", id, e.Position, last.Why)
+				}
+			case server.Running:
+			default:
+				if last.State != server.Passed && last.State != server.Failed {
+					say("job %d was %s: %s", id, last.State, last.Note)
+				} else if last.Note != "" {
+					say("%s", last.Note)
+				}
+				return last.Exit, last
+			}
+		}
+	}
+	if ctx.Err() == nil {
+		say("lost contact with the queue while job %d was active, so it may not have finished. Run the command again.", id)
+		return StillGoing, nil
+	}
+	return StillGoing, last
+}
+
+// Wait blocks until a job ends, then prints the end of its log.
+func Wait(id, hold int) int {
+	c, err := Connect(false)
+	if err != nil {
+		say("the service isn't running (%v)", err)
+		return 1
+	}
+	code, last := c.follow(id, hold, false)
+	if last == nil {
+		return code
+	}
+	if last.State == server.Queued || last.State == server.Running {
+		stillGoing(last, "the same wait command again")
+		return code
+	}
+	if last.State != server.Lost {
+		var text string
+		if c.Call("GET", fmt.Sprintf("/api/jobs/%d/log", id), nil, &text) == nil {
+			lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+			if n := len(lines); n > 200 {
+				fmt.Printf("[%d earlier lines left out; see: buildq log %d]\n", n-200, id)
+				lines = lines[n-200:]
+			}
+			fmt.Println(strings.Join(lines, "\n"))
+		}
+	}
+	fmt.Printf("buildq: job %d %s with exit code %d\n", id, last.State, last.Exit)
+	return code
+}
+
+// Classify applies a project's rules to a command.
+func Classify(cfg config.Config, dir, cmd, shell string) (rules.Result, config.Project, error) {
+	p := config.FindProject(dir)
+	set, err := cfg.RulesFor(p)
+	if err != nil {
+		return rules.Result{}, p, err
+	}
+	r := set.Classify(cmd, shell)
+	if r.Prefix != "" {
+		// The build may run in another project than the one we started in.
+		if q := config.FindProject(config.After(dir, r.Prefix)); q.Worktree != p.Worktree {
+			if set, err := cfg.RulesFor(q); err == nil {
+				if r2 := set.Classify(cmd, shell); r2.Heavy {
+					return r2, q, nil
+				}
+			}
+			return r, q, nil
+		}
+	}
+	return r, p, nil
+}

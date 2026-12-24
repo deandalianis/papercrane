@@ -1,0 +1,96 @@
+# buildq design
+
+## Why
+
+Several projects on one Windows PC are built and tested by Claude Code agents
+at the same time. Their builds fight over CPU and RAM. buildq gives the whole PC
+one queue and one overall budget.
+
+## Goals
+
+- Agents keep typing normal commands. Heavy ones are queued without them asking.
+- One overall CPU and RAM budget, changeable while builds run.
+- A page and a command that show what runs, what waits and why.
+- A problem in buildq never stops work: builds then run without the queue.
+
+Not goals: several PCs, replacing the workflows that choose what to build, and
+acting as a security boundary.
+
+## Approaches
+
+| | Trade-off |
+|---|---|
+| **Local service and a Claude Code hook (chosen)** | Agents can't forget it. More to build. |
+| Queue as an MCP tool | Less to build, but agents can go around it. |
+| Shared lock file | Smallest, but no priorities, RAM awareness or page. |
+
+## How it works
+
+```
+Claude Code --command--> buildq hook --rewritten--> buildq run --> service
+                             |                          ^             |
+                       light commands              live output    job object
+                       run untouched               and exit code  (all builds)
+                                                                      |
+                                                                  job object
+                                                                  (one build)
+```
+
+1. The hook reads each Bash or PowerShell command. If the project is managed and
+   the command is heavy, it saves the command as a ticket and swaps in
+   `buildq run --ticket ID # original`. A leading `cd` or `export` stays outside,
+   so it still affects the agent's shell.
+2. `buildq run` sends the command, folder and environment to the service, then
+   prints the output live and returns the build's exit code.
+3. The service starts jobs that fit. Each runs in its own Windows job object,
+   inside one that holds all builds and carries the CPU limit.
+4. After 9.5 minutes `buildq run` returns exit code 75 and a `wait` command,
+   because Claude Code stops commands at 10 minutes. The build carries on.
+
+## Scheduling
+
+Order: bumped jobs, then the project using least CPU, then the project that
+started a job longest ago, then arrival. A job starts when all of these hold:
+
+- its CPU and RAM fit in what is left of the budget
+- enough RAM stays free on the PC, counting RAM that running jobs asked for but
+  don't use yet
+- the same tool isn't already running in the same folder
+
+Smaller jobs may overtake one that doesn't fit, for at most 5 minutes. A job
+larger than the budget runs alone. If the PC stays low on RAM for 10 minutes and
+nothing is running, one job starts anyway.
+
+The first run of a command uses its rule's guess. Later runs use the largest of
+the last five successful measurements.
+
+## Decisions worth knowing
+
+- **RAM budget is soft by default.** It decides what may start. A strict limit
+  makes builds crash when they reach it, so `hard_ram_limit` is off.
+- **Leftovers are ended with the job.** Build daemons would otherwise hold RAM
+  that nobody counts. Gradle runs without its daemon for the same reason.
+- **Sharing.** Identical commands in the same folder share a run only if it
+  hasn't started. Sharing across worktrees is off per rule (`share`), because
+  ignored files such as `.env` can differ.
+- **Permissions.** Claude Code checks its rules against the swapped command, so
+  the hook checks the original first. A deny match is left for Claude Code to
+  block. An ask match still asks. Only a command whose every part is allowed is
+  approved.
+- **Access.** The service listens on 127.0.0.1 only. Submitting commands needs a
+  secret file in the buildq folder. The status page can't submit commands.
+
+## Added in 1.1
+
+- **Budgets.** One function picks the budget from the settings, the clock and the
+  running programs. The service applies it every second, to running builds too.
+- **Stepping aside.** Builds are moved off the first cores and given idle
+  priority. The game's own priority isn't raised, because that means opening its
+  process, which anti-cheat software may react to.
+- **Slowed runs** don't count towards measurements or the run time limit.
+- **Reused passes.** The helper process fingerprints the code before and after a
+  check. Only if both match, and the first command of the last pipeline returned
+  0, is the pass stored. Anything uncertain means a normal run.
+- **Docker.** The growth of its machine since the job started is added to the
+  job. Memory estimates only go up, because the machine rarely gives memory back.
+- **Restarts.** Jobs that haven't started put themselves back in the queue.

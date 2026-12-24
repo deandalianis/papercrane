@@ -26,6 +26,7 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
 | `delegate-to-strata` skill | When the project turns it on, sends coding pieces of an item to the local Strata model through `hooks/strata_run.py`; Claude keeps the item, checks the result and reviews it. |
 | `strata-skills/` | Not part of the plugin: skills and rules for everyday chatting with Strata in its own app (explain, rewrite, web search, deep research and more). See its README. |
+| `buildq/` | Not part of the plugin: the source of buildq, the queue for builds and tests on one PC. It is built and installed on its own. See [its README](buildq/README.md). |
 | `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
 | `adopt-workflow` skill | Sets up a project for the workflow. |
 | SessionStart hook | Shows the core rules at the start of every session in a project that uses the workflow. |
@@ -104,7 +105,7 @@ folder, so this does not come up in the workflow.
 
 ## Build queue
 
-On a computer with buildq, builds and tests from every session go through one queue. The
+On a computer with [buildq](buildq/README.md), builds and tests from every session go through one queue. The
 session-start rules then say so, and the skills use it: reviews and merges always run the
 tests for real, a merge goes ahead of other jobs, and a coordinator starts only items that
 need few builds while five or more jobs wait. buildq reads the "Test command" setting to

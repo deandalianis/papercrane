@@ -1,0 +1,806 @@
+// Package server is the background service that owns the queue.
+package server
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/deandalianis/buildq/internal/config"
+	"github.com/deandalianis/buildq/internal/proc"
+	"github.com/deandalianis/buildq/internal/sched"
+	"github.com/deandalianis/buildq/internal/snap"
+)
+
+// Job states.
+const (
+	Queued    = "queued"
+	Running   = "running"
+	Passed    = "passed"
+	Failed    = "failed"
+	Cancelled = "cancelled"
+	Lost      = "lost"
+)
+
+// Submit is a request to run a command.
+type Submit struct {
+	Command   string            `json:"command"`
+	Shell     string            `json:"shell"` // bash, powershell or argv
+	ShellPath string            `json:"shell_path"`
+	Argv      []string          `json:"argv,omitempty"`
+	Cwd       string            `json:"cwd"`
+	Env       []string          `json:"env"`
+	RuleEnv   map[string]string `json:"rule_env,omitempty"`
+	Rule      string            `json:"rule"`
+	CPU       float64           `json:"cpu"`
+	RAMGB     float64           `json:"ram_gb"`
+	Limit     int               `json:"limit_minutes,omitempty"`
+	First     bool              `json:"first,omitempty"`
+	Session   string            `json:"session,omitempty"`
+	Agent     string            `json:"agent,omitempty"`
+	ShareKey  string            `json:"share_key,omitempty"`
+	ReuseKey  string            `json:"reuse_key,omitempty"` // everything but the code; empty if a pass can't be reused
+}
+
+// Job is one queued command. Its exported fields are safe to store and show.
+type Job struct {
+	ID       int       `json:"id"`
+	Command  string    `json:"command"`
+	Rule     string    `json:"rule"`
+	Project  string    `json:"project"`
+	Main     string    `json:"main"`
+	Dir      string    `json:"dir"`
+	Cwd      string    `json:"cwd"`
+	Session  string    `json:"session,omitempty"`
+	Agent    string    `json:"agent,omitempty"`
+	State    string    `json:"state"`
+	Exit     int       `json:"exit"`
+	Note     string    `json:"note,omitempty"`
+	CPU      float64   `json:"cpu"`
+	RAMGB    float64   `json:"ram_gb"`
+	Measured bool      `json:"measured"`
+	Queued   time.Time `json:"queued"`
+	Started  time.Time `json:"started,omitzero"`
+	Ended    time.Time `json:"ended,omitzero"`
+	NowRAMGB float64   `json:"now_ram_gb"`
+	NowCPU   float64   `json:"now_cpu"`
+	PeakGB   float64   `json:"peak_gb"`
+	AvgCPU   float64   `json:"avg_cpu"`
+	Held     bool      `json:"held"`
+	Priority int       `json:"priority"`
+	Why      string    `json:"why,omitempty"`
+	Waiters  int       `json:"waiters"`
+	Docker   bool      `json:"docker,omitempty"`
+	Slowed   bool      `json:"slowed,omitempty"` // ran while builds were kept quiet
+
+	req        Submit
+	group      *proc.Group
+	lastSeen   time.Time
+	cancelled  string
+	cpuTime    time.Duration
+	sampled    time.Time
+	slow       time.Duration // time spent in quiet mode
+	vmRAM      uint64        // Docker's machine before this job
+	vmRate     float64
+	vmCPU      time.Duration
+	vmNow      float64 // GB and cores in use through Docker
+	vmPeak     float64
+	vmCores    float64
+	vmShared   bool // other Docker jobs ran too, so the numbers are a split
+	statusFile string
+}
+
+func (j *Job) done() bool { return j.State != Queued && j.State != Running }
+
+const restarting = "buildq is restarting"
+
+type cost struct {
+	CPU float64 `json:"cpu"`
+	RAM float64 `json:"ram_gb"`
+}
+
+// Server owns all jobs.
+type Server struct {
+	mu       sync.Mutex
+	cfg      config.Config
+	cfgTime  time.Time
+	cfgError string
+	def      config.Config
+	root     *proc.Root
+	exe      string
+	token    string
+	session  string
+	codes    map[string]time.Time
+	jobs     map[int]*Job
+	history  []*Job
+	nextID   int
+	last     map[string]time.Time
+	learned  map[string][]cost
+	sys      proc.System
+	busy     float64
+	wake     chan struct{}
+	stop     chan struct{}
+	stopOnce sync.Once
+	warning  string
+	budget   config.Budget
+	focusEnd time.Time
+	seen     map[string]bool // programs running now, in lower case
+	vm       proc.Process
+	vmRate   float64 // cores
+	vmAt     time.Time
+	passes   map[string]pass
+	saved    savings
+}
+
+// pass is a check that succeeded on a known state of the code.
+type pass struct {
+	Job  int           `json:"job"`
+	At   time.Time     `json:"at"`
+	Took time.Duration `json:"took"`
+}
+
+type savings struct {
+	Count int           `json:"count"`
+	Time  time.Duration `json:"time"`
+}
+
+// New prepares a service using the files in config.Home.
+func New(exe, token string) (*Server, error) {
+	sys := proc.ReadSystem()
+	s := &Server{
+		def: config.Default(float64(sys.TotalRAM) / proc.GB), exe: exe, token: token, session: randomHex(),
+		codes: map[string]time.Time{}, jobs: map[int]*Job{}, nextID: 1, last: map[string]time.Time{},
+		learned: map[string][]cost{}, sys: sys, wake: make(chan struct{}, 1), stop: make(chan struct{}),
+		seen: map[string]bool{}, passes: map[string]pass{},
+	}
+	for _, d := range []string{"logs", "tmp", "tickets"} {
+		if err := os.MkdirAll(config.Path(d), 0o700); err != nil {
+			return nil, err
+		}
+	}
+	s.cfg = s.def
+	s.reload(true)
+	if _, err := os.Stat(config.Path("config.json")); errors.Is(err, os.ErrNotExist) {
+		if err := s.save(); err != nil {
+			return nil, err
+		}
+	}
+	root, err := proc.NewRoot()
+	if err != nil {
+		return nil, err
+	}
+	s.root = root
+	s.look()
+	s.applyCaps()
+	s.loadHistory()
+	return s, nil
+}
+
+// look notes which programs run and how much Docker's machine uses.
+func (s *Server) look() {
+	now := time.Now()
+	list := proc.Processes()
+	if list == nil {
+		return
+	}
+	s.seen = make(map[string]bool, len(list))
+	vm := proc.Process{}
+	for _, p := range list {
+		s.seen[strings.TrimSuffix(strings.ToLower(p.Name), ".exe")] = true
+		if proc.IsVM(p.Name) {
+			vm.PID, vm.RAM, vm.CPU = vm.PID+p.PID, vm.RAM+p.RAM, vm.CPU+p.CPU
+		}
+	}
+	d := now.Sub(s.vmAt)
+	s.vmRate = 0
+	if vm.PID != 0 && vm.PID == s.vm.PID && d > 0 {
+		s.vmRate = max(0, float64(vm.CPU-s.vm.CPU)/float64(d))
+	}
+	s.vm, s.vmAt = vm, now
+}
+
+// choose works out the budget. Quiet starts at once, but ends only after the
+// program has been gone for a while, so a restart doesn't cause a burst.
+func (s *Server) choose() (changed bool) {
+	now := time.Now()
+	b := s.cfg.BudgetAt(now, func(n string) bool {
+		return s.seen[strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".exe")]
+	}, proc.FullscreenGame())
+	byProgram := func(k string) bool { return k == "program" || k == "fullscreen" }
+	if byProgram(b.Kind) {
+		s.focusEnd = now.Add(30 * time.Second)
+	} else if byProgram(s.budget.Kind) && now.Before(s.focusEnd) && (s.cfg.Mode == "" || s.cfg.Mode == "auto") && s.stillListed() {
+		return false
+	}
+	changed = b != s.budget
+	s.budget = b
+	return changed
+}
+
+func (s *Server) stillListed() bool {
+	if s.budget.Kind == "fullscreen" {
+		return s.cfg.FullscreenGames
+	}
+	for _, p := range s.cfg.Programs {
+		if config.SameProgram(p.Name, s.budget.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) applyCaps() {
+	s.choose()
+	s.setCaps()
+}
+
+func (s *Server) setCaps() {
+	c := proc.Caps{Cores: min(s.budget.CPU, float64(runtime.NumCPU())), LowPriority: s.cfg.LowPriority, Focus: s.budget.Focus}
+	if s.cfg.HardRAMLimit {
+		// Never below the normal budget: a game must not make builds crash.
+		c.RAMBytes = uint64(max(s.cfg.RAMGB, s.budget.RAMGB) * proc.GB)
+	}
+	s.warning = ""
+	if err := s.root.SetCaps(c); err != nil {
+		s.warning = "The CPU cap couldn't be applied: " + err.Error()
+	}
+}
+
+// reload picks up edits to config.json. A broken file keeps the last good one.
+func (s *Server) reload(force bool) {
+	st, err := os.Stat(config.Path("config.json"))
+	if err != nil || (!force && st.ModTime().Equal(s.cfgTime)) {
+		return
+	}
+	s.cfgTime = st.ModTime()
+	c, err := config.Load(s.def)
+	if err != nil {
+		s.cfgError = err.Error()
+		return
+	}
+	s.cfg, s.cfgError = c, ""
+	if s.root != nil {
+		s.applyCaps()
+	}
+}
+
+func (s *Server) save() error {
+	if err := config.Save(s.cfg); err != nil {
+		return err
+	}
+	if st, err := os.Stat(config.Path("config.json")); err == nil {
+		s.cfgTime = st.ModTime()
+	}
+	s.cfgError = ""
+	return nil
+}
+
+func (s *Server) loadHistory() {
+	readJSON("learned.json", &s.learned)
+	readJSON("passes.json", &s.passes)
+	readJSON("saved.json", &s.saved)
+	if f, err := os.Open(config.Path("history.jsonl")); err == nil {
+		sc := bufio.NewScanner(f)
+		sc.Buffer(nil, 1<<22)
+		for sc.Scan() {
+			j := &Job{}
+			if json.Unmarshal(sc.Bytes(), j) == nil && j.ID > 0 {
+				s.history = append(s.history, j)
+				s.nextID = max(s.nextID, j.ID+1)
+			}
+		}
+		f.Close()
+	}
+	s.trim()
+	// Jobs that were active when the service died are gone.
+	var active []*Job
+	readJSON("active.json", &active)
+	for _, j := range active {
+		s.nextID = max(s.nextID, j.ID+1)
+		j.State, j.Exit, j.Ended, j.Waiters = Lost, 75, time.Now(), 0
+		j.Note = "buildq stopped before this job finished"
+		s.record(j)
+	}
+	os.Remove(config.Path("active.json"))
+	old, _ := os.ReadDir(config.Path("tmp"))
+	for _, e := range old {
+		os.Remove(config.Path("tmp", e.Name()))
+	}
+}
+
+func readJSON(name string, v any) {
+	if b, err := os.ReadFile(config.Path(name)); err == nil {
+		json.Unmarshal(b, v)
+	}
+}
+
+func (s *Server) record(j *Job) {
+	s.history = append(s.history, j)
+	if f, err := os.OpenFile(config.Path("history.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+		json.NewEncoder(f).Encode(j)
+		f.Close()
+	}
+	s.trim()
+}
+
+// trim drops old history and logs, rewriting the file only now and then.
+func (s *Server) trim() {
+	keep := s.cfg.KeepLogs
+	if len(s.history) < keep+keep/4+10 {
+		return
+	}
+	for _, j := range s.history[:len(s.history)-keep] {
+		os.Remove(logPath(j.ID))
+	}
+	s.history = append([]*Job(nil), s.history[len(s.history)-keep:]...)
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	for _, j := range s.history {
+		enc.Encode(j)
+	}
+	config.WriteFile(config.Path("history.jsonl"), []byte(b.String()))
+}
+
+func (s *Server) saveActive() {
+	list := s.sorted()
+	config.WriteJSON(config.Path("active.json"), list)
+}
+
+func (s *Server) sorted() []*Job {
+	list := make([]*Job, 0, len(s.jobs))
+	for _, j := range s.jobs {
+		list = append(list, j)
+	}
+	sort.Slice(list, func(a, b int) bool { return list[a].ID < list[b].ID })
+	return list
+}
+
+func logPath(id int) string { return config.Path("logs", fmt.Sprintf("%d.log", id)) }
+
+func learnKey(main, rule, command string) string {
+	if runtime.GOOS == "windows" {
+		main = strings.ToLower(main)
+	}
+	return main + "|" + rule + "|" + strings.Join(strings.Fields(command), " ")
+}
+
+// Add queues a command, or joins an identical one that has not started yet.
+func (s *Server) Add(r Submit) (id int, joined bool, err error) {
+	if (r.Command == "" && len(r.Argv) == 0) || !filepath.IsAbs(r.Cwd) {
+		return 0, false, errors.New("a job needs a command and a full folder path")
+	}
+	p := config.FindProject(r.Cwd)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r.Command == "" {
+		r.Command = strings.Join(r.Argv, " ")
+	}
+	for _, j := range s.sorted() {
+		if j.Command != r.Command || j.req.Shell != r.Shell || j.cancelled != "" {
+			continue
+		}
+		// Not started yet, same folder: it will see the same code either way.
+		same := j.State == Queued && config.Same(j.Cwd, r.Cwd)
+		if same && r.First {
+			j.Priority = max(j.Priority, 1)
+		}
+		shared := r.ShareKey != "" && r.ShareKey == j.req.ShareKey && config.Same(j.Main, p.Main)
+		if same || shared {
+			return j.ID, true, nil
+		}
+	}
+	if r.CPU <= 0 {
+		r.CPU = 2
+	}
+	if r.RAMGB <= 0 {
+		r.RAMGB = 2
+	}
+	j := &Job{ID: s.nextID, Command: r.Command, Rule: r.Rule, Project: p.Name, Main: p.Main, Dir: p.Worktree, Cwd: r.Cwd,
+		Session: r.Session, Agent: r.Agent, State: Queued, CPU: r.CPU, RAMGB: r.RAMGB,
+		Queued: time.Now(), lastSeen: time.Now(), req: r}
+	if r.First {
+		j.Priority = 1
+	}
+	j.Docker = usesDocker.MatchString(r.Command)
+	if past := s.learned[learnKey(p.Main, r.Rule, r.Command)]; len(past) > 0 {
+		j.Measured, j.CPU, j.RAMGB = true, 0.5, 0.25
+		for _, c := range past {
+			j.CPU, j.RAMGB = max(j.CPU, c.CPU), max(j.RAMGB, c.RAM)
+		}
+	}
+	s.nextID++
+	s.jobs[j.ID] = j
+	s.saveActive()
+	s.poke()
+	return j.ID, false, nil
+}
+
+var usesDocker = regexp.MustCompile(`(?i)(^|[\s;&|(/\\"'])docker(-compose)?(\.exe)?["']?\s`)
+
+func (s *Server) poke() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Loop schedules jobs and samples usage until Stop is called.
+func (s *Server) Loop() {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-tick.C:
+			s.sample()
+		case <-s.wake:
+		}
+		s.schedule()
+	}
+}
+
+func (s *Server) sample() {
+	sys := proc.ReadSystem()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reload(false)
+	if d := sys.Total - s.sys.Total; sys.Total > s.sys.Total {
+		s.busy = float64(sys.Busy-s.sys.Busy) / float64(d)
+	}
+	s.sys = sys
+	now := time.Now()
+	gap := now.Sub(s.vmAt)
+	s.look()
+	if s.choose() {
+		s.setCaps()
+	}
+	dockers := 0
+	for _, j := range s.jobs {
+		if j.State == Running && j.Docker {
+			dockers++
+		}
+	}
+	for _, j := range s.jobs {
+		if j.Waiters > 0 {
+			j.lastSeen = now
+		}
+		if o := time.Duration(s.cfg.OrphanMinutes) * time.Minute; o > 0 && now.Sub(j.lastSeen) > o {
+			s.cancel(j, fmt.Sprintf("no agent asked for the result for %d minutes", s.cfg.OrphanMinutes))
+			continue
+		}
+		if j.State != Running || j.group == nil {
+			continue
+		}
+		if s.budget.Focus {
+			j.Slowed = true
+			j.slow += gap
+		}
+		if j.Docker {
+			j.vmShared = j.vmShared || dockers > 1
+			j.vmNow = max(0, float64(s.vm.RAM)-float64(j.vmRAM)) / proc.GB / float64(dockers)
+			j.vmPeak = max(j.vmPeak, j.vmNow)
+			j.vmCores = max(0, s.vmRate-j.vmRate) / float64(dockers)
+			j.vmCPU += time.Duration(j.vmCores * float64(gap))
+		}
+		s.measure(j, now)
+		limit := s.cfg.RunLimitMinutes
+		if limit > 0 && j.req.Limit > 0 {
+			limit = j.req.Limit
+		}
+		if l := time.Duration(limit) * time.Minute; l > 0 && now.Sub(j.Started)-j.slow > l {
+			s.cancel(j, fmt.Sprintf("it ran longer than the %d minute limit", limit))
+		} else if st, err := os.Stat(logPath(j.ID)); err == nil && st.Size() > s.cfg.MaxLogMB<<20 {
+			s.cancel(j, fmt.Sprintf("its log grew past %d MB", s.cfg.MaxLogMB))
+		}
+	}
+}
+
+func (s *Server) measure(j *Job, now time.Time) {
+	u := j.group.Usage()
+	j.NowRAMGB = float64(u.RAM)/proc.GB + j.vmNow
+	j.PeakGB = max(j.PeakGB, float64(u.PeakRAM)/proc.GB+j.vmPeak)
+	if d := now.Sub(j.sampled); d > 200*time.Millisecond {
+		j.NowCPU = max(0, float64(u.CPU-j.cpuTime)/float64(d)) + j.vmCores
+		j.sampled, j.cpuTime = now, u.CPU
+	}
+	if d := now.Sub(j.Started); d > 0 {
+		j.AvgCPU = float64(u.CPU+j.vmCPU) / float64(d)
+	}
+}
+
+func (s *Server) schedule() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for {
+		var running, queued []sched.Job
+		for _, j := range s.sorted() {
+			v := sched.Job{ID: j.ID, Project: j.Main, Dir: j.Dir, Rule: j.Rule, CPU: j.CPU, RAM: j.RAMGB,
+				UsedRAM: j.NowRAMGB, Priority: j.Priority, Held: j.Held, Docker: j.Docker, Queued: j.Queued}
+			if j.State == Running {
+				running = append(running, v)
+			} else if j.State == Queued {
+				queued = append(queued, v)
+			}
+		}
+		lim := sched.Limits{CPU: s.budget.CPU, RAM: s.budget.RAMGB, MinFree: s.cfg.MinFreeRAMGB,
+			FreeRAM: float64(s.sys.FreeRAM) / proc.GB, MaxJobs: s.cfg.MaxJobs,
+			RAMWait: time.Duration(s.cfg.RAMWaitMinutes) * time.Minute, StarveWait: 5 * time.Minute}
+		if s.budget.Focus {
+			lim.NoDocker = "Docker can't be slowed down, so it waits for " + s.budget.Name + " to end"
+		}
+		if s.budget.Hold {
+			lim.Paused = "nothing new starts during " + s.budget.Name
+		}
+		if s.cfg.Paused {
+			lim.Paused = "queue is paused"
+		}
+		id, why := sched.Next(time.Now(), lim, running, queued, s.last)
+		for _, j := range s.jobs {
+			j.Why = why[j.ID]
+		}
+		if id == 0 {
+			return
+		}
+		s.start(s.jobs[id])
+	}
+}
+
+func (s *Server) start(j *Job) {
+	now := time.Now()
+	j.State, j.Started, j.sampled = Running, now, now
+	s.last[j.Main] = now
+	j.Slowed = s.budget.Focus
+	j.vmRAM, j.vmRate = s.vm.RAM, s.vmRate
+	s.saveActive()
+	fail := func(err error) {
+		s.finish(j, 126, "buildq couldn't start it: "+err.Error())
+	}
+	log, err := os.OpenFile(logPath(j.ID), os.O_CREATE|os.O_TRUNC|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		fail(err)
+		return
+	}
+	status := "-"
+	if j.req.ReuseKey != "" {
+		j.statusFile = config.Path("tmp", fmt.Sprintf("%d.status", j.ID))
+		status = j.statusFile
+	}
+	args, script, err := s.command(j)
+	if err != nil {
+		log.Close()
+		fail(err)
+		return
+	}
+	cmd := exec.Command(s.exe, append([]string{"_exec", status}, args...)...)
+	cmd.Dir = j.Cwd
+	cmd.Env = append(append([]string(nil), j.req.Env...), fmt.Sprintf("BUILDQ_JOB=%d", j.ID))
+	for k, v := range j.req.RuleEnv {
+		cmd.Env = append(cmd.Env, k+"="+strings.TrimSpace(lookup(j.req.Env, k)+" "+v))
+	}
+	cmd.Stdout, cmd.Stderr = log, log
+	proc.Hide(cmd)
+	gate, err := cmd.StdinPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	log.Close()
+	if err != nil {
+		fail(err)
+		return
+	}
+	// The helper waits at the gate until it is inside the job group, so no
+	// child process can escape the limits.
+	g, err := s.root.Add(cmd.Process.Pid)
+	if err != nil {
+		cmd.Process.Kill()
+		go cmd.Wait()
+		fail(err)
+		return
+	}
+	j.group = g
+	io.WriteString(gate, "go\n")
+	gate.Close()
+	go func() {
+		cmd.Wait()
+		code := cmd.ProcessState.ExitCode()
+		s.mu.Lock()
+		s.measure(j, time.Now())
+		s.mu.Unlock()
+		g.Close() // ends leftovers such as build daemons
+		if script != "" {
+			os.Remove(script)
+		}
+		tree := ""
+		if j.statusFile != "" {
+			tree = CleanPass(j.statusFile, j.req.Shell == "bash")
+		}
+		s.mu.Lock()
+		s.finish(j, code, "")
+		if tree != "" && j.State == Passed {
+			s.passes[snap.Join(j.req.ReuseKey, tree)] = pass{Job: j.ID, At: j.Ended, Took: j.Ended.Sub(j.Started)}
+			s.savePasses()
+		}
+		s.mu.Unlock()
+	}()
+}
+
+// Status is what the helper process saw around a check.
+type Status struct {
+	Before string `json:"before"`
+	After  string `json:"after"`
+}
+
+// CleanPass returns the fingerprint of the code a check ran on. It is empty if
+// the code changed during the run, or if a pipe hid a failure.
+func CleanPass(file string, bash bool) string {
+	defer os.Remove(file)
+	defer os.Remove(file + ".pipe")
+	var st Status
+	b, err := os.ReadFile(file)
+	if err != nil || json.Unmarshal(b, &st) != nil || st.Before == "" || st.Before != st.After {
+		return ""
+	}
+	// Bash leaves the exit codes of the last pipeline. The first one is the
+	// check itself; the rest are filters such as tail.
+	if b, err := os.ReadFile(file + ".pipe"); err == nil {
+		if f := strings.Fields(string(b)); len(f) < 2 || f[0] != "0" || f[1] != "0" {
+			return ""
+		}
+	} else if bash {
+		return "" // the script ended early
+	}
+	return st.Before
+}
+
+func (s *Server) savePasses() {
+	for k, p := range s.passes {
+		if time.Since(p.At) > 24*time.Hour {
+			delete(s.passes, k)
+		}
+	}
+	config.WriteJSON(config.Path("passes.json"), s.passes)
+}
+
+// Repeat finds an earlier pass of the same check on the same code.
+func (s *Server) Repeat(key string) (pass, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.passes[key]
+	if !ok || time.Since(p.At) > time.Duration(s.cfg.ReuseMinutes)*time.Minute {
+		return p, false
+	}
+	if _, err := os.Stat(logPath(p.Job)); err != nil {
+		return p, false
+	}
+	s.saved.Count++
+	s.saved.Time += p.Took
+	config.WriteJSON(config.Path("saved.json"), s.saved)
+	return p, true
+}
+
+func lookup(env []string, key string) string {
+	for _, e := range env {
+		if k, v, ok := strings.Cut(e, "="); ok && (k == key || runtime.GOOS == "windows" && strings.EqualFold(k, key)) {
+			return v
+		}
+	}
+	return ""
+}
+
+// command writes the shell script to a file, which avoids every quoting trap.
+func (s *Server) command(j *Job) (args []string, script string, err error) {
+	r := j.req
+	switch r.Shell {
+	case "argv":
+		return r.Argv, "", nil
+	case "bash":
+		script = config.Path("tmp", fmt.Sprintf("%d.sh", j.ID))
+		tail := ""
+		if j.statusFile != "" {
+			tail = fmt.Sprintf("buildq_s=(\"$?\" \"${PIPESTATUS[@]}\")\nprintf '%%s ' \"${buildq_s[@]}\" > '%s.pipe'\nexit \"${buildq_s[0]}\"\n", strings.ReplaceAll(filepath.ToSlash(j.statusFile), "'", `'\''`))
+		}
+		err = os.WriteFile(script, []byte(r.Command+"\n"+tail), 0o600)
+		return []string{r.ShellPath, filepath.ToSlash(script)}, script, err
+	case "powershell":
+		script = config.Path("tmp", fmt.Sprintf("%d.ps1", j.ID))
+		// The byte order mark makes Windows PowerShell read the file as UTF-8.
+		body := "\ufeff" + r.Command + "\n$buildqOk = $?\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }\nif (-not $buildqOk) { exit 1 }\n"
+		err = os.WriteFile(script, []byte(body), 0o600)
+		return []string{r.ShellPath, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script}, script, err
+	}
+	return nil, "", fmt.Errorf("unknown shell %q", r.Shell)
+}
+
+func (s *Server) finish(j *Job, code int, note string) {
+	j.Ended, j.Exit, j.Note, j.Why = time.Now(), code, note, ""
+	j.NowCPU, j.NowRAMGB = 0, 0
+	switch {
+	case note == restarting:
+		j.State = Lost
+	case j.cancelled != "":
+		j.State, j.Note = Cancelled, j.cancelled
+		if j.Exit == 0 {
+			j.Exit = 1
+		}
+	case code == 0:
+		j.State = Passed
+		if j.PeakGB == 0 || j.Slowed || j.vmShared {
+			break // not measured, or not a fair measurement
+		}
+		// Only successful runs show what the whole build needs.
+		k := learnKey(j.Main, j.Rule, j.Command)
+		half := func(f float64) float64 { return float64(int(f*2+0.999)) / 2 }
+		c := cost{CPU: max(0.5, half(j.AvgCPU)), RAM: max(0.25, j.PeakGB*1.15)}
+		if j.Docker {
+			// Docker's machine keeps memory it once took, so growth can only
+			// show that the guess was too low.
+			c.RAM = max(c.RAM, j.req.RAMGB)
+		}
+		past := append(s.learned[k], c)
+		s.learned[k] = past[max(0, len(past)-5):]
+		config.WriteJSON(config.Path("learned.json"), s.learned)
+	default:
+		j.State = Failed
+	}
+	delete(s.jobs, j.ID)
+	s.record(j)
+	s.saveActive()
+	s.poke()
+}
+
+// cancel must be called with the lock held.
+func (s *Server) cancel(j *Job, why string) {
+	if j.done() || j.cancelled != "" {
+		return
+	}
+	j.cancelled = why
+	if j.State == Queued {
+		s.finish(j, 130, why)
+	} else if j.group != nil {
+		j.group.Kill()
+	}
+}
+
+// find returns an active or finished job. The lock must be held.
+func (s *Server) find(id int) *Job {
+	if j := s.jobs[id]; j != nil {
+		return j
+	}
+	for i := len(s.history) - 1; i >= 0; i-- {
+		if s.history[i].ID == id {
+			return s.history[i]
+		}
+	}
+	return nil
+}
+
+// Stop ends the service. Without force it refuses while jobs are active.
+func (s *Server) Stop(force bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n := len(s.jobs); n > 0 && !force {
+		return fmt.Errorf("%d jobs are still active; use --force to end them", n)
+	}
+	for _, j := range s.sorted() {
+		if j.State == Queued {
+			// The waiting command puts itself back in the queue.
+			s.finish(j, 75, restarting)
+			continue
+		}
+		s.cancel(j, "buildq was stopped")
+	}
+	s.stopOnce.Do(func() { close(s.stop) })
+	return nil
+}

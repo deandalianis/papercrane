@@ -1,0 +1,172 @@
+# buildq
+
+One queue and one CPU and RAM budget for all the builds that Claude Code agents
+start on this PC.
+
+## Set up on Windows
+
+1. Build `buildq.exe` ([Develop](#develop)). It is not kept in Git. Then, in
+   PowerShell, in the folder with `buildq.exe`:
+
+   ```powershell
+   .\buildq.exe selftest
+   .\buildq.exe install --path
+   ```
+
+   `install` copies the program to `%LOCALAPPDATA%\buildq\bin`, starts the
+   service and adds one hook to `%USERPROFILE%\.claude\settings.json`. It keeps a
+   backup next to that file. `--path` lets you type `buildq` anywhere.
+
+2. Open a new terminal and turn on one project first:
+
+   ```powershell
+   buildq enable D:\path\to\project
+   buildq ui
+   ```
+
+   All git worktrees of the project are included.
+
+3. Restart the Claude Code sessions in that project.
+
+When it works well, turn on more projects, a parent folder, or everything with
+`buildq enable --all`.
+
+## Everyday use
+
+| You want to | Command |
+|---|---|
+| See the queue | `buildq ui` or `buildq status` |
+| Set the overall limit | `buildq budget --cpu 10 --ram 32 --free 6` |
+| Step aside for a game | `buildq first "League of Legends.exe" --cpu 4` |
+| Pick a mode by hand | `buildq mode quiet`, then `buildq mode auto` |
+| Stop new builds for now | `buildq pause`, then `buildq resume` |
+| Run a job next, or stop it | `buildq bump 12`, `buildq cancel 12` |
+| Queue something yourself | `buildq run -- gradlew build` |
+| See how a command is treated | `buildq check "npm run build"` |
+
+The budget covers all builds together. The CPU limit applies at once, also to
+running builds. The RAM limit holds back new builds.
+
+## Modes and programs that come first
+
+What builds may use is decided in this order:
+
+1. a mode you picked by hand
+2. a program on your list that is running, or a game in exclusive full screen
+3. a mode whose time it is, such as Night
+4. the normal budget
+
+While a program comes first, all builds together stay on the last few cores, get
+the lowest priority, and no Docker job starts. Give it 0 cores to start no new
+builds at all. Builds that were already running keep their RAM. The normal budget
+returns 30 seconds after the program closes. buildq only reads the list of running
+programs. It never opens or changes the program itself.
+
+`buildq budget` and the sliders change whichever budget applies at that moment.
+
+## Checks that already passed
+
+If a test, lint or type check passed in the last two hours and nothing changed,
+buildq shows that result instead of running it again. It compares the commit,
+edited and new files, ignored files such as `.env`, installed packages, the
+command and the environment. A failure always runs again, also when a pipe such
+as `| tail` hides it. Builds, end-to-end and integration tests are never skipped.
+
+It can't see changes outside the project, such as a database. To force a run, put
+`BUILDQ_FRESH=1` in front. To turn it off, set `reuse_minutes` to 0.
+
+## Tell your agents
+
+Add this to your CLAUDE.md or workflow instructions:
+
+> Builds and tests go through a queue. If a command ends with "job N is still
+> waiting" or "still running" (exit code 75), it has not failed. Don't start it
+> again. Run the `wait` command it prints.
+
+Agents can put these in front of a command:
+
+- `BUILDQ_FIRST=1` goes ahead of other waiting jobs, for example before a merge.
+- `BUILDQ_FRESH=1` runs a check even if it already passed on the same code.
+
+## Your own commands
+
+buildq knows Gradle, Maven, npm, pnpm, yarn, bun, Docker, Godot, Blender, Cargo,
+.NET, Go, Python tests, Playwright, Cypress and make. It also queues
+the script that a project's `AGENTS.md` names as ``- Test command: `...` ``. For
+other scripts, add `.buildq.json` to the project:
+
+```json
+{
+  "rules": [
+    { "name": "full-check", "match": "^check-all\\b", "cpu": 4, "ram_gb": 6 }
+  ],
+  "skip": ["^npm run lint"]
+}
+```
+
+Patterns see the command without its path, `.exe`, `.bat`, `.cmd` or `.ps1`, or
+variables in front. `cpu` and `ram_gb` are only used until a run is measured.
+
+## Settings
+
+`%LOCALAPPDATA%\buildq\config.json`. Changes apply within a second, except
+`port`, which needs a restart.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `cpu`, `ram_gb` | 75% of cores, 50% of RAM | overall budget |
+| `min_free_ram_gb` | 4 | RAM that must stay free on the PC |
+| `modes`, `mode` | Night, automatic | budgets by time of day, and the one picked by hand |
+| `programs`, `quiet` | none, a sixth of the cores | who comes first, and the quiet budget |
+| `fullscreen_games` | true | step aside for exclusive full-screen games |
+| `reuse_minutes` | 120 | how long a pass counts, 0 to always run |
+| `max_jobs` | 0 | most jobs at once, 0 for no limit |
+| `hard_ram_limit` | false | builds that go over the RAM budget fail |
+| `low_priority` | true | keeps the PC responsive during builds |
+| `run_limit_minutes` | 60 | cancels builds that hang (180 for a project's test command) |
+| `orphan_minutes` | 15 | cancels jobs nobody is waiting for |
+| `ram_wait_minutes` | 10 | then starts one job even if RAM is low |
+| `keep_logs`, `max_log_mb` | 200, 500 | how much history to keep |
+| `extra_settings` | none | more Claude Code settings files with permission rules |
+
+## Limits
+
+- Docker builds run inside Docker's own virtual machine. buildq measures that
+  machine and counts its growth towards the build, but can't cap it. If several
+  Docker builds run at once, the use is split evenly between them. Limit the
+  machine itself in Docker or `.wslconfig`.
+- A project with its own queue inside its test command keeps its place in buildq while
+  it waits there.
+- Tests with tight time limits may fail while builds are slowed down.
+- Dev servers and watchers are never queued, and neither is a command line that
+  contains one.
+- Shell aliases and functions from your profile don't exist inside queued jobs.
+- Rules passed only on the command line, such as `--disallowedTools`, aren't seen
+  by the hook. Put them in a settings file.
+- Commands typed in your own terminal aren't queued unless you use `buildq run`.
+
+## Problems
+
+| What you see | What to do |
+|---|---|
+| Builds aren't queued | `buildq check "the command"`, then restart the session |
+| "used by another program" | change `port` in `config.json`, then `buildq stop` |
+| A job waits for a long time | the page shows the reason; raise the budget or bump it |
+| Windows warns about the program | it isn't signed; build it yourself as shown below |
+
+To update, run `buildq.exe install` from the new version. It lets running builds
+finish first.
+
+Remove it with `buildq uninstall`, `buildq stop`, then delete
+`%LOCALAPPDATA%\buildq`.
+
+## Develop
+
+Go 1.26 or newer, no other dependencies.
+
+```
+go test ./...
+go build -trimpath -ldflags "-s -w" -o buildq.exe .
+```
+
+See [docs/design.md](docs/design.md).
