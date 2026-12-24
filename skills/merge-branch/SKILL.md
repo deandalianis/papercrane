@@ -29,7 +29,9 @@ When `<integration>` is not `main`, never push to `main`: the owner alone merges
    The first list is what the new commits on `<integration>` change. The second is what your
    branch changes.
 3. If the rebase brought in new commits, run all tests (the "Test command" setting),
-   unless your branch needs no test run or your last run still counts (below). Then
+   unless your branch needs no test run or your last run still counts (below). If the
+   session rules say this computer has buildq, put `BUILDQ_FRESH=1 BUILDQ_FIRST=1` in
+   front of the test command, so that it runs for real and ahead of other jobs. Then
    review again (`review-work`, "Review after a rebase") only if one of these is true:
    - You resolved a conflict by hand.
    - A file that is not a `.md` file is in both lists.

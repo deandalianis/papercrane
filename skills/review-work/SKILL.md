@@ -18,7 +18,9 @@ changes nothing but documentation (`.md` files) needs no review.
      (`git diff origin/<integration>...HEAD`);
    - the item's "Done when" list;
    - any design note the item links to;
-   - the path of the project's AGENTS.md.
+   - the path of the project's AGENTS.md;
+   - if the session rules say this computer has buildq: that any test it runs needs
+     `BUILDQ_FRESH=1` in front, so that it gets a run of its own and not your last pass.
 
    Do not give it your own view of the code. You want a reading that is not anchored
    on yours.
@@ -29,7 +31,8 @@ changes nothing but documentation (`.md` files) needs no review.
    weaker reviewer than that table says to save tokens.
 2. Ask it to look for bugs, missed "Done when" points and broken rules from AGENTS.md,
    and to rank what it finds by how serious it is.
-3. Fix the serious findings, then run all tests again (the "Test command" setting).
+3. Fix the serious findings, then run all tests again (the "Test command" setting,
+   with `BUILDQ_FRESH=1` in front if this computer has buildq).
    If it found serious problems in an item rated easy or medium, raise the item's
    **Difficulty** line one step (as `pick-up-item` says), review the fixes again at
    the new rating, and say so in chat (with a coordinator, as a "Rating raised"

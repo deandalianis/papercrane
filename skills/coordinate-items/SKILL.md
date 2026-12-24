@@ -20,7 +20,7 @@ When the owner says, at the start or at any time later in your chat, to keep goi
 (for example "keep it running", "keep starting items", "work through the backlog"),
 you are in keep-going mode until the owner says to stop. Then, on every wake, start
 every item that is ready (step 1's checks) as long as it is unlikely to change the
-same files as a running item, without asking first. You may also create work items
+same files as a running item and the build queue has room (step 2), without asking first. You may also create work items
 for work that the running items show is needed (`plan-in-plane`), and start them when
 they are ready. Tell the owner, in one line each, what you started or created and why.
 Stop starting new items when nothing is ready, when the owner says stop, when the
@@ -42,7 +42,10 @@ while the project is paused, start nothing.
    why. If items the owner named are blocked or likely to change the same files, say
    so and ask.
 2. There is no fixed limit on how many run at once. Judge by blockers and by likely
-   file overlap, not by a count, and name any files two running items may share.
+   file overlap, not by a count, and name any files two running items may share. If
+   the session rules say this computer has buildq, also look at its status before you
+   start an item: while five or more jobs wait, start only items that need few builds
+   or tests, such as research, writing or design, and leave the rest for a later wake.
 3. Start a separate session for each item (`mcp__ccd_session__start_session`) with
    `context: "fresh"`, `use_worktree: false` (the session makes its own worktree from
    `origin/<integration>` with `pick-up-item`, so its branch follows the naming rule and the
@@ -133,7 +136,8 @@ Each time you are woken, and when you start, do these in order:
    clash with its local changes. You are the only one who pulls while you run. Ask
    the owner before discarding any local change.
 7. **Start more.** Unless the project is paused (`pause-work`), start each item that a finished item unblocked, or, in keep-going
-   mode, every ready item (see "Keep-going mode"). Tell the owner which and why. If
+   mode, every ready item (see "Keep-going mode"), as far as the build queue has room
+   ("Starting items", step 2). Tell the owner which and why. If
    the app refuses to start a session on a turn the owner did not begin, propose it as
    a card instead and say so.
 

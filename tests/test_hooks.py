@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HOOKS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks")
 sys.path.insert(0, HOOKS)
@@ -418,6 +419,20 @@ class HookProcessTest(unittest.TestCase):
         out = self.run_hook("session_start.py", {"cwd": self.folder}).stdout
         self.assertIn("exit code 75", out)
         self.assertIn("Don't start it again", out)
+
+    def test_session_start_explains_buildq_only_where_it_is_installed(self):
+        self.write_agents(AGENTS)
+        event = {"cwd": self.folder}
+        local = tempfile.mkdtemp()
+        nowhere = {"LOCALAPPDATA": local, "PATH": ""}
+        with mock.patch.dict(os.environ, nowhere):
+            self.assertNotIn("BUILDQ_FRESH", self.run_hook("session_start.py", event).stdout)
+            program = os.path.join(local, "buildq", "bin", "buildq.exe")
+            os.makedirs(os.path.dirname(program))
+            open(program, "w").close()
+            out = self.run_hook("session_start.py", event).stdout
+        self.assertIn("BUILDQ_FRESH=1", out)
+        self.assertIn('"%s" status' % program.replace("\\", "/"), out)
 
     def test_session_start_names_the_integration_branch(self):
         event = {"cwd": self.folder}

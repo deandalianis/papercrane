@@ -5,6 +5,7 @@ Prints nothing in a project whose AGENTS.md has no "Workflow settings" section.
 
 import json
 import os
+import shutil
 import sys
 
 from pause_state import notice_for as pause_notice
@@ -21,6 +22,23 @@ Strata delegation: {mode}. Coding pieces may go to the local Strata model; use t
 delegate-to-strata skill. Its runner:
   python "{strata_tool}" check | run
 """
+
+
+BUILDQ_RULE = """
+This computer has buildq, the queue for builds and tests. Put these in front of a test
+command when a skill says so (in PowerShell: $env:BUILDQ_FRESH=1; first):
+  BUILDQ_FRESH=1   run it even if it already passed on the same code
+  BUILDQ_FIRST=1   go ahead of the jobs that wait (merge-branch only)
+See what runs and waits:
+  "{buildq}" status
+"""
+
+
+def buildq_notice():
+    """How to use buildq, or "" on a computer without it."""
+    installed = os.path.join(os.environ.get("LOCALAPPDATA") or "", "buildq", "bin", "buildq.exe")
+    path = installed if os.path.isfile(installed) else shutil.which("buildq")
+    return BUILDQ_RULE.format(buildq=path.replace("\\", "/")) if path else ""
 
 
 def strata_notice(settings):
@@ -118,6 +136,7 @@ def main():
         integration=integration,
         main_rule=MAIN_RULE.format(integration=integration) if integration != "main" else "",
     )
+    text += buildq_notice()
     text += strata_notice(settings)
     missing = missing_settings(settings)
     if missing:

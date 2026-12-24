@@ -102,6 +102,17 @@ integration branch. The hook reads the command only, so a bare `git push` while
 `main` is checked out is not caught; agents never work on `main` in the repository
 folder, so this does not come up in the workflow.
 
+## Build queue
+
+On a computer with buildq, builds and tests from every session go through one queue. The
+session-start rules then say so, and the skills use it: reviews and merges always run the
+tests for real, a merge goes ahead of other jobs, and a coordinator starts only items that
+need few builds while five or more jobs wait. buildq reads the "Test command" setting to
+know a project's own test script. Without buildq nothing changes.
+
+Strata's own test runs don't go through the queue, because `strata_run.py` refuses
+settings that contain hooks.
+
 ## Strata delegation
 
 A project can let item sessions hand coding to [Strata](https://github.com/Niko1221/Strata),
