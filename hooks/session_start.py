@@ -64,6 +64,9 @@ Core rules:
   rebasing on origin/{integration} and pushing HEAD:{integration} (merge-branch). Never
   force a push.{main_rule}
   Force-remove worktrees and force-delete item branches only as archive-session says.
+- Builds and tests go through a queue. If a command ends with "job N is still waiting"
+  or "still running" (exit code 75), it has not failed. Don't start it again. Run the
+  wait command it prints.
 - Move an item to Done only when it is merged, all tests pass, every "Done when" point
   is checked and code was reviewed (finish-item). Then remove your worktree and hand
   over your session.

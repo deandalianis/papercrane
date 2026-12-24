@@ -413,6 +413,12 @@ class HookProcessTest(unittest.TestCase):
         self.assertEqual(self.guard("git push origin HEAD:develop").returncode, 0)
         self.assertEqual(self.guard("git push origin --delete develop").returncode, 2)
 
+    def test_session_start_explains_the_build_queue(self):
+        self.write_agents(AGENTS)
+        out = self.run_hook("session_start.py", {"cwd": self.folder}).stdout
+        self.assertIn("exit code 75", out)
+        self.assertIn("Don't start it again", out)
+
     def test_session_start_names_the_integration_branch(self):
         event = {"cwd": self.folder}
         self.write_agents(AGENTS)

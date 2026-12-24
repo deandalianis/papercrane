@@ -82,5 +82,10 @@ Every project's test command exits with:
 | 0 | All tests passed. |
 | 1 | A test failed, or no tests ran. |
 | 2 | The tests could not be started. |
+| 75 | Not finished: the job is still waiting or running in the queue. |
 
 Exit code 2 is not a pass. Fix the cause (often a missing program path) and run again.
+
+Builds and tests go through a queue. If a command ends with "job N is still waiting" or
+"still running" (exit code 75), it has not failed. Don't start it again. Run the wait
+command it prints.
