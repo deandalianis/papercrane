@@ -21,6 +21,9 @@ type Rule struct {
 	// Reuse marks commands that only check code, so a pass can be repeated
 	// without running while nothing has changed.
 	Reuse bool `json:"reuse,omitempty"`
+	// Check marks commands that test code but always run again. If one fails
+	// and then passes on the same code, it is reported as flaky.
+	Check bool `json:"check,omitempty"`
 	// LimitMinutes replaces run_limit_minutes for long jobs.
 	LimitMinutes int `json:"limit_minutes,omitempty"`
 }
@@ -31,7 +34,7 @@ var Defaults = []Rule{
 		Env: map[string]string{"GRADLE_OPTS": "-Dorg.gradle.daemon=false"}},
 	{Name: "maven", Match: `^(mvnw?|mvnd)\b`, Exclude: `(\s-v\b|--version|help:|dependency:(tree|list))`, CPU: 3, RAMGB: 3},
 	{Name: "node-install", Match: `^(npm|pnpm|yarn|bun)\s+(ci|install|i|add)\b|^(yarn|pnpm install)$`, CPU: 2, RAMGB: 1.5},
-	{Name: "browser-tests", Match: `^(playwright test|cypress run)\b|^(npm|pnpm|yarn|bun)\s+(run\s+)?\S*(e2e|playwright|cypress)\S*`, CPU: 4, RAMGB: 4},
+	{Name: "browser-tests", Check: true, Match: `^(playwright test|cypress run)\b|^(npm|pnpm|yarn|bun)\s+(run\s+)?\S*(e2e|playwright|cypress)\S*`, CPU: 4, RAMGB: 4},
 	{Name: "node-build", Match: `^(npm|pnpm|yarn|bun)\s+(run\s+|run-script\s+)?\S*(build|test|lint|typecheck|type-check|check|compile|coverage|verify|bundle)\S*|^npm t\b|^(vite|next|astro|nuxt|ng|expo) (build|export|test)\b|^(turbo|nx|lerna)\s|^(tsc|eslint|webpack|rollup|vitest|jest|vue-tsc)\b`,
 		Exclude: `\s(--init|graph)\b`, CPU: 3, RAMGB: 2.5},
 	{Name: "docker", Match: `^docker(-compose)?\s+(.*\s)?(build|bake)\b|^docker(-compose)?\s.*\bup\b.*--build`, Exclude: `\bbuilder?\s+(prune|ls|du)\b`, CPU: 4, RAMGB: 4},
@@ -106,7 +109,7 @@ func (s *Set) AddTestCommand(cmd string) error {
 		script := words[1][strings.LastIndexAny(words[1], `/\`)+1:]
 		match = `^(python3?|py|node|deno|bun|ruby|perl|bash|sh|pwsh|powershell)\s+(-\S+\s+)*("[^"]*[\\/]|'[^']*[\\/]|(\S*[\\/])?|["'])` + regexp.QuoteMeta(script) + `(["'\s]|$)`
 	}
-	return s.add(Rule{Name: ownTests, Match: match, Exclude: `\s--list\b`, CPU: 6, RAMGB: 5, LimitMinutes: 180})
+	return s.add(Rule{Name: ownTests, Match: match, Exclude: `\s--list\b`, CPU: 6, RAMGB: 5, LimitMinutes: 180, Check: true})
 }
 
 // ownTests is the rule for the test script a project's AGENTS.md names.
@@ -152,13 +155,15 @@ type Result struct {
 	Env    map[string]string
 	Share  bool
 	Reuse  bool
+	Check  string // the tests or linters it runs, if it does nothing else
 	Limit  int
 	Prefix string // leading cd/export commands that must stay in the caller's shell
 	Rest   string // what the queue runs
 	Reason string
 	Title  string // the builds and tests in it, in a few words
 	Taps   []int  // places in Rest, just after a pipe, where the full output can be copied
-	Piped  bool   // the last thing Rest runs is a heavy command piped into filters
+	check  bool
+	Piped  bool // the last thing Rest runs is a heavy command piped into filters
 }
 
 var keepOutside = regexp.MustCompile(`(?i)^(cd|pushd|export|source|\.|set-location|sl|chdir)\s|^\$env:\w+\s*=`)
@@ -177,7 +182,7 @@ func (s *Set) Classify(cmd, shell string) Result {
 		cut = seg.End
 	}
 	r.Prefix, r.Rest = cmd[:cut], strings.TrimSpace(cmd[cut:])
-	r.Reuse = s.onlyChecks(r.Rest, shell)
+	r.Check, r.Reuse = s.onlyChecks(r.Rest, shell)
 	r.Taps, r.Piped = s.taps(r.Rest, shell)
 	return r
 }
@@ -234,30 +239,40 @@ var (
 	notChecks = regexp.MustCompile(`(?i)(\s-u\b|--?update|--fix|--write|:fix|:write|e2e|integration|smoke|playwright|cypress|bench|--lf\b|--last-failed|rerun|retry|no-cache|-count\b|--refresh)`)
 )
 
-func (s *Set) onlyChecks(cmd, shell string) bool {
+// onlyChecks returns the checks a command runs, without filters after them, or
+// nothing if it does anything else. reuse says whether a pass may be repeated.
+func (s *Set) onlyChecks(cmd, shell string) (check string, reuse bool) {
 	plain := quiet.ReplaceAllString(cmd, "")
 	if strings.ContainsAny(plain, "<>`") || strings.Contains(plain, "$(") {
-		return false
+		return "", false
 	}
+	reuse = true
+	var names []string
 	prev := "&&"
 	for _, seg := range Split(plain, shell) {
 		n := Normalize(seg.Text)
 		switch prev {
 		case "|":
-			if !filters.MatchString(strings.ToLower(n)) {
-				return false
+			if !filters.MatchString(strings.ToLower(n)) || shell == "powershell" && hasty.MatchString(n) {
+				return "", false
 			}
 		case "&&":
 			r := s.one(n)
-			if !r.Heavy || !(r.Reuse || checks.MatchString(n)) || notChecks.MatchString(n) {
-				return false
+			known := r.Reuse || checks.MatchString(n)
+			if !r.Heavy || !known && !r.check {
+				return "", false
 			}
+			reuse = reuse && known && !notChecks.MatchString(n)
+			names = append(names, strings.Join(strings.Fields(seg.Text), " "))
 		default:
-			return false
+			return "", false
 		}
 		prev = seg.Op
 	}
-	return prev == ""
+	if prev != "" {
+		return "", false
+	}
+	return strings.Join(names, " && "), reuse
 }
 
 func (s *Set) classify(cmd, shell string, depth int) Result {
@@ -347,7 +362,7 @@ func (s *Set) one(n string) Result {
 			if r.exclude != nil && r.exclude.MatchString(n) {
 				return Result{}
 			}
-			return Result{Heavy: true, Rule: r.Name, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share, Reuse: r.Reuse, Limit: r.LimitMinutes,
+			return Result{Heavy: true, Rule: r.Name, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share, Reuse: r.Reuse, check: r.Check, Limit: r.LimitMinutes,
 				Title: s.title(n, n[m[1]:], r.Name == ownTests), Reason: "matches rule " + r.Name}
 		}
 	}

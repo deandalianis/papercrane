@@ -53,6 +53,7 @@ type State struct {
 	VMCores  float64       `json:"vm_cores"`
 	Saved    savings       `json:"saved"`
 	Seen     []string      `json:"seen"` // listed programs that run now
+	Flaky    []Flaky       `json:"flaky"`
 }
 
 func randomHex() string {
@@ -191,7 +192,7 @@ func (s *Server) State() State {
 	st := State{Version: Version, Config: s.cfg, Error: s.cfgError, Cores: runtime.NumCPU(),
 		TotalGB: float64(s.sys.TotalRAM) / proc.GB, FreeGB: float64(s.sys.FreeRAM) / proc.GB, CPUBusy: s.busy,
 		Active: []Job{}, History: []Job{}, CapWorks: runtime.GOOS == "windows" && s.warning == "",
-		Budget: s.budget, VMGB: float64(s.vm.RAM) / proc.GB, VMCores: s.vmRate, Saved: s.saved, Seen: []string{}}
+		Budget: s.budget, VMGB: float64(s.vm.RAM) / proc.GB, VMCores: s.vmRate, Saved: s.saved, Seen: []string{}, Flaky: s.current()}
 	for _, p := range s.cfg.Programs {
 		if s.seen[strings.TrimSuffix(strings.ToLower(p.Name), ".exe")] {
 			st.Seen = append(st.Seen, p.Name)

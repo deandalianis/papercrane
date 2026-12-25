@@ -109,6 +109,12 @@ the last five successful measurements.
   script gets a `tee` right after the first pipe, which writes `N.full.log`, and
   bash's `PIPESTATUS` tells how the build itself ended. The caller still gets
   the exit code of its own command. Commands that read `PIPESTATUS` by place aren't touched.
+- **Flaky checks.** The helper process now fingerprints the code around every check,
+  also ones that are never reused. Ignored files that the run itself wrote are left
+  out, since a report with a time in it differs every run. A failure is stored under the check, the code
+  and the environment; a pass that finds one is flaky. The failure stays stored for a
+  day, so that such a pass isn't reused, and it withdraws earlier passes of the same
+  check on the same code. Exit codes that mean "stopped" or "couldn't start" don't count.
 - **Job names.** The rules that decide what is heavy also know which part it was, so they name
   the job. The item comes from the branch, if its key is the one in `AGENTS.md`, or
   from the folder.

@@ -71,3 +71,43 @@ func TestKeyIgnoresSessionNoise(t *testing.T) {
 		t.Error("a real difference was missed")
 	}
 }
+
+func TestCodeLooksPastWhatARunWrites(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("needs git")
+	}
+	d := t.TempDir()
+	write := func(n, s string) { os.WriteFile(filepath.Join(d, n), []byte(s), 0o644) }
+	write("a.txt", "1")
+	write(".gitignore", "*.out\n.env\n")
+	for _, a := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"}} {
+		c := exec.Command("git", a...)
+		c.Dir = d
+		if b, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, b)
+		}
+	}
+	run := func(during func()) string {
+		before := Scan(d)
+		during()
+		return Code(before, Scan(d))
+	}
+	first := run(func() { write("report.out", "took 1 s") })
+	if first == "" || first != run(func() { write("report.out", "took 2 s") }) {
+		t.Error("an ignored file that every run rewrites must not matter")
+	}
+	if run(func() { write("a.txt", "2") }) != "" {
+		t.Error("code that changed during the run has no fingerprint")
+	}
+	if run(func() { write("report.out", "took 3 s") }) == first {
+		t.Error("an edit between two runs was missed")
+	}
+	write("a.txt", "1")
+	write(".env", "KEY=1")
+	if run(func() { write("report.out", "took 4 s") }) == first {
+		t.Error("a new .env was missed")
+	}
+	if Code(nil, Scan(d)) != "" || Code(Scan(d), nil) != "" {
+		t.Error("no snapshot, no fingerprint")
+	}
+}

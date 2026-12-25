@@ -142,16 +142,16 @@ func gate(args []string) int {
 		return 125
 	}
 	file, args := args[0], args[1:]
-	var st server.Status
+	var before *snap.Snapshot
 	if file != "-" {
-		st.Before = snap.Tree(".")
+		before = snap.Scan(".")
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	code := client.ExitCode(cmd.Run())
-	if st.Before != "" && code == 0 {
-		st.After = snap.Tree(".")
-		config.WriteJSON(file, st)
+	if before != nil {
+		after := snap.Scan(".")
+		config.WriteJSON(file, server.Status{Before: before.Key(), After: after.Key(), Code: snap.Code(before, after)})
 	}
 	return code
 }
@@ -176,7 +176,7 @@ func queue(args []string) int {
 	cwd, _ := os.Getwd()
 	cfg, _ := config.Load(config.Default(16))
 	if r, _, err := client.Classify(cfg, cwd, t.Command, "bash"); err == nil && r.Heavy {
-		t.Rule, t.Env, t.Share = r.Rule, r.Env, r.Share
+		t.Rule, t.Env, t.Share, t.Check = r.Rule, r.Env, r.Share, r.Check
 		t.Title = r.Title
 		if t.CPU == 0 {
 			t.CPU = r.CPU
@@ -476,6 +476,14 @@ func status(s server.State, full bool) {
 	if s.Error != "" {
 		fmt.Println("Problem:", s.Error)
 	}
+	defer func() {
+		if len(s.Flaky) > 0 {
+			fmt.Println("Flaky checks, which failed and then passed on the same code:")
+		}
+		for _, f := range s.Flaky {
+			fmt.Printf("  %s, %s: %s (job %d failed, job %d passed, %s)\n", f.Project, f.Check, server.Names(f.Tests, 5, "no test named"), f.Failed, f.Passed, f.At.Format("2 Jan 15:04"))
+		}
+	}()
 	running := 0
 	for _, j := range s.Active {
 		if j.State == server.Running {

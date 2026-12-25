@@ -60,7 +60,7 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 th { text-align: left; font-weight: 600; color: var(--soft); font-size: 13.5px; }
 th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 td.cmd { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.passed { color: var(--good); } .failed, .lost { color: var(--bad); }
+.passed { color: var(--good); } .failed, .lost, .flaky { color: var(--bad); }
 .wide { overflow-x: auto; }
 dialog { width: min(1000px, 94vw); height: 84vh; border: 0; padding: 0; background: var(--sheet); color: var(--ink); }
 dialog::backdrop { background: rgb(10 25 32 / .6); }
@@ -101,6 +101,8 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <p class="lead">Outside these times, the normal budget applies. Leave the times empty to only pick a mode by hand.</p>
   <form id="modes"></form>
   <h2>Projects</h2><div id="projects" class="wide"></div>
+  <section id="flakySection" hidden><h2>Flaky checks</h2>
+  <p class="lead">These failed and then passed on the same code. A failure still counts and always runs again.</p><div id="flaky" class="wide"></div></section>
   <h2>Finished</h2>
   <label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label> <span id="saved"></span><div id="finished" class="wide"></div>
 </main>
@@ -265,7 +267,7 @@ const cell = (t, c, full) => el('td', { textContent: t, className: c || '', titl
 
 let slowKey = '';
 function drawTables() {
-  const key = JSON.stringify([state.config.projects, state.config.all_projects, state.history[0]?.id, state.history.length]);
+  const key = JSON.stringify([state.config.projects, state.config.all_projects, state.history[0]?.id, state.history.length, state.flaky]);
   if (key === slowKey) return;
   slowKey = key;
   const by = new Map(state.config.projects.map((p) => [p, { main: p, on: true, jobs: [] }]));
@@ -283,11 +285,18 @@ function drawTables() {
   });
   $('projects').replaceChildren(rows.length ? table(['Folder', 'Recent jobs', 'Time building', 'Time waiting', ''], rows)
     : el('p', { className: 'empty', textContent: 'No project is managed yet. In a terminal, run: buildq enable <project folder>' }));
+  $('flakySection').hidden = !state.flaky.length;
+  $('flaky').replaceChildren(table(['Project', 'Check', 'Tests that failed', 'Times', 'Last seen', ''], state.flaky.map((f) => {
+    const b = el('button', { className: 'plain', textContent: 'Log of the failure' });
+    b.onclick = () => openLog({ id: f.failed, project: f.project, command: f.check });
+    return el('tr', {}, cell(f.project), cell(f.check, 'cmd'), cell((f.tests || []).join(', ') || 'Not named in the output', 'cmd', (f.tests || []).join('\n')), cell(String(f.count)),
+      cell(new Date(f.at).toLocaleString()), el('td', {}, b));
+  })));
   $('finished').replaceChildren(state.history.length ? table(['Job', 'Project', 'Command', 'Result', 'Took', 'Waited', 'Peak RAM', ''], state.history.map((j) => {
     const b = el('button', { className: 'plain', textContent: 'Log' });
     b.onclick = () => openLog(j);
     const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
-    const r = j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : cell(result, j.state); r.title = j.note || '';
+    const r = j.flaky_job ? cell('Passed, may be flaky', 'flaky') : j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : cell(result, j.state); r.title = [j.note, j.flaky_job ? `Failed as job ${j.flaky_job} on the same code` : '', ...(j.tests || [])].filter(Boolean).join('\n');
     const ran = j.started && j.ended;
     return el('tr', {}, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : ''),
       cell(span(new Date(j.started || j.ended) - new Date(j.queued))), cell(ran ? n1(j.peak_gb) + ' GB' : ''), el('td', {}, ...(ran ? [b] : [])));

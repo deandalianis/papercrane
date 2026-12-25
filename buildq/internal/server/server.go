@@ -21,7 +21,6 @@ import (
 	"github.com/deandalianis/buildq/internal/config"
 	"github.com/deandalianis/buildq/internal/proc"
 	"github.com/deandalianis/buildq/internal/sched"
-	"github.com/deandalianis/buildq/internal/snap"
 )
 
 // Job states.
@@ -52,6 +51,7 @@ type Submit struct {
 	Agent     string            `json:"agent,omitempty"`
 	ShareKey  string            `json:"share_key,omitempty"`
 	ReuseKey  string            `json:"reuse_key,omitempty"` // everything but the code; empty if a pass can't be reused
+	CheckKey  string            `json:"check_key,omitempty"` // names a check to watch for flakiness, without the code
 	Title     string            `json:"title,omitempty"`     // what it runs, in a few words
 	Taps      []int             `json:"taps,omitempty"`      // places in Command, after a pipe, to copy the output
 	Piped     bool              `json:"piped,omitempty"`     // Command ends with a build piped into filters
@@ -91,6 +91,9 @@ type Job struct {
 	Slowed   bool      `json:"slowed,omitempty"`   // ran while builds were kept quiet
 	Hidden   int       `json:"hidden,omitempty"`   // the build's own exit code, when a pipe turned it into 0
 	Filtered bool      `json:"filtered,omitempty"` // the build passed, and a filter after it returned the exit code
+
+	Tests    []string `json:"tests,omitempty"`     // that failed here, or that FlakyJob had
+	FlakyJob int      `json:"flaky_job,omitempty"` // it failed on the same code, and this one passed
 
 	req        Submit
 	group      *proc.Group
@@ -161,6 +164,8 @@ type Server struct {
 	vmAt     time.Time
 	passes   map[string]pass
 	saved    savings
+	fails    map[string]failure // by check and code
+	flaky    []Flaky            // newest first
 }
 
 // pass is a check that succeeded on a known state of the code.
@@ -168,6 +173,9 @@ type pass struct {
 	Job  int           `json:"job"`
 	At   time.Time     `json:"at"`
 	Took time.Duration `json:"took"`
+	// The check and the code it ran on, so that a later failure can undo it.
+	Check string `json:"check,omitempty"`
+	Tree  string `json:"tree,omitempty"`
 }
 
 type savings struct {
@@ -182,7 +190,7 @@ func New(exe, token string) (*Server, error) {
 		def: config.Default(float64(sys.TotalRAM) / proc.GB), exe: exe, token: token, session: randomHex(),
 		codes: map[string]time.Time{}, jobs: map[int]*Job{}, nextID: 1, last: map[string]time.Time{},
 		learned: map[string][]cost{}, sys: sys, wake: make(chan struct{}, 1), stop: make(chan struct{}),
-		seen: map[string]bool{}, passes: map[string]pass{},
+		seen: map[string]bool{}, passes: map[string]pass{}, fails: map[string]failure{},
 	}
 	for _, d := range []string{"logs", "tmp", "tickets"} {
 		if err := os.MkdirAll(config.Path(d), 0o700); err != nil {
@@ -309,7 +317,14 @@ func (s *Server) save() error {
 func (s *Server) loadHistory() {
 	readJSON("learned.json", &s.learned)
 	readJSON("passes.json", &s.passes)
+	for k, p := range s.passes {
+		if p.Check == "" { // from 1.2; a later failure couldn't undo it
+			delete(s.passes, k)
+		}
+	}
 	readJSON("saved.json", &s.saved)
+	readJSON("fails.json", &s.fails)
+	readJSON("flaky.json", &s.flaky)
 	if f, err := os.Open(config.Path("history.jsonl")); err == nil {
 		sc := bufio.NewScanner(f)
 		sc.Buffer(nil, 1<<22)
@@ -592,7 +607,7 @@ func (s *Server) start(j *Job) {
 		return
 	}
 	status := "-"
-	if j.req.ReuseKey != "" {
+	if j.req.CheckKey != "" {
 		j.statusFile = config.Path("tmp", fmt.Sprintf("%d.status", j.ID))
 		status = j.statusFile
 	}
@@ -642,9 +657,17 @@ func (s *Server) start(j *Job) {
 			os.Remove(script)
 		}
 		pipe := pipeline(j.ID)
-		tree := ""
+		var saw Status
 		if j.statusFile != "" {
-			tree = cleanPass(j.statusFile, pipe, j.req.Shell == "bash")
+			if b, err := os.ReadFile(j.statusFile); err == nil {
+				json.Unmarshal(b, &saw)
+			}
+			os.Remove(j.statusFile)
+		}
+		result := j.result(code, pipe)
+		var tests []string
+		if result == checkFailed {
+			tests = failedTests(j.ID)
 		}
 		s.mu.Lock()
 		if j.req.Piped && len(pipe) > 1 {
@@ -654,11 +677,11 @@ func (s *Server) start(j *Job) {
 			}
 			j.Filtered = code != 0 && pipe[1] == 0
 		}
-		s.finish(j, code, "")
-		if tree != "" && j.State == Passed {
-			s.passes[snap.Join(j.req.ReuseKey, tree)] = pass{Job: j.ID, At: j.Ended, Took: j.Ended.Sub(j.Started)}
-			s.savePasses()
+		if j.cancelled == "" {
+			j.Tests = tests
+			s.judge(j, result, saw)
 		}
+		s.finish(j, code, "")
 		s.mu.Unlock()
 	}()
 }
@@ -667,6 +690,7 @@ func (s *Server) start(j *Job) {
 type Status struct {
 	Before string `json:"before"`
 	After  string `json:"after"`
+	Code   string `json:"code"` // like Before, without files that the check wrote
 }
 
 func pipePath(id int) string { return config.Path("tmp", fmt.Sprintf("%d.pipe", id)) }
@@ -688,49 +712,6 @@ func pipeline(id int) []int {
 		codes = append(codes, n)
 	}
 	return codes
-}
-
-// cleanPass returns the fingerprint of the code a check ran on. It is empty if
-// the code changed during the run, or if a pipe hid a failure.
-func cleanPass(file string, pipe []int, bash bool) string {
-	defer os.Remove(file)
-	var st Status
-	b, err := os.ReadFile(file)
-	if err != nil || json.Unmarshal(b, &st) != nil || st.Before == "" || st.Before != st.After {
-		return ""
-	}
-	// The first command of the pipeline is the check itself; the rest are
-	// filters such as tail.
-	if bash && (len(pipe) < 2 || pipe[0] != 0 || pipe[1] != 0) {
-		return ""
-	}
-	return st.Before
-}
-
-func (s *Server) savePasses() {
-	for k, p := range s.passes {
-		if time.Since(p.At) > 24*time.Hour {
-			delete(s.passes, k)
-		}
-	}
-	config.WriteJSON(config.Path("passes.json"), s.passes)
-}
-
-// Repeat finds an earlier pass of the same check on the same code.
-func (s *Server) Repeat(key string) (pass, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, ok := s.passes[key]
-	if !ok || time.Since(p.At) > time.Duration(s.cfg.ReuseMinutes)*time.Minute {
-		return p, false
-	}
-	if _, err := os.Stat(logPath(p.Job)); err != nil {
-		return p, false
-	}
-	s.saved.Count++
-	s.saved.Time += p.Took
-	config.WriteJSON(config.Path("saved.json"), s.saved)
-	return p, true
 }
 
 func lookup(env []string, key string) string {

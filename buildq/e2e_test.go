@@ -975,3 +975,77 @@ func TestJobsAreNamedAfterWhatTheyRun(t *testing.T) {
 		t.Errorf("got %q", j.Name())
 	}
 }
+
+func TestFlakyChecksAreSpotted(t *testing.T) {
+	s := newShell(t)
+	// A fake pytest whose result is decided outside the repository.
+	out := t.TempDir()
+	runs, result := filepath.Join(out, "runs"), filepath.Join(out, "result")
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "pytest"), []byte(`#!/bin/bash
+echo x >> '`+runs+`'
+date +%N > timings.out
+[ "$(cat '`+result+`')" = 0 ] || echo "FAILED tests/test_a.py::$(cat code.txt) - boom"
+echo finished
+exit "$(cat '`+result+`')"
+`), 0o755)
+	s.vars = append(s.vars, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	s.write("code.txt", "test_one")
+	s.write(".gitignore", "*.out\n")
+	s.write("run_tests.sh", "pytest\n")
+	s.write("AGENTS.md", "- Test command: `bash run_tests.sh`\n")
+	if o, code := s.raw("git init -q . && git add -A && git -c user.name=t -c user.email=t@t commit -qm x"); code != 0 {
+		t.Fatal(o)
+	}
+	const flaky, clean = true, false
+	step := func(what, cmd, exit string, wantCode int, wantFlaky bool) string {
+		t.Helper()
+		os.WriteFile(result, []byte(exit), 0o644)
+		before, _ := os.ReadFile(runs)
+		o, code := s.run(cmd)
+		after, _ := os.ReadFile(runs)
+		if len(after) <= len(before) {
+			t.Errorf("%s: it didn't run", what)
+		}
+		if code != wantCode || strings.Contains(o, "flaky") != wantFlaky {
+			t.Errorf("%s: exit %d\n%s", what, code, o)
+		}
+		return o
+	}
+	step("a failure", "pytest", "1", 1, clean)
+	o := step("then a pass", "pytest", "0", 0, flaky)
+	if !strings.Contains(o, "test_one") || !strings.Contains(o, "job 1") || strings.Count(o, "\n") != 2 {
+		t.Errorf("one line should name the test and the failed job:\n%s", o)
+	}
+	step("a pass that is in doubt isn't reused", "pytest", "0", 0, flaky)
+	if f := s.state().Flaky; len(f) != 1 || len(f[0].Tests) != 1 || f[0].Tests[0] != "tests/test_a.py::test_one" || f[0].Count != 2 {
+		t.Errorf("got %+v", f)
+	}
+	if f := s.state().Flaky; f[0].Check != "pytest" {
+		t.Errorf("got %+v", f)
+	}
+	if o := s.must("status"); !strings.Contains(o, "Flaky") || !strings.Contains(o, "test_one") {
+		t.Errorf("status doesn't show it:\n%s", o)
+	}
+
+	s.write("code.txt", "test_two")
+	step("a failure on new code", "pytest", "1", 1, clean)
+	s.write("code.txt", "test_three")
+	step("fixed by an edit", "pytest", "0", 0, clean)
+	step("a failure hidden by a pipe", "BUILDQ_FRESH=1 pytest | tail -1", "1", 0, clean)
+	step("the older pass no longer counts", "pytest", "0", 0, flaky)
+
+	// The project's own test command always runs, and is watched too.
+	s.write("code.txt", "test_four")
+	step("own command", "bash run_tests.sh", "1", 1, clean)
+	step("own command, piped", "bash run_tests.sh 2>&1 | tail -5", "0", 0, flaky)
+	s.write("code.txt", "test_five")
+	step("exit code 2 means it couldn't start", "bash run_tests.sh", "2", 2, clean)
+	step("so this is no surprise", "bash run_tests.sh", "0", 0, clean)
+	step("a pass is never reused", "bash run_tests.sh", "0", 0, clean)
+	step("a failure after a pass proves nothing yet", "bash run_tests.sh", "1", 1, clean)
+	step("other arguments", "bash run_tests.sh -x", "0", 0, clean)
+	step("other variables", "CI=1 bash run_tests.sh", "0", 0, clean)
+	step("a filter's exit code", "bash run_tests.sh | grep nonsense", "0", 1, clean)
+	step("the same again", "bash run_tests.sh", "0", 0, flaky)
+}

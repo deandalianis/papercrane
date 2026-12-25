@@ -148,6 +148,7 @@ type Ticket struct {
 	Session    string            `json:"session,omitempty"`
 	Agent      string            `json:"agent,omitempty"`
 	Title      string            `json:"title,omitempty"`
+	Check      string            `json:"check,omitempty"`
 	Taps       []int             `json:"taps,omitempty"`
 	Piped      bool              `json:"piped,omitempty"`
 }
@@ -266,9 +267,17 @@ func Run(t Ticket) int {
 	if t.Share {
 		q.ShareKey = shareKey(cwd)
 	}
-	if t.Reuse {
+	if t.Check != "" {
 		p := config.FindProject(cwd)
-		q.ReuseKey = snap.Key(q.Env, p.Worktree, cwd, t.Shell, path, t.Command, fmt.Sprint(t.Env))
+		key := func(command string) string {
+			return snap.Key(q.Env, p.Worktree, cwd, t.Shell, path, command, fmt.Sprint(t.Env))
+		}
+		q.CheckKey = key("check " + t.Check)
+		if t.Reuse {
+			q.ReuseKey = key(t.Command)
+		}
+	}
+	if q.ReuseKey != "" {
 		if tree := snap.Tree(cwd); tree != "" && c.repeat(snap.Join(q.ReuseKey, tree)) {
 			return 0
 		}
@@ -376,6 +385,9 @@ func explain(j *server.Job, self string, seen bool, most int) (told bool) {
 			what += " What matters of its output:"
 		}
 		fmt.Printf("\nbuildq: %s\n\n%s", what, text)
+	}
+	if j.FlakyJob != 0 {
+		say("this passed, but it failed as job %d on the same code, so %s may be flaky.", j.FlakyJob, server.Names(j.Tests, 5, "a test"))
 	}
 	if j.State != server.Passed && j.State != server.Failed {
 		say("job %d was %s: %s", j.ID, j.State, j.Note)

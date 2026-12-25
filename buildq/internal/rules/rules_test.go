@@ -105,6 +105,39 @@ func TestOnlyChecksAreReused(t *testing.T) {
 	}
 }
 
+// Every test is watched for flakiness, also those that always run again.
+func TestChecksAreNamed(t *testing.T) {
+	set, _ := Compile(nil, nil)
+	set.AddTestCommand("python tools/run_tests.py")
+	for cmd, want := range map[string]string{
+		"python tools/run_tests.py":                           "python tools/run_tests.py",
+		"python tools/run_tests.py a_test.gd 2>&1 | tail -30": "python tools/run_tests.py a_test.gd",
+		"npm test":                    "npm test",
+		"CI=1  npm test | grep -v ok": "CI=1 npm test",
+		"npm run lint && npm test 2>&1 | tail -20":        "npm run lint && npm test",
+		"npm run test:e2e":                                "npm run test:e2e",
+		"npx playwright test":                             "npx playwright test",
+		"cd web && npm test":                              "npm test",
+		"npm run build":                                   "",
+		"npm ci && npm test":                              "",
+		"npm test; echo done":                             "",
+		"npm test > out.txt":                              "",
+		"python - <<'E'\nx\nE\npython tools/run_tests.py": "",
+	} {
+		r := set.Classify(cmd, "bash")
+		if r.Check != want {
+			t.Errorf("%q: got %q, want %q", cmd, r.Check, want)
+		}
+		if r.Rule == "project-tests" && r.Reuse {
+			t.Errorf("%q must always run", cmd)
+		}
+	}
+	// PowerShell ends the command early here, and its exit code says nothing.
+	if r := set.Classify("npm test | Select-Object -First 5", "powershell"); r.Reuse || r.Check != "" {
+		t.Errorf("got %+v", r)
+	}
+}
+
 func TestProjectTestCommand(t *testing.T) {
 	set, _ := Compile(nil, nil)
 	if err := set.AddTestCommand("python tools/run_tests.py --walks-if-affected"); err != nil {

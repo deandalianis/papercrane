@@ -95,6 +95,17 @@ as `| tail` hides it. Builds, end-to-end and integration tests are never skipped
 It can't see changes outside the project, such as a database. To force a run, put
 `BUILDQ_FRESH=1` in front. To turn it off, set `reuse_minutes` to 0.
 
+## Flaky checks
+
+If a check fails and later passes on the same code, with the same command and
+environment, buildq calls it flaky. The agent gets one line that names the tests, and
+`buildq status` and the status page list them for two weeks. This also covers a project's own
+test command and browser tests, which always run for real.
+
+It doesn't excuse a failure. A failure stays a failure, and a check that failed on
+this code runs again every time, even after a pass. It can also mean that something
+outside the project changed, such as a database that wasn't started.
+
 ## Job names
 
 The page and `buildq status` show what a job builds or tests, not the file edits that an
@@ -132,7 +143,9 @@ other scripts, add `.buildq.json` to the project:
 ```
 
 Patterns see the command without its path, `.exe`, `.bat`, `.cmd` or `.ps1`, or
-variables in front. `cpu` and `ram_gb` are only used until a run is measured.
+variables in front. `cpu` and `ram_gb` are only used until a run is measured. Add
+`"check": true` to a rule for tests, to spot flaky ones, or `"reuse": true` if a pass
+may also be shown again while nothing changed.
 
 ## Settings
 
@@ -163,7 +176,8 @@ variables in front. `cpu` and `ram_gb` are only used until a run is measured.
   Docker builds run at once, the use is split evenly between them. Limit the
   machine itself in Docker or `.wslconfig`.
 - A project with its own queue inside its test command keeps its place in buildq while
-  it waits there.
+  it waits there. Such a queue can step aside when `BUILDQ_JOB` is set, which buildq
+  does for every job.
 - Tests with tight time limits may fail while builds are slowed down.
 - Dev servers and watchers are never queued, and neither is a command line that
   contains one.

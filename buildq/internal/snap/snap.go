@@ -28,10 +28,63 @@ const (
 // Files that tools rewrite on every run and that don't change a result.
 var noise = regexp.MustCompile(`(?i)(\.log|\.tsbuildinfo|\.eslintcache|\.DS_Store|Thumbs\.db|\.pid|\.lock\.tmp)$`)
 
-// Tree returns a fingerprint of everything git sees in the worktree of dir:
-// the commit, edited files, new files, and ignored files such as .env. The
+// Snapshot is the state of a worktree: its commit, and every edited, new or
+// ignored file such as .env.
+type Snapshot struct {
+	head    string
+	files   map[string]string // name to a description of its content
+	ignored map[string]bool
+}
+
+// Tree returns a fingerprint of everything git sees in the worktree of dir. The
 // answer is empty when it can't be sure.
-func Tree(dir string) string {
+func Tree(dir string) string { return Scan(dir).Key() }
+
+// Key is the fingerprint of the whole snapshot, or empty for none.
+func (s *Snapshot) Key() string {
+	if s == nil {
+		return ""
+	}
+	return hash(s.head, s.files)
+}
+
+// Code returns the fingerprint of the code that a run worked on, given what was
+// there before and after it. It is empty if the code changed meanwhile. Ignored
+// files that the run itself wrote, such as reports, don't count.
+func Code(before, after *Snapshot) string {
+	if before == nil || after == nil || before.head != after.head {
+		return ""
+	}
+	same := map[string]string{}
+	for _, s := range []*Snapshot{before, after} {
+		for f := range s.files {
+			was, is := before.files[f], after.files[f]
+			if was == is {
+				same[f] = is
+			} else if !before.ignored[f] && !after.ignored[f] {
+				return ""
+			}
+		}
+	}
+	return hash(before.head, same)
+}
+
+func hash(head string, files map[string]string) string {
+	names := make([]string, 0, len(files))
+	for f := range files {
+		names = append(names, f)
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	io.WriteString(h, head)
+	for _, f := range names {
+		fmt.Fprintf(h, "%q %s\n", f, files[f])
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Scan reads the worktree of dir. The answer is nil when it can't be sure.
+func Scan(dir string) *Snapshot {
 	ctx, stop := context.WithTimeout(context.Background(), 20*time.Second)
 	defer stop()
 	git := func(in string, a ...string) ([]byte, bool) {
@@ -44,19 +97,18 @@ func Tree(dir string) string {
 	}
 	b, ok := git(dir, "rev-parse", "--show-toplevel")
 	if !ok {
-		return ""
+		return nil
 	}
 	top := filepath.FromSlash(strings.TrimSpace(string(b)))
 	head, ok := git(top, "rev-parse", "HEAD^{tree}")
 	if !ok {
-		return ""
+		return nil
 	}
 	status, ok := git(top, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching")
 	if !ok {
-		return ""
+		return nil
 	}
-	h := sha256.New()
-	h.Write(head)
+	s := &Snapshot{head: string(head), files: map[string]string{}, ignored: map[string]bool{}}
 	var files []string
 	entries := strings.Split(string(status), "\x00")
 	for i := 0; i < len(entries); i++ {
@@ -69,7 +121,7 @@ func Tree(dir string) string {
 		case '1', '2', 'u':
 			f := strings.SplitN(e, " ", fields)
 			if len(f) < fields || (f[2][0] == 'S' && f[2] != "S...") {
-				return "" // a changed submodule can't be read this way
+				return nil // a changed submodule can't be read this way
 			}
 			// The staged state doesn't matter, only the file on disk.
 			files = append(files, f[fields-1])
@@ -86,6 +138,7 @@ func Tree(dir string) string {
 			if !strings.HasSuffix(p, "/") {
 				if !noise.MatchString(p) {
 					files = append(files, p)
+					s.ignored[p] = true
 				}
 			} else if path.Base(p) == "node_modules" {
 				for _, m := range []string{".package-lock.json", ".modules.yaml", ".yarn-state.yml", ".yarn-integrity"} {
@@ -95,42 +148,39 @@ func Tree(dir string) string {
 		}
 	}
 	if len(files) > maxFiles {
-		return ""
+		return nil
 	}
-	sort.Strings(files)
 	var total int64
 	for _, f := range files {
-		n, ok := add(h, filepath.Join(top, filepath.FromSlash(f)), f)
+		what, n, ok := describe(filepath.Join(top, filepath.FromSlash(f)))
 		if total += n; !ok || total > maxBytes {
-			return ""
+			return nil
 		}
+		s.files[f] = what
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	return s
 }
 
-func add(h io.Writer, full, name string) (int64, bool) {
+// describe sums up a file's content, and says how much of it was read.
+func describe(full string) (string, int64, bool) {
 	st, err := os.Lstat(full)
 	if os.IsNotExist(err) {
-		fmt.Fprintf(h, "%q gone\n", name)
-		return 0, true
+		return "gone", 0, true
 	}
 	if err != nil {
-		return 0, false
+		return "", 0, false
 	}
 	switch {
 	case st.Mode()&os.ModeSymlink != 0:
 		to, err := os.Readlink(full)
-		fmt.Fprintf(h, "%q link %q\n", name, to)
-		return 0, err == nil
+		return fmt.Sprintf("link %q", to), 0, err == nil
 	case !st.Mode().IsRegular():
-		return 0, false
+		return "", 0, false
 	case st.Size() > bigFile:
-		fmt.Fprintf(h, "%q big %d %d\n", name, st.Size(), st.ModTime().UnixNano())
-		return 0, true
+		return fmt.Sprintf("big %d %d", st.Size(), st.ModTime().UnixNano()), 0, true
 	}
 	b, err := os.ReadFile(full)
-	fmt.Fprintf(h, "%q %d %x\n", name, st.Mode().Perm()&0o111, sha256.Sum256(b))
-	return int64(len(b)), err == nil
+	return fmt.Sprintf("%d %x", st.Mode().Perm()&0o111, sha256.Sum256(b)), int64(len(b)), err == nil
 }
 
 // Session variables that differ between runs but don't change a result.
