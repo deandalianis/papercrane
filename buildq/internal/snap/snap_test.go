@@ -1,9 +1,11 @@
 package snap
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -107,12 +109,18 @@ func TestSameCodeBetweenTwoRuns(t *testing.T) {
 		{"a build made in a folder that the runs write to", report("1"), func() { write("cache/app.js", "x") }, report("2"), false},
 		{"a file deep in a build made again", report("1"), func() { write("dist/js/app.js", "new") }, report("2"), false},
 		{"bytecode, which no one waits for", func() { write(".venv/lib/python3.13/site-packages/__pycache__/x.pyc", "1") }, func() { write(".venv/lib/python3.13/site-packages/__pycache__/x.pyc", "2") }, func() {}, true},
+		{"a package installed into a large folder", func() {}, func() { write(".venv/lib/python3.13/site-packages/zoo/__init__.py", "x") }, func() {}, false},
 		{"a package installed between them", report("1"), func() { write(".venv/lib/python3.13/site-packages/rich/__init__.py", "x") }, report("2"), false},
 	} {
 		d = t.TempDir()
 		write("a.txt", "1")
 		write("dist/js/app.js", "old")
 		write(".venv/lib/python3.13/site-packages/pip/__init__.py", "x")
+		if strings.Contains(c.what, "large") {
+			for i := 0; i < 4000; i++ {
+				write(fmt.Sprintf(".venv/lib/python3.13/site-packages/django/f%d.py", i), "")
+			}
+		}
 		write(".gitignore", "*.out\n.env\ndist/\ncache/\n.venv/\n")
 		for _, a := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"}} {
 			c := exec.Command("git", a...)
@@ -130,5 +138,9 @@ func TestSameCodeBetweenTwoRuns(t *testing.T) {
 	}
 	if Compare(nil, Scan(d)).Code != "" || Compare(Scan(d), nil).Code != "" {
 		t.Error("no snapshot, no fingerprint")
+	}
+	first := run(report("1"))
+	if other := run(report("2")); !other.OnlyWrote(first) || run(func() { write("dist/new.js", "x") }).OnlyWrote(first) {
+		t.Errorf("a run that writes the same files must be told from one that builds: %+v", first)
 	}
 }

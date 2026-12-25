@@ -117,7 +117,9 @@ the last five successful measurements.
   ones that are never reused. A failure is stored under the check, the code and the
   environment. A pass that finds one is flaky, unless ignored files such as `dist` or
   `.venv` differ between the end of the failed run and the start of the passing one.
-  What other checks wrote in between, such as reports, is followed and doesn't count. The failure stays stored
+  Another check in between
+  doesn't count if it wrote only what the failed one writes too, such as reports. With
+  more than 60,000 ignored files nothing is claimed. The failure stays stored
   for a day, so that such a pass isn't reused, and it withdraws earlier passes of the
   same check on the same code. Exit codes that mean "stopped" or "couldn't start", and
   errors before `| head`, prove nothing and are left out.

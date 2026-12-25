@@ -754,7 +754,9 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 		// unfinished heredoc it would become part of the text.
 		file := "buildq_f=" + shellQuote(pipePath(j.ID))
 		const note = `{ buildq_s=("$?" "${PIPESTATUS[@]}"); set +x; } 2>/dev/null; printf "%s " "${buildq_s[@]}" 2>/dev/null >"$buildq_f"`
-		if ownTrap.MatchString(r.Command) {
+		if strings.HasSuffix(strings.TrimRight(r.Command, "\n"), "\\") {
+			// Whatever follows would become part of the last line.
+		} else if ownTrap.MatchString(r.Command) {
 			text = file + "; " + text + note + "; exit \"${buildq_s[0]}\"\n"
 		} else {
 			text = file + "; trap '" + note + "' EXIT; " + text
@@ -772,7 +774,7 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 }
 
 // A command that sets its own exit trap would replace ours.
-var ownTrap = regexp.MustCompile(`\btrap\b[^\n]*\b(?:EXIT|0)\b`)
+var ownTrap = regexp.MustCompile(`(?s)\btrap\b.*?\b(?:EXIT|0)\b`)
 
 func shellQuote(path string) string {
 	return "'" + strings.ReplaceAll(filepath.ToSlash(path), "'", `'\''`) + "'"

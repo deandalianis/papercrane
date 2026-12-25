@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -929,6 +930,9 @@ func TestPipesDontHideFailures(t *testing.T) {
 	if out, _ := s.run("trap 'echo bye' EXIT; " + tool + "make good.txt 2 | tail -1"); !strings.Contains(out, "failed with exit code 2") || !strings.Contains(out, "bye") {
 		t.Errorf("with a trap of its own:\n%s", out)
 	}
+	if out, _ := s.run("trap '\necho bye\n' EXIT; " + tool + "make good.txt 2 | tail -1"); !strings.Contains(out, "failed with exit code 2") {
+		t.Errorf("with a trap over several lines:\n%s", out)
+	}
 	// A filter that shows none of what went wrong.
 	s.write("odd.txt", longLog(false)+"the linker exploded\n")
 	if out, _ := s.run(tool + "make odd.txt 2 | grep 'part 7 '"); !strings.Contains(out, "failed with exit code 2") || !strings.Contains(out, "the linker exploded") {
@@ -1024,7 +1028,7 @@ exit "$(cat '`+result+`')"
 	s.vars = append(s.vars, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	s.write("code.txt", "test_one")
 	s.write(".gitignore", "*.out\n")
-	s.write("run_tests.sh", "pytest\n")
+	s.write("run_tests.sh", "[ \"$1\" = build ] && touch app.out\npytest\n")
 	s.write("AGENTS.md", "- Test command: `bash run_tests.sh`\n")
 	if o, code := s.raw("git init -q . && git add -A && git -c user.name=t -c user.email=t@t commit -qm x"); code != 0 {
 		t.Fatal(o)
@@ -1071,6 +1075,10 @@ exit "$(cat '`+result+`')"
 	s.write("code.txt", "test_four")
 	step("own command", "bash run_tests.sh", "1", 1, clean)
 	step("another check on the same code", "bash run_tests.sh other", "0", 0, clean)
+	step("one that builds something", "bash run_tests.sh build", "0", 0, clean)
+	step("own command, after a build", "bash run_tests.sh", "0", 0, clean)
+	step("own command fails again", "bash run_tests.sh", "1", 1, clean)
+	step("another check on the same code", "bash run_tests.sh more", "0", 0, clean)
 	step("own command, piped", "bash run_tests.sh 2>&1 | tail -5", "0", 0, flaky)
 	s.write("code.txt", "test_head")
 	if o := step("the tool may only have failed because of head", "pytest | head -5", "1", 0, clean); !strings.Contains(o, "returned 1") {
@@ -1155,6 +1163,7 @@ func TestOddCommandsRunAsInBash(t *testing.T) {
 		"make | \\\n tail -2",
 		"if make | tail -1; then exit 4; fi",
 		"make 'a | tail'; exit 6",
+		"trap 'echo bye' EXIT; make \\",
 	} {
 		full := "make() { cat out.txt; echo oops >&2; return 3; }; " + cmd
 		out, code := s.run(full)
@@ -1165,7 +1174,13 @@ func TestOddCommandsRunAsInBash(t *testing.T) {
 		// Only the name of the script and buildq's own words may differ.
 		clean := func(o string) string {
 			o, _, _ = strings.Cut(o, "\nbuildq: ")
-			return regexp.MustCompile(`\S+\.sh: line`).ReplaceAllString(o, "line")
+			o = regexp.MustCompile(`\S+\.sh: line`).ReplaceAllString(o, "line")
+			if strings.Contains(cmd, "set -x") { // both sides of a pipe trace at once
+				l := strings.Split(o, "\n")
+				slices.Sort(l)
+				o = strings.Join(l, "\n")
+			}
+			return o
 		}
 		if code != wantCode || clean(out) != clean(want) || string(notes) != string(wantNotes) {
 			t.Errorf("%s\n got %d %q %q\nwant %d %q %q", cmd, code, clean(out), notes, wantCode, clean(want), wantNotes)

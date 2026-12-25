@@ -100,7 +100,7 @@ func (s *Server) judge(j *Job, result int, saw Status) {
 	if f, ok := s.fails[key]; ok && key != "" {
 		// In doubt, so it runs again next time too. It isn't flaky if something
 		// was built or installed in between.
-		if f.Run.Is == saw.Run.Was {
+		if f.Run.Is != "" && f.Run.Is == saw.Run.Was {
 			j.FlakyJob, j.Tests = f.Job, f.Tests
 			s.addFlaky(j)
 		}
@@ -113,12 +113,12 @@ func (s *Server) judge(j *Job, result int, saw Status) {
 	}
 }
 
-// follow notes what a check itself wrote, such as a report, so that it isn't
-// taken for a change to the setup that an earlier check failed in.
+// follow notes when a check wrote only what an earlier, failed one writes too,
+// such as a report. That is no change to the setup it failed in.
 func (s *Server) follow(dir string, r snap.Run) {
 	moved := false
 	for k, f := range s.fails {
-		if r.Code != "" && f.Run.Is == r.Was && f.Run.Is != r.Is && f.Run.Code == r.Code && config.Same(f.Dir, dir) {
+		if r.Code != "" && f.Run.Is == r.Was && f.Run.Is != r.Is && f.Run.Code == r.Code && r.OnlyWrote(f.Run) && config.Same(f.Dir, dir) {
 			f.Run.Is, moved = r.Is, true
 			s.fails[k] = f
 		}

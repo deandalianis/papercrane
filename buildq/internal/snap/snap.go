@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -25,6 +26,8 @@ const (
 	maxFiles = 5000
 	maxBytes = 200 << 20
 	bigFile  = 1 << 20
+
+	maxGlance = 60_000 // files in all ignored folders together
 )
 
 // Files that tools rewrite on every run and that don't change a result.
@@ -36,7 +39,8 @@ type Snapshot struct {
 	head    string
 	files   map[string]string // name to a description of its content
 	ignored map[string]bool
-	folders map[string]string // ignored folders, by a glance at what is in them
+	folders map[string]string // ignored folders, by the files in them
+	vague   bool              // the folders have too many files to look at
 }
 
 // Tree returns a fingerprint of everything git sees in the worktree of dir. The
@@ -58,9 +62,22 @@ type Run struct {
 	Code string `json:"code,omitempty"`
 	// Ignored files and folders, such as builds and installed packages, before
 	// and after the run. If one run's Is equals the next one's Was, nothing was
-	// built or installed in between.
+	// built or installed in between. Both are empty if that can't be known.
 	Was string `json:"was,omitempty"`
 	Is  string `json:"is,omitempty"`
+	// The ignored files and folders that the run itself changed.
+	Wrote []string `json:"wrote,omitempty"`
+}
+
+// OnlyWrote reports whether a run changed no ignored files but those that an
+// earlier one changes too, such as reports.
+func (r Run) OnlyWrote(earlier Run) bool {
+	for _, f := range r.Wrote {
+		if !slices.Contains(earlier.Wrote, f) {
+			return false
+		}
+	}
+	return true
 }
 
 // Compare sums up a run from the state of the worktree before and after it.
@@ -68,24 +85,35 @@ func Compare(before, after *Snapshot) Run {
 	if before == nil || after == nil {
 		return Run{}
 	}
-	sum := func(s *Snapshot, ignored bool) string {
-		part := map[string]string{}
+	part := func(s *Snapshot, ignored bool) map[string]string {
+		out := map[string]string{}
 		for f, what := range s.files {
 			if s.ignored[f] == ignored {
-				part[f] = what
+				out[f] = what
 			}
 		}
 		if ignored {
-			maps.Copy(part, s.folders)
-			return hash("", part)
+			maps.Copy(out, s.folders)
 		}
-		return hash(s.head, part)
+		return out
 	}
-	code := sum(before, false)
-	if code != sum(after, false) {
+	r := Run{Code: hash(before.head, part(before, false))}
+	if r.Code != hash(after.head, part(after, false)) {
 		return Run{}
 	}
-	return Run{Code: code, Was: sum(before, true), Is: sum(after, true)}
+	if before.vague || after.vague {
+		return r // too much to look at, so nobody can say that nothing changed
+	}
+	was, is := part(before, true), part(after, true)
+	r.Was, r.Is = hash("", was), hash("", is)
+	for _, m := range []map[string]string{was, is} {
+		for f := range m {
+			if was[f] != is[f] && !slices.Contains(r.Wrote, f) && len(r.Wrote) < 200 {
+				r.Wrote = append(r.Wrote, f)
+			}
+		}
+	}
+	return r
 }
 
 func hash(head string, files map[string]string) string {
@@ -129,6 +157,7 @@ func Scan(dir string) *Snapshot {
 	}
 	s := &Snapshot{head: string(head), files: map[string]string{}, ignored: map[string]bool{}, folders: map[string]string{}}
 	var files []string
+	left := maxGlance
 	entries := strings.Split(string(status), "\x00")
 	for i := 0; i < len(entries); i++ {
 		e := entries[i]
@@ -163,8 +192,9 @@ func Scan(dir string) *Snapshot {
 				for _, m := range []string{".package-lock.json", ".modules.yaml", ".yarn-state.yml", ".yarn-integrity"} {
 					files = append(files, p+m)
 				}
-			} else if !caches.MatchString(p) && len(s.folders) < maxFiles {
-				s.folders[p] = glance(filepath.Join(top, filepath.FromSlash(p)))
+			} else if !caches.MatchString(p) && !s.vague {
+				s.folders[p] = glance(filepath.Join(top, filepath.FromSlash(p)), &left)
+				s.vague = left < 0
 			}
 		}
 	}
@@ -186,13 +216,15 @@ func Scan(dir string) *Snapshot {
 var caches = regexp.MustCompile(`(^|/)(__pycache__|\.(pytest|mypy|ruff)_cache)/$`)
 
 // glance sums up an ignored folder from the names, sizes and times of the files
-// in it, up to a limit.
-func glance(dir string) string {
-	const most = 3000
-	h, n := sha256.New(), 0
+// in it. It counts them off left and stops when that runs out.
+func glance(dir string, left *int) string {
+	h := sha256.New()
 	filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
-		if n++; err != nil || n > most {
+		if *left--; *left < 0 {
 			return fs.SkipAll
+		}
+		if err != nil {
+			return nil // it can't be read, by a test either
 		}
 		name := filepath.ToSlash(p[len(dir):])
 		if e.IsDir() {

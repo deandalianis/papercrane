@@ -277,6 +277,14 @@ func TestLongOutputBeforeTheAssertion(t *testing.T) {
 	if f := one(t, Parse(ctest), "cart"); !says(f, "cart.cpp:12: Failure") || !says(f, "Actual: 4") {
 		t.Errorf("ctest: got %+v", f)
 	}
+	late := "1/2 Test #1: cart ......***Failed    0.00 sec\ncart.cpp:12: Failure: total is 3, not 4\n" + chatter + "Summary: 1 failed, 0 errors\n50% tests passed\n"
+	if f := one(t, Parse(late), "cart"); !says(f, "total is 3, not 4") || !says(f, "Summary: 1 failed") {
+		t.Errorf("ctest with output after the failure: got %+v", f)
+	}
+	golang = "=== RUN   TestD\n    d_test.go:5: the real problem\n" + strings.Repeat("    d_test.go:9: cleanup step\n", 30) + "--- FAIL: TestD (0.00s)\nFAIL\nFAIL\tx/d\t0.1s\n"
+	if f := one(t, Parse(golang), "x/d: TestD"); !says(f, "the real problem") || len(f.Detail) < 10 {
+		t.Errorf("go with output after the failure: got %+v", f)
+	}
 	gtest := "[ RUN      ] CartTest.Adds\ncart.cpp:12: Failure\nExpected: 3\n[  FAILED  ] CartTest.Adds (0 ms)\n" + chatter + "[  FAILED  ] 1 test, listed below:\n[  FAILED  ] CartTest.Adds\n\n 1 FAILED TEST\n"
 	if got = Parse(gtest); len(got) != 1 || !says(got[0], "Expected: 3") {
 		t.Errorf("GoogleTest: got %+v", got)

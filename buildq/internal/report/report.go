@@ -296,24 +296,35 @@ func detail(ls []string, r *rule) ([]string, int) {
 		return nil, 0
 	}
 	if n := len(out); n > maxDetail {
-		from := 0
-		if r.tail {
-			from = n - maxDetail
-		} else if r.noisy {
-			// Look for a panic, or else for the last line that sounds like trouble.
-			from = n - maxDetail
-			for i, l := range out {
-				if strings.Contains(l, "panicked at ") {
-					from = i
-					break
-				}
-				if focus.MatchString(l) {
-					from = max(0, i-4)
+		cut := func(from, to int) { out, at = out[from:to], at[from:to] }
+		first, last, panicked := -1, 0, -1
+		for i, l := range out {
+			if strings.Contains(l, "panicked at ") && panicked < 0 {
+				panicked = i
+			}
+			if focus.MatchString(l) {
+				if last = i; first < 0 {
+					first = i
 				}
 			}
 		}
-		to := min(n, from+maxDetail)
-		out, at = out[from:to], at[from:to]
+		const half = maxDetail / 2
+		switch {
+		case r.noisy && panicked >= 0:
+			cut(panicked, min(n, panicked+maxDetail))
+		case r.tail || r.noisy && first < 0:
+			cut(n-maxDetail, n)
+		case r.noisy && n-first > maxDetail:
+			// What went wrong is near the first line that sounds like it, or near
+			// the last, so show both.
+			a, b := max(0, first-1), min(n-half, max(first-1+half, last-half+2))
+			at = append(at[a:a+half:a+half], at[b:b+half]...)
+			out = append(append(out[a:a+half:a+half], "…"), out[b:b+half]...)
+		case r.noisy:
+			cut(n-maxDetail, n)
+		default:
+			cut(0, maxDetail)
+		}
 	}
 	return dedent(out), at[len(at)-1]
 }
