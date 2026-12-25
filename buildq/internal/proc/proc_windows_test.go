@@ -13,6 +13,7 @@ func TestStructSizes(t *testing.T) {
 		"JOBOBJECT_BASIC_ACCOUNTING_INFORMATION":     {unsafe.Sizeof(accounting{}), 48},
 		"SYSTEM_PROCESS_INFORMATION.WorkingSetSize":  {unsafe.Offsetof(processInfo{}.ws), 144},
 		"SYSTEM_PROCESS_INFORMATION.UniqueProcessId": {unsafe.Offsetof(processInfo{}.pid), 80},
+		"SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION":   {unsafe.Sizeof(coreTimes{}), 48},
 		"MEMORYSTATUSEX": {unsafe.Sizeof(memoryStatus{}), 64},
 	} {
 		if s[0] != s[1] {

@@ -329,6 +329,27 @@ func Processes() []Process {
 	return out
 }
 
+type coreTimes struct {
+	idle, kernel, user, dpc, interrupt int64
+	interrupts                         uint32
+}
+
+// Idle returns how long each core has had nothing to do, since the PC started.
+func Idle() []time.Duration {
+	const class = 8 // SystemProcessorPerformanceInformation
+	buf := make([]coreTimes, runtime.NumCPU())
+	var got uint32
+	r, _, _ := ntQuerySystemInformation.Call(class, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))*unsafe.Sizeof(buf[0]), uintptr(unsafe.Pointer(&got)))
+	if r != 0 {
+		return nil
+	}
+	out := make([]time.Duration, int(got)/int(unsafe.Sizeof(buf[0])))
+	for i := range out {
+		out[i] = time.Duration(buf[i].idle) * 100
+	}
+	return out
+}
+
 var (
 	windowMu   sync.Mutex
 	windowList []Window

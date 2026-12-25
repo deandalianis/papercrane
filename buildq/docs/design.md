@@ -109,3 +109,5 @@ the last five successful measurements.
   script gets a `tee` right after the first pipe, which writes `N.full.log`, and
   bash's `PIPESTATUS` tells how the build itself ended. The caller still gets
   the exit code of its own command. Commands that read `PIPESTATUS` by place aren't touched.
+- **Selftest.** It reads how long each core was idle. Little CPU for a build is only a problem if the
+  cores it may use were free.

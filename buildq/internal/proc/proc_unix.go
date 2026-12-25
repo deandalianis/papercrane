@@ -109,6 +109,22 @@ func StartDetached(build func() *exec.Cmd) error {
 	return cmd.Process.Release()
 }
 
+// Idle returns how long each core has had nothing to do, since the PC started.
+func Idle() []time.Duration {
+	var out []time.Duration
+	b, _ := os.ReadFile("/proc/stat")
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l)
+		if len(f) < 6 || !strings.HasPrefix(f[0], "cpu") || f[0] == "cpu" {
+			continue
+		}
+		idle, _ := strconv.ParseInt(f[4], 10, 64)
+		wait, _ := strconv.ParseInt(f[5], 10, 64)
+		out = append(out, time.Duration(idle+wait)*10*time.Millisecond)
+	}
+	return out
+}
+
 func ReadSystem() System {
 	var s System
 	b, _ := os.ReadFile("/proc/meminfo")
