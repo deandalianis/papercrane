@@ -407,6 +407,34 @@ class TrainTest(unittest.TestCase):
         self.assertIn("DRY-14 is built on DRY-13", out)
         self.assertNotIn("A train can start", out)
 
+    def test_a_left_out_branch_that_got_in_another_way(self):
+        a, b = self.item(12), self.item(20)
+        self.ok(b, "ready")
+        self.ok(self.repo, "start")
+        self.ok(self.repo, "out", "DRY-20", "--why", "not enough")
+        self.ok(self.repo, "end")
+        git(b, "push", "-q", "origin", "HEAD:develop")
+        git(a, "rebase", "-q", "origin/develop")
+        self.ok(a, "ready")
+        self.assertIn("A train can start with DRY-12", self.ok(self.repo, "status"))
+        self.ok(self.repo, "start")
+        self.assertEqual(self.state()["out"], {})
+
+    def test_ready_twice_changes_nothing(self):
+        a = self.item(12)
+        self.ok(a, "ready")
+        self.ok(self.repo, "start")
+        tested = self.stack()
+        self.assertIn("already ready", self.ok(a, "ready"))
+        write(a, "more.txt", "x")
+        git(a, "add", "-A")
+        git(a, "commit", "-qm", "[DRY-12] More")
+        self.ok(a, "ready")
+        # The old commit failed, not the new one.
+        self.assertIn("newer commit", self.refused(self.repo, "out", "DRY-12", "--why", "failed"))
+        self.refused(self.repo, "push", tested)
+        self.assertEqual([e["item"] for e in self.state()["ready"]], ["DRY-12"])
+
     def test_a_slow_push_does_not_lose_a_branch(self):
         """ready must work while the train pushes, and must not be overwritten."""
         a, b = self.item(12), self.item(13)
@@ -422,6 +450,7 @@ class TrainTest(unittest.TestCase):
         start = time.time()
         self.ok(b, "ready")
         self.assertLess(time.time() - start, 1.4)
+        self.assertIn("too late", self.ok(a, "withdraw"))
         slow.communicate()
         self.assertEqual(slow.returncode, 0)
         self.assertEqual([e["item"] for e in self.state()["ready"]], ["DRY-13"])
@@ -433,8 +462,12 @@ class TrainTest(unittest.TestCase):
         tested = self.stack()
         os.rename(os.path.join(self.base, "origin.git"), os.path.join(self.base, "away.git"))
         self.assertIn("reach", self.refused(self.repo, "push", tested))
+        self.assertIn("reach", self.refused(self.repo, "start", "--take-over", self.state()["train"]["id"]))
         os.rename(os.path.join(self.base, "away.git"), os.path.join(self.base, "origin.git"))
         self.ok(self.repo, "push", tested)
+        os.rename(os.path.join(self.base, "origin.git"), os.path.join(self.base, "away.git"))
+        self.assertIn("reach", self.ok(self.repo, "end"))
+        self.assertIsNone(self.state()["train"])
 
     def test_output_that_nobody_reads(self):
         self.ok(self.item(12), "ready")

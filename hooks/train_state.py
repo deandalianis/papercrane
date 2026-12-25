@@ -193,6 +193,8 @@ def settle(project, state):
             done.append(entry)
     state["ready"] = [e for e in state["ready"] if e["commit"] not in known]
     state["merged"] = (state["merged"] + [dict(e, at=now()) for e in done])[-KEEP_MERGED:]
+    state["out"] = {i: left for i, left in state["out"].items()
+                    if not (left.get("commit") and project.merged(left["commit"]))}
     if state["train"]:
         state["train"]["merged"] += done
     fixes = (state["blocked"] or {}).get("by")
@@ -226,7 +228,8 @@ def startable(project, state):
     stack, notes, fixes = [], [], blocked.get("by") or []
     for entry in state["ready"]:
         tip = project.tip(entry["branch"])
-        under = [i for i, left in state["out"].items() if left.get("commit") and project.has(entry["commit"], left["commit"])]
+        under = [i for i, left in state["out"].items() if left.get("commit") and project.has(entry["commit"], left["commit"])
+                 and not project.merged(left["commit"])]
         if tip is None:
             notes.append("%s: its branch %s is gone." % (entry["item"], entry["branch"]))
         elif tip != entry["commit"]:
@@ -279,6 +282,9 @@ def ready(project, state, item, session):
     if not project.tested(files):
         raise Refused("%s changes only files that need no test run, so it needs no train. Push it yourself "
                       "(merge-branch, step 4)." % branch)
+    if any(e["item"] == mine and e["commit"] == commit for e in state["ready"]):
+        print("%s was already ready at %s." % (mine, commit[:10]))
+        return
     state["ready"] = [e for e in state["ready"] if e["item"] != mine]
     drop(project, state, mine)
     state["ready"].append({"item": mine, "branch": branch, "commit": commit, "since": now(), "session": session})
@@ -311,6 +317,10 @@ def drop(project, state, item):
     train = state["train"]
     if train and any(e["item"] == item and not project.merged(e["commit"]) for e in train["stack"]):
         train["stack"] = [e for e in train["stack"] if e["item"] != item]
+        if train.get("pushing"):
+            print("The train that is running%s is pushing its stack right now, so it may be too late for %s. Look "
+                  "again with status." % (by(train), item))
+            return
         print("The train that is running%s had this branch of %s in its stack. It can't push that any more and has "
               "to stack again without it. Tell it so." % (by(train), item))
 
@@ -387,6 +397,9 @@ def leave_out(state, item, why, train):
     entry = next((e for e in state["ready"] if e["item"] == item), None)
     if entry is None:
         raise Refused("%s is not ready, so there is nothing to leave out." % item)
+    if entry not in train["stack"]:
+        raise Refused("%s is not in this train any more: its session made a newer commit ready. Stack again without "
+                      "it; the next train takes the new one." % item)
     state["ready"].remove(entry)
     state["out"][item] = {"why": why, "at": now(), "session": entry.get("session", ""), "commit": entry["commit"]}
     train["stack"] = [e for e in train["stack"] if e["item"] != item]
@@ -397,6 +410,7 @@ def leave_out(state, item, why, train):
 def check_stack(project, state, name, tested, train):
     """Return (the commit, the items in it) if this stack may be pushed now."""
     train = driven(state, train)
+    project.pauses = pause_state.load(project.cwd)
     if project.paused():
         raise Refused("The project is paused (pause-work). Push nothing. End the train: the branches stay ready.")
     commit, passed = project.commit(name), project.commit(tested)
@@ -434,8 +448,13 @@ def push(project, name, tested, train):
     project.fetch()
     with editing(project.cwd) as state:
         commit, items = check_stack(project, state, name, tested, train)
+        state["train"]["pushing"] = commit
     before = project.commit(project.target)
     ok, _, error = project.git("push", "origin", "%s:refs/heads/%s" % (commit, project.integration))
+    with editing(project.cwd) as state:
+        if state["train"]:
+            state["train"].pop("pushing", None)
+        settle(project, state)
     if not ok:
         project.fetch()
         if project.commit(project.target) != before:
@@ -444,8 +463,6 @@ def push(project, name, tested, train):
             state["blocked"] = {"why": error}
         raise Refused("The push was refused, by the remote or by a Git hook here:\n%s\nTrying again won't help. End "
                       "the train and tell the owner. No train starts until then." % error)
-    with editing(project.cwd) as state:
-        settle(project, state)
     print("Pushed %s to %s with %s." % (commit[:10], project.integration, ", ".join(items)))
 
 
@@ -554,8 +571,13 @@ def run(project, args):
     if args.command == "push":
         push(project, args.commit, args.tested, args.train)
         return 0
-    if args.command in ("start", "end"):
+    if args.command == "start":
         project.fetch()
+    if args.command == "end":
+        try:
+            project.fetch()
+        except Refused:
+            print("The remote can't be reached, so the next start looks again for what is merged.")
     with editing(project.cwd) as state:
         if args.command == "ready":
             ready(project, state, named(args.item), args.session)

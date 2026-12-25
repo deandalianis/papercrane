@@ -49,7 +49,6 @@ train's worktree with `-C`. Run them from the repository folder.
    the files that need a review (step 4). It may also print:
    - "Merged:" or "Left out:" lines, from a train that died. Do step 7 for each of them now.
    - A branch that must run `ready` again. Tell its session.
-
    - Why no train can start. Tell the owner if something has to be changed or repaired.
 
    If no train was started, end your turn after that.
@@ -140,11 +139,12 @@ Find the branch that broke it. Every stack you push has passed the full tests as
 1. **Is it `<integration>` itself?** Clear the worktree (step 2) and run only the failed
    tests there, or all if they can't be run alone. A test that does not exist there says
    nothing: it came with a branch. If they fail without any branch:
-   - No fix item for them exists: create one (`plan-in-plane`), tell the owner, and run
+   - No fix is on its way: create a fix item (`plan-in-plane`), tell the owner, and run
      `end --train <train> --blocked-by <fix item>`. Until it is merged, trains take only
      its branch. With several fix items, they go in together.
-   - This train carries the fix for them: the fix is not good enough. Take it out, as step 6
-     says, so that its session extends it.
+   - This train carries the fix: it is not complete yet, also when these are other tests
+     that the first failure had hidden. Make no second fix item. Take it out, as step 6
+     says, and have its session repair these too.
 
    If `<integration>` was repaired in another way, or the fix item was cancelled,
    `start --anyway` lifts the block.
@@ -161,19 +161,21 @@ Find the branch that broke it. Every stack you push has passed the full tests as
 
    The branch whose arrival turns a green stack red is the one, even if it is only wrong
    together with another.
-6. **Take it out** with `out KEY-13 --why "<failed tests>, log: <command>" --train <train>`. If some of the
-   other branches are not pushed yet, stack them and go on at step 5 of "Steps".
+6. **Take it out** with `out KEY-13 --why "<failed tests>, log: <command>" --train
+   <train>`. If some of the other branches are not pushed yet, stack them and go on at
+   step 5 of "Steps".
 
 ## Pausing
 
 While the project is paused, `start` and `push` are refused. If the owner pauses while you
-drive, a running test may end. Then run `end` and say what you had tested.
-The branches stay ready, and the next train builds the stack again. If only one item is
-paused, or withdrawn, stack again without it and test.
+drive, a running test may end. Then run `end` and say what you had tested. The branches
+stay ready, and the next train builds the stack again. If only one item is paused, or
+withdrawn, stack again without it and test.
 
 ## After a crash
 
 `status` shows a train that nobody drives any more. Check that its session is really gone
 (`mcp__ccd_session_mgmt__list_sessions`, or ask the owner), then use
-`start --take-over <train>` with the id that `status` shows. Never go on with a half-built stack: step 2 throws it away.
-Branches that were already pushed show up as "Merged:", because the tool asks Git.
+`start --take-over <train>` with the id that `status` shows. Never go on with a half-built
+stack: step 2 throws it away. Branches that were already pushed show up as "Merged:",
+because the tool asks Git.
