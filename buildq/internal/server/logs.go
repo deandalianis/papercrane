@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf16"
 
@@ -33,7 +35,7 @@ func logSize(id int) (n int64) {
 }
 
 // readEnough is how much of a log's end is read to explain a failure.
-const readEnough = 8 << 20
+const readEnough = 16 << 20
 
 // Tail reads the last n bytes of what a job's command printed.
 func Tail(id int, n int64) ([]byte, error) { return tail(logPath(id), n) }
@@ -83,15 +85,21 @@ func Everything(id int, n int64) ([]byte, error) {
 	return append(full, beside(own, full)...), nil
 }
 
-// beside returns the lines that went around the pipe, such as errors.
+// beside returns the lines that went around the pipe, such as errors. Lines that
+// a filter only shortened or numbered are known already.
 func beside(own, full []byte) []byte {
-	known := map[string]bool{"": true}
+	var known []string
 	for _, l := range bytes.Split(full, []byte("\n")) {
-		known[string(bytes.TrimRight(l, "\r"))] = true
+		known = append(known, string(bytes.TrimRight(l, "\r")))
+	}
+	slices.Sort(known)
+	has := func(l string) bool {
+		i, _ := slices.BinarySearch(known, l)
+		return i < len(known) && strings.HasPrefix(known[i], l)
 	}
 	var out []byte
-	for _, l := range bytes.Split(own, []byte("\n")) {
-		if l = bytes.TrimRight(l, "\r"); !known[string(l)] {
+	for _, b := range bytes.Split(own, []byte("\n")) {
+		if l := string(bytes.TrimRight(b, "\r")); !has(l) && !has(numbered.ReplaceAllString(l, "")) {
 			out = append(append(out, l...), '\n')
 		}
 	}
@@ -100,6 +108,8 @@ func beside(own, full []byte) []byte {
 	}
 	return out
 }
+
+var numbered = regexp.MustCompile(`^\s*\d+[:-]`) // by grep -n
 
 // CopyLog writes a job's log to w: what its command printed, or with all set,
 // everything from before any filters.
@@ -130,7 +140,7 @@ func CopyLog(w io.Writer, id int, all bool) error {
 // command's own output, and text to add. seen means the output was already
 // shown while the job ran. command prints the full log.
 func Explain(j *Job, command string, seen bool) (whole bool, text string) {
-	broken := j.State == Cancelled || j.Exit != 0 && !j.Filtered || j.Hidden != 0
+	broken := j.State == Cancelled || j.State == Lost || j.Exit != 0 && !j.Filtered || j.Hidden != 0 || j.Suspect
 	if !broken {
 		return !seen, ""
 	}
@@ -141,34 +151,42 @@ func Explain(j *Job, command string, seen bool) (whole bool, text string) {
 		b, _ = Everything(j.ID, readEnough)
 		all, piped = string(b), true
 	}
-	if piped && (seen || report.Short(own)) {
-		// The caller asked for this part of the output. Add what it lacks.
-		if text, ok := report.Render(all, command, false); ok && !report.Shows(own, all) {
-			return !seen, text
-		}
-		return !seen, "Full log: " + command + "\n"
-	}
-	if report.Short(own) {
+	if !piped && report.Short(own) {
 		return !seen, ""
 	}
-	text, ok := report.Render(all, command, !seen)
-	if !ok && !seen {
-		return true, ""
+	note := ""
+	if logSize(j.ID) > readEnough {
+		note = fmt.Sprintf("Only the last %d MB of this log were searched.\n\n", readEnough>>20)
 	}
-	return false, text
+	if !piped || !seen && !report.Short(own) {
+		text, ok := report.Render(all, command, !seen)
+		if !ok {
+			return !seen, ""
+		}
+		return false, note + text
+	}
+	// The caller asked for this part of the output. Add what it lacks.
+	if text, ok := report.Render(all, command, false); ok && !report.Shows(own, all) {
+		return !seen, note + text
+	} else if !ok && !report.SameEnd(own, all) {
+		return !seen, note + report.End(all, command)
+	}
+	return !seen, "Full log: " + command + "\n"
 }
 
-// failedTests names the tests that failed in a job.
-func failedTests(id int) []string {
+// failedTests names the tests that failed in a job, and says whether the names
+// are more than a guess.
+func failedTests(id int) (names []string, sure bool) {
 	b, err := Everything(id, readEnough)
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	names := report.Tests(report.Parse(string(b)))
+	found := report.Parse(string(b))
+	names = report.Tests(found)
 	const most = 50
 	names = names[:min(len(names), most)]
 	for i, n := range names {
 		names[i] = strings.ToValidUTF8(n[:min(len(n), 200)], "")
 	}
-	return names
+	return names, report.Sure(found)
 }

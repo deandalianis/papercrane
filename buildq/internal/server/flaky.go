@@ -16,6 +16,7 @@ type failure struct {
 	Job   int       `json:"job"`
 	At    time.Time `json:"at"`
 	Tests []string  `json:"tests,omitempty"`
+	Run   snap.Run  `json:"run"`
 }
 
 // Flaky is a check that failed and then passed on the same code.
@@ -26,7 +27,7 @@ type Flaky struct {
 	Tests   []string  `json:"tests,omitempty"`
 	Failed  int       `json:"failed"` // the last job that failed
 	Passed  int       `json:"passed"` // and the one that then passed
-	Count   int       `json:"count"`
+	Count   int       `json:"count"`  // failures that a pass followed
 	At      time.Time `json:"at"`
 }
 
@@ -39,6 +40,7 @@ const (
 	checkUnknown = iota
 	checkPassed
 	checkFailed
+	checkDoubt // it returned an error, perhaps only because a filter cut it off
 )
 
 // result tells how the check inside a job ended, whatever filters after it
@@ -58,8 +60,11 @@ func (j *Job) result(code int, pipe []int) int {
 		return checkUnknown // a filter found nothing
 	}
 	switch first {
-	case 75, 125, 126, 127, 130, 137, 141, 143:
+	case 75, 124, 125, 126, 127, 130, 137, 141, 143, 0xC000013A:
 		return checkUnknown // it was stopped or never started
+	}
+	if j.req.Early {
+		return checkDoubt
 	}
 	if j.Rule == "project-tests" && first != 1 {
 		return checkUnknown // the tests couldn't be started
@@ -75,25 +80,28 @@ func (s *Server) judge(j *Job, result int, saw Status) {
 		return
 	}
 	key := ""
-	if saw.Code != "" {
-		key = snap.Join(j.req.CheckKey, saw.Code)
+	if saw.Run.Code != "" {
+		key = snap.Join(j.req.CheckKey, saw.Run.Code)
 	}
-	if result == checkFailed {
+	if result != checkPassed {
 		for k, p := range s.passes {
 			if p.Check == j.req.CheckKey && p.Tree == saw.Before {
 				delete(s.passes, k)
 			}
 		}
-		if key != "" {
-			s.fails[key] = failure{Job: j.ID, At: time.Now(), Tests: join(s.fails[key].Tests, j.Tests)}
+		if key != "" && result == checkFailed {
+			s.fails[key] = failure{Job: j.ID, At: time.Now(), Tests: join(s.fails[key].Tests, j.Tests), Run: saw.Run}
 		}
 		s.savePasses()
 		return
 	}
 	if f, ok := s.fails[key]; ok && key != "" {
-		// In doubt, so it runs again next time too.
-		j.FlakyJob, j.Tests = f.Job, f.Tests
-		s.addFlaky(j)
+		// In doubt, so it runs again next time too. It isn't flaky if something
+		// was built or installed in between.
+		if snap.SameSetup(f.Run, saw.Run) {
+			j.FlakyJob, j.Tests = f.Job, f.Tests
+			s.addFlaky(j)
+		}
 		return
 	}
 	if j.req.ReuseKey != "" && saw.Before != "" && saw.Before == saw.After {
@@ -112,7 +120,10 @@ func (s *Server) addFlaky(j *Job) {
 	keep := []Flaky{}
 	for _, o := range s.current() {
 		if o.Check == f.Check && config.Same(o.Main, f.Main) {
-			f.Tests, f.Count = join(o.Tests, f.Tests), o.Count+1
+			f.Tests, f.Count = join(o.Tests, f.Tests), o.Count
+			if o.Failed != f.Failed {
+				f.Count++
+			}
 			continue
 		}
 		keep = append(keep, o)

@@ -371,21 +371,19 @@ var (
 
 // Item names the work item a worktree is for, such as ESHOP-14: from a branch
 // named <key>-<number>-<name>, or else from a worktree folder that ends in the
-// number. It is empty for anything else.
+// number. The key is the "Plane project" in AGENTS.md; without one there are no
+// items.
 func Item(p Project) string {
-	key := ""
-	if b, err := os.ReadFile(filepath.Join(p.Worktree, "AGENTS.md")); err == nil {
-		if m := planeProject.FindSubmatch(b); m != nil {
-			key = strings.ToUpper(string(m[1]))
-		}
+	b, _ := os.ReadFile(filepath.Join(p.Worktree, "AGENTS.md"))
+	m := planeProject.FindSubmatch(b)
+	if m == nil {
+		return ""
 	}
-	if m := itemBranch.FindStringSubmatch(branch(p.Worktree)); m != nil && (key == "" || strings.EqualFold(m[1], key)) {
-		return strings.ToUpper(m[1]) + "-" + m[2]
+	key := strings.ToUpper(string(m[1]))
+	if m := itemBranch.FindStringSubmatch(branch(p.Worktree)); m != nil && strings.EqualFold(m[1], key) {
+		return key + "-" + m[2]
 	}
 	if m := itemFolder.FindStringSubmatch(filepath.Base(p.Worktree)); m != nil && !Same(p.Worktree, p.Main) {
-		if key == "" {
-			return "#" + m[1]
-		}
 		return key + "-" + m[1]
 	}
 	return ""

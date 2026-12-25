@@ -151,6 +151,7 @@ type Ticket struct {
 	Check      string            `json:"check,omitempty"`
 	Taps       []int             `json:"taps,omitempty"`
 	Piped      bool              `json:"piped,omitempty"`
+	Early      bool              `json:"early,omitempty"`
 }
 
 var ticketID = regexp.MustCompile(`^[0-9a-f]{12}$`)
@@ -263,7 +264,7 @@ func Run(t Ticket) int {
 	}
 	q := server.Submit{Command: t.Command, Shell: t.Shell, ShellPath: path, Argv: t.Argv, Cwd: cwd, Env: os.Environ(),
 		RuleEnv: t.Env, Rule: t.Rule, CPU: t.CPU, RAMGB: t.RAMGB, Limit: t.Limit, First: t.First, Session: t.Session, Agent: t.Agent,
-		Title: t.Title, Taps: t.Taps, Piped: t.Piped}
+		Title: t.Title, Taps: t.Taps, Piped: t.Piped, Early: t.Early}
 	if t.Share {
 		q.ShareKey = shareKey(cwd)
 	}
@@ -378,7 +379,9 @@ func explain(j *server.Job, self string, seen bool, most int) (told bool) {
 		what := fmt.Sprintf("job %d failed with exit code %d.", j.ID, j.Exit)
 		if j.Hidden != 0 {
 			what = fmt.Sprintf("the build in job %d failed with exit code %d, although the pipe after it returned 0.", j.ID, j.Hidden)
-		} else if j.State == server.Cancelled {
+		} else if j.Suspect {
+			what = fmt.Sprintf("job %d returned 0, but its full output says that tests failed.", j.ID)
+		} else if j.State == server.Cancelled || j.State == server.Lost {
 			what = fmt.Sprintf("job %d was stopped before it finished.", j.ID)
 		}
 		if !strings.HasPrefix(text, "Full log: ") {
@@ -389,9 +392,13 @@ func explain(j *server.Job, self string, seen bool, most int) (told bool) {
 	if j.FlakyJob != 0 {
 		say("this passed, but it failed as job %d on the same code, so %s may be flaky.", j.FlakyJob, server.Names(j.Tests, 5, "a test"))
 	}
-	if j.State != server.Passed && j.State != server.Failed {
+	switch {
+	case j.State == server.Lost:
+		say("job %d was lost: %s. Run the command again.", j.ID, j.Note)
+		return true
+	case j.State != server.Passed && j.State != server.Failed:
 		say("job %d was %s: %s", j.ID, j.State, j.Note)
-	} else if j.Note != "" {
+	case j.Note != "":
 		say("%s", j.Note)
 	}
 	return text != ""
@@ -516,7 +523,11 @@ func Wait(id, hold int) int {
 		stillGoing(last, "the same wait command again")
 		return code
 	}
-	if !explain(last, `"`+filepath.ToSlash(Exe())+`"`, false, 200) {
+	self := `"` + filepath.ToSlash(Exe()) + `"`
+	if last.Shell == "powershell" {
+		self = "& " + self
+	}
+	if !explain(last, self, false, 200) {
 		fmt.Printf("buildq: job %d %s with exit code %d\n", id, last.State, last.Exit)
 	}
 	return code

@@ -296,7 +296,7 @@ function drawTables() {
     const b = el('button', { className: 'plain', textContent: 'Log' });
     b.onclick = () => openLog(j);
     const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
-    const r = j.flaky_job ? cell('Passed, may be flaky', 'flaky') : j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : cell(result, j.state); r.title = [j.note, j.flaky_job ? `Failed as job ${j.flaky_job} on the same code` : '', ...(j.tests || [])].filter(Boolean).join('\n');
+    const r = j.flaky_job ? cell('Passed, may be flaky', 'flaky') : j.suspect ? cell('Returned 0, but tests failed', 'failed') : j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : cell(result, j.state); r.title = [j.note, j.flaky_job ? `Failed as job ${j.flaky_job} on the same code` : '', ...(j.tests || [])].filter(Boolean).join('\n');
     const ran = j.started && j.ended;
     return el('tr', {}, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : ''),
       cell(span(new Date(j.started || j.ended) - new Date(j.queued))), cell(ran ? n1(j.peak_gb) + ' GB' : ''), el('td', {}, ...(ran ? [b] : [])));

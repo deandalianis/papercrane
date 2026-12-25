@@ -119,10 +119,11 @@ func TestItemFromBranchOrFolder(t *testing.T) {
 	const key = "\ufeff## Workflow settings\r\n\r\n- Owner: Dean\r\n- **Plane project:** `ESHOP` (main)\r\n"
 	for _, c := range []struct{ folder, head, agents, want string }{
 		{"shop-14", "ref: refs/heads/eshop-14-add-cart", key, "ESHOP-14"},
-		{"other", "ref: refs/heads/eshop-15-add-cart", "", "ESHOP-15"},
+		{"other", "ref: refs/heads/eshop-15-add-cart", key, "ESHOP-15"},
+		{"shop-20", "ref: refs/heads/eshop-20-add-cart", "no settings here", ""},
 		{"shop-16", "0123456789012345678901234567890123456789", key, "ESHOP-16"}, // while rebasing
 		{"shop-17", "ref: refs/heads/fix-404-page", key, "ESHOP-17"},
-		{"shop-18", "ref: refs/heads/develop", "", "#18"},
+		{"shop-18", "ref: refs/heads/develop", key, "ESHOP-18"},
 		{"shop-train", "ref: refs/heads/merge-train", key, ""},
 		{"spare", "ref: refs/heads/release-2026", key, ""},
 	} {

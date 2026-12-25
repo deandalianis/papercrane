@@ -114,14 +114,21 @@ func TestChecksAreNamed(t *testing.T) {
 		"python tools/run_tests.py a_test.gd 2>&1 | tail -30": "python tools/run_tests.py a_test.gd",
 		"npm test":                    "npm test",
 		"CI=1  npm test | grep -v ok": "CI=1 npm test",
-		"npm run lint && npm test 2>&1 | tail -20":        "npm run lint && npm test",
-		"npm run test:e2e":                                "npm run test:e2e",
-		"npx playwright test":                             "npx playwright test",
-		"cd web && npm test":                              "npm test",
-		"npm run build":                                   "",
-		"npm ci && npm test":                              "",
-		"npm test; echo done":                             "",
-		"npm test > out.txt":                              "",
+		"npm run lint && npm test 2>&1 | tail -20": "npm run lint && npm test",
+		"npm run test:e2e":                         "npm run test:e2e",
+		"npx playwright test":                      "npx playwright test",
+		"cd web && npm test":                       "npm test",
+		"npm run build":                            "",
+		"npm ci && npm test":                       "",
+		"npm test; echo done":                      "",
+		"npm test > out.txt":                       "",
+		"npm test | tee log | tail -5":             "npm test",
+		"ctest --test-dir build":                   "ctest --test-dir build",
+		"make -j4 test":                            "make -j4 test",
+		"make all":                                 "",
+		"godot --headless -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a test": "godot --headless -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a test",
+		// A pipe hides how the first check ended.
+		"npm run lint | tail -1 && npm test":              "",
 		"python - <<'E'\nx\nE\npython tools/run_tests.py": "",
 	} {
 		r := set.Classify(cmd, "bash")
@@ -130,6 +137,12 @@ func TestChecksAreNamed(t *testing.T) {
 		}
 		if r.Rule == "project-tests" && r.Reuse {
 			t.Errorf("%q must always run", cmd)
+		}
+	}
+	for cmd, early := range map[string]bool{"npm test | head -5": true, "npm test | grep -q ok": true, "npm test | tail -5": false, "npm test": false,
+		"npm run build | head": true, "npm test | ./own": false} {
+		if r := set.Classify(cmd, "bash"); r.Early != early || r.Rule == "" {
+			t.Errorf("%q: got early %v", cmd, r.Early)
 		}
 	}
 	// PowerShell ends the command early here, and its exit code says nothing.
@@ -199,6 +212,7 @@ func TestTaps(t *testing.T) {
 		// A copy would move the places these look at.
 		{"bash", "npm test | tail -5; echo ${PIPESTATUS[1]}", "npm test | tail -5; echo ${PIPESTATUS[1]}", false},
 		{"bash", "npm test | tail -5; echo ${PIPESTATUS[0]}", "npm test |# tail -5; echo ${PIPESTATUS[0]}", false},
+		{"bash", "set -x; npm test | tail -5", "set -x; npm test | tail -5", false},
 		{"powershell", "npm test 2>&1 | Select-Object -Last 20", "npm test 2>&1 |# Select-Object -Last 20", true},
 		{"powershell", "npm test | Select-Object -First 20", "npm test | Select-Object -First 20", false},
 		{"powershell", "npm test | sls fail", "npm test |# sls fail", true},
@@ -229,9 +243,17 @@ func TestTitlesSayWhatIsBuilt(t *testing.T) {
 		"sed -i 's/a/b/' x.java && ./gradlew.bat :api:test --tests com.x.FooTest":                   "gradlew :api:test --tests com.x.FooTest",
 		"npm ci && CI=1 npm run build 2>&1 | tail -5":                                               "npm ci, npm run build",
 		"npm test; npm test":                                           "npm test",
+		`npx vitest run -t "cart > adds" 2>&1 | tail -5`:               `vitest run -t "cart > adds"`,
 		`bash -c "cd x && npm run build"`:                              "npm run build",
 		"cargo build " + strings.Repeat("--features a-long-name ", 10): "cargo build --features a-long-name --features a-long-name --features a-long-nam…",
 	} {
+		if r := set.Classify(cmd, "bash"); r.Title != want {
+			t.Errorf("%q: got %q, want %q", cmd, r.Title, want)
+		}
+	}
+	set, _ = Compile(nil, nil)
+	set.AddTestCommand("python tools/run_tests.py --suite unit --fast")
+	for cmd, want := range map[string]string{"python tools/run_tests.py --suite unit --fast": "full tests", "python tools/run_tests.py --fast": "tests --fast"} {
 		if r := set.Classify(cmd, "bash"); r.Title != want {
 			t.Errorf("%q: got %q, want %q", cmd, r.Title, want)
 		}

@@ -77,8 +77,8 @@ scripts that print lines such as `FAILED name`. For anything else it shows the e
 the log.
 
 When a command ends in a filter such as `| tail -20`, buildq also keeps the full
-output, and says so if the filter hides a failure. Filters that stop early, such as
-`head`, are left alone.
+output, and says so if the filter hides a failure. A filter that stops early, such as
+`head`, may itself make a build fail, so there buildq only mentions the exit code.
 
 A command in the background shows its output as it comes, and the failures again at the
 end. A job that takes longer than 9.5 minutes shows its last lines so far; `wait` then
@@ -103,15 +103,16 @@ environment, buildq calls it flaky. The agent gets one line that names the tests
 test command and browser tests, which always run for real.
 
 It doesn't excuse a failure. A failure stays a failure, and a check that failed on
-this code runs again every time, even after a pass. It can also mean that something
-outside the project changed, such as a database that wasn't started.
+this code runs again every time, even after a pass. A build or a package installed
+between the two runs is noticed. Something outside the project is not, such as a
+database that wasn't started.
 
 ## Job names
 
 The page and `buildq status` show what a job builds or tests, not the file edits that an
-agent put in front of it. Where a branch is named `<key>-<number>-<name>`, or
-a worktree folder ends in `-<number>`, the Plane item comes first: "ESHOP-14: full
-tests". The whole command is in the job's log window and in `buildq status --full`.
+agent put in front of it. If `AGENTS.md` names a Plane project, the item comes first:
+"ESHOP-14: full tests". It is read from a branch named `<key>-<number>-<name>`, or from
+a worktree folder that ends in `-<number>`. The whole command is in the job's log window and in `buildq status --full`.
 
 ## Tell your agents
 

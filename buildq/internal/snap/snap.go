@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -34,6 +35,7 @@ type Snapshot struct {
 	head    string
 	files   map[string]string // name to a description of its content
 	ignored map[string]bool
+	folders map[string]string // ignored folders, by a glance at what is in them
 }
 
 // Tree returns a fingerprint of everything git sees in the worktree of dir. The
@@ -48,25 +50,56 @@ func (s *Snapshot) Key() string {
 	return hash(s.head, s.files)
 }
 
-// Code returns the fingerprint of the code that a run worked on, given what was
-// there before and after it. It is empty if the code changed meanwhile. Ignored
-// files that the run itself wrote, such as reports, don't count.
-func Code(before, after *Snapshot) string {
+// Run is what one run of a check worked on.
+type Run struct {
+	// Code stands for the commit and every file that isn't ignored. It is empty
+	// if any of that changed during the run.
+	Code string `json:"code,omitempty"`
+	// Ignored files and folders before and after the run.
+	Was map[string]string `json:"was,omitempty"`
+	Is  map[string]string `json:"is,omitempty"`
+}
+
+// Compare sums up a run from the state of the worktree before and after it.
+func Compare(before, after *Snapshot) Run {
 	if before == nil || after == nil || before.head != after.head {
-		return ""
+		return Run{}
 	}
-	same := map[string]string{}
-	for _, s := range []*Snapshot{before, after} {
-		for f := range s.files {
-			was, is := before.files[f], after.files[f]
-			if was == is {
-				same[f] = is
-			} else if !before.ignored[f] && !after.ignored[f] {
-				return ""
+	split := func(s *Snapshot) (code, ignored map[string]string) {
+		code, ignored = map[string]string{}, map[string]string{}
+		for f, what := range s.files {
+			if s.ignored[f] {
+				ignored[f] = what
+			} else {
+				code[f] = what
+			}
+		}
+		for f, what := range s.folders {
+			ignored[f] = what
+		}
+		return code, ignored
+	}
+	a, was := split(before)
+	b, is := split(after)
+	if !maps.Equal(a, b) {
+		return Run{}
+	}
+	return Run{Code: hash(before.head, a), Was: was, Is: is}
+}
+
+// SameSetup reports whether nothing among the ignored files changed between two
+// runs, such as a build or an installed package. What either run wrote itself,
+// such as a report, doesn't count.
+func SameSetup(first, second Run) bool {
+	wrote := func(r Run, f string) bool { return r.Was[f] != r.Is[f] }
+	for _, m := range []map[string]string{first.Is, second.Was} {
+		for f := range m {
+			if first.Is[f] != second.Was[f] && !wrote(first, f) && !wrote(second, f) {
+				return false
 			}
 		}
 	}
-	return hash(before.head, same)
+	return true
 }
 
 func hash(head string, files map[string]string) string {
@@ -108,7 +141,7 @@ func Scan(dir string) *Snapshot {
 	if !ok {
 		return nil
 	}
-	s := &Snapshot{head: string(head), files: map[string]string{}, ignored: map[string]bool{}}
+	s := &Snapshot{head: string(head), files: map[string]string{}, ignored: map[string]bool{}, folders: map[string]string{}}
 	var files []string
 	entries := strings.Split(string(status), "\x00")
 	for i := 0; i < len(entries); i++ {
@@ -144,6 +177,8 @@ func Scan(dir string) *Snapshot {
 				for _, m := range []string{".package-lock.json", ".modules.yaml", ".yarn-state.yml", ".yarn-integrity"} {
 					files = append(files, p+m)
 				}
+			} else if !caches.MatchString(p) && len(s.folders) < maxFiles {
+				s.folders[p] = glance(filepath.Join(top, filepath.FromSlash(p)))
 			}
 		}
 	}
@@ -159,6 +194,31 @@ func Scan(dir string) *Snapshot {
 		s.files[f] = what
 	}
 	return s
+}
+
+// Folders that only make the next run faster.
+var caches = regexp.MustCompile(`(^|/)(__pycache__|\.(pytest|mypy|ruff)_cache)/$`)
+
+// glance sums up an ignored folder from the names and times in it, and the
+// names of the Python packages in it. It doesn't look any deeper.
+func glance(dir string) string {
+	h := sha256.New()
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents[:min(len(ents), maxFiles)] {
+		if i, err := e.Info(); err == nil {
+			fmt.Fprintf(h, "%q %d\n", e.Name(), i.ModTime().UnixNano())
+		}
+	}
+	for _, p := range []string{"lib/python*/site-packages", "Lib/site-packages"} {
+		found, _ := filepath.Glob(filepath.Join(dir, filepath.FromSlash(p)))
+		for _, f := range found {
+			ents, _ := os.ReadDir(f)
+			for _, e := range ents {
+				fmt.Fprintf(h, "%q\n", e.Name())
+			}
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
 // describe sums up a file's content, and says how much of it was read.

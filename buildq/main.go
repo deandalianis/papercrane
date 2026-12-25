@@ -151,7 +151,7 @@ func gate(args []string) int {
 	code := client.ExitCode(cmd.Run())
 	if before != nil {
 		after := snap.Scan(".")
-		config.WriteJSON(file, server.Status{Before: before.Key(), After: after.Key(), Code: snap.Code(before, after)})
+		config.WriteJSON(file, server.Status{Before: before.Key(), After: after.Key(), Run: snap.Compare(before, after)})
 	}
 	return code
 }

@@ -61,9 +61,10 @@ type compiled struct {
 
 // Set is a compiled, ordered list of rules. The first match wins.
 type Set struct {
-	rules []compiled
-	skip  []*regexp.Regexp
-	full  string // the project's own test command, normalized
+	rules    []compiled
+	skip     []*regexp.Regexp
+	full     string // the project's own test command, normalized
+	fullArgs string // and what follows its script
 }
 
 func (s *Set) add(r Rule) error {
@@ -103,6 +104,7 @@ func (s *Set) AddTestCommand(cmd string) error {
 		}
 		words = append(words, w)
 	}
+	s.fullArgs = strings.TrimSpace(strings.TrimPrefix(s.full, strings.Join(words, " ")))
 	match := "^" + regexp.QuoteMeta(strings.Join(words, " ")) + `(\s|$)`
 	if len(words) > 1 && interpreter.MatchString(words[0]) {
 		// The script may be named by another path to the same file.
@@ -164,6 +166,7 @@ type Result struct {
 	Taps   []int  // places in Rest, just after a pipe, where the full output can be copied
 	check  bool
 	Piped  bool // the last thing Rest runs is a heavy command piped into filters
+	Early  bool // the same, but a filter may stop reading, and so end the command, before it is done
 }
 
 var keepOutside = regexp.MustCompile(`(?i)^(cd|pushd|export|source|\.|set-location|sl|chdir)\s|^\$env:\w+\s*=`)
@@ -183,7 +186,7 @@ func (s *Set) Classify(cmd, shell string) Result {
 	}
 	r.Prefix, r.Rest = cmd[:cut], strings.TrimSpace(cmd[cut:])
 	r.Check, r.Reuse = s.onlyChecks(r.Rest, shell)
-	r.Taps, r.Piped = s.taps(r.Rest, shell)
+	r.Taps, r.Piped, r.Early = s.taps(r.Rest, shell)
 	return r
 }
 
@@ -191,15 +194,16 @@ var (
 	// Filters that read everything they are given.
 	readers = regexp.MustCompile(`(?i)^(tail|grep|egrep|rg|wc|cat|tee|sort|uniq|cut|tr|sed|awk|select-object|select|select-string|sls|findstr|out-string|out-host)(\s|$)`)
 	// Uses of them that stop early, which can end the command before them.
-	hasty      = regexp.MustCompile(`(?i)^(?:(?:e?grep|rg)\b.*\s(?:-[a-z]*[qlm]|--(?:quiet|silent|max-count|files))|sed\b.*q|awk\b.*exit|tail\b.*\s(?:-[a-z]*f|--follow)|se?l\S*\b.*\s-(?:f|i|q|li|w))`)
-	pipePlaces = regexp.MustCompile(`PIPESTATUS\[[^0]|PIPESTATUS\}`)
+	hasty = regexp.MustCompile(`(?i)^(?:(?:e?grep|rg)\b.*\s(?:-[a-z]*[qlm]|--(?:quiet|silent|max-count|files))|sed\b.*q|awk\b.*exit|tail\b.*\s(?:-[a-z]*f|--follow)|se?l\S*\b.*\s-(?:f|i|q|li|w))`)
+	// Commands that would show the copying.
+	pipePlaces = regexp.MustCompile(`PIPESTATUS\[[^0]|PIPESTATUS\}|\bset\s+-\w*x|\bxtrace\b`)
 )
 
 // taps finds where the output of a heavy command goes into filters, so that a
 // failure can be explained from all of it.
-func (s *Set) taps(cmd, shell string) (at []int, last bool) {
+func (s *Set) taps(cmd, shell string) (at []int, last, early bool) {
 	if pipePlaces.MatchString(cmd) {
-		return nil, false
+		return nil, false, false
 	}
 	segs := Split(cmd, shell)
 	for i := 0; i < len(segs); i++ {
@@ -214,16 +218,21 @@ func (s *Set) taps(cmd, shell string) (at []int, last bool) {
 		if end >= len(segs) || !s.one(Normalize(segs[first].Text)).Heavy {
 			continue
 		}
-		ok := true
+		ok, known := true, true
 		for _, f := range segs[first+1 : end+1] {
 			n := strings.TrimRight(f.Text, ") \t")
-			ok = ok && readers.MatchString(n) && !hasty.MatchString(n)
+			reads := readers.MatchString(n)
+			ok = ok && reads && !hasty.MatchString(n)
+			known = known && (reads || filters.MatchString(strings.ToLower(n)))
 		}
+		final := end == len(segs)-1
 		if ok {
-			at, last = append(at, segs[first].End), end == len(segs)-1
+			at, last = append(at, segs[first].End), final
+		} else {
+			early = known && final
 		}
 	}
-	return at, last
+	return at, last, early
 }
 
 var (
@@ -235,6 +244,8 @@ var (
 		`|^(vitest|jest|eslint|pytest|tox|nox)\b|^(tsc|vue-tsc)\b.*--noEmit` +
 		`|^gradlew?(\s+(--tests\s+\S+|-\S+|(:?[\w-]+:)*(test|check|lint\w*|detekt|ktlintCheck|spotlessCheck)))+$` +
 		`|^mvnw?(\s+(-\S+|test))+$|^cargo\s+(test|check|clippy|nextest run)\b|^go\s+(test|vet)\b|^dotnet\s+test\b`)
+	// Tests that no other list has.
+	tests = regexp.MustCompile(`^ctest\b|^(make|ninja)\s(.*\s)?(test|check)(\s|$)|^godot\S*\s.*(?i:gdunit|gut_cmdln|--test\b|run_tests)`)
 	// These change files, talk to other systems, or ask for a fresh run.
 	notChecks = regexp.MustCompile(`(?i)(\s-u\b|--?update|--fix|--write|:fix|:write|e2e|integration|smoke|playwright|cypress|bench|--lf\b|--last-failed|rerun|retry|no-cache|-count\b|--refresh)`)
 )
@@ -253,13 +264,18 @@ func (s *Set) onlyChecks(cmd, shell string) (check string, reuse bool) {
 		n := Normalize(seg.Text)
 		switch prev {
 		case "|":
-			if !filters.MatchString(strings.ToLower(n)) || shell == "powershell" && hasty.MatchString(n) {
-				return "", false
+			if shell == "powershell" && hasty.MatchString(n) || seg.Op != "|" && seg.Op != "" {
+				return "", false // how the check ended can't be known
+			}
+			if !filters.MatchString(strings.ToLower(n)) {
+				if reuse = false; !readers.MatchString(n) {
+					return "", false
+				}
 			}
 		case "&&":
 			r := s.one(n)
 			known := r.Reuse || checks.MatchString(n)
-			if !r.Heavy || !known && !r.check {
+			if !r.Heavy || !known && !r.check && !tests.MatchString(n) {
 				return "", false
 			}
 			reuse = reuse && known && !notChecks.MatchString(n)
@@ -337,14 +353,24 @@ func clip(s string) string {
 	return s
 }
 
-var redirect = regexp.MustCompile(`\s*(?:\d|&)?>>?(?:&\d|\s*(?:"[^"]*"|'[^']*'|\S+))|\s*<\s*\S+`)
+// Quoted text comes first, so that a > in it isn't read as a redirection.
+var redirect = regexp.MustCompile(`"[^"]*"|'[^']*'|\s*(?:\d|&)?>>?(?:&\d|\s*(?:"[^"]*"|'[^']*'|\S+))|\s*<\s*\S+`)
+
+func plain(cmd string) string {
+	cmd = redirect.ReplaceAllStringFunc(cmd, func(m string) string {
+		if m[0] == '"' || m[0] == '\'' {
+			return m
+		}
+		return ""
+	})
+	return strings.Join(strings.Fields(cmd), " ")
+}
 
 // title names one command. n is normalized, and args are what follows the
 // project's own test script.
 func (s *Set) title(n, args string, own bool) string {
-	n = strings.Join(strings.Fields(redirect.ReplaceAllString(n, "")), " ")
-	args = strings.Join(strings.Fields(redirect.ReplaceAllString(args, "")), " ")
-	if n == s.full || own && (args == "" || strings.HasSuffix(s.full, " "+args)) {
+	n, args = plain(n), plain(args)
+	if n == s.full || own && (args == "" || args == s.fullArgs) {
 		return "full tests"
 	}
 	if own {

@@ -72,42 +72,59 @@ func TestKeyIgnoresSessionNoise(t *testing.T) {
 	}
 }
 
-func TestCodeLooksPastWhatARunWrites(t *testing.T) {
+func TestSameCodeBetweenTwoRuns(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("needs git")
 	}
-	d := t.TempDir()
-	write := func(n, s string) { os.WriteFile(filepath.Join(d, n), []byte(s), 0o644) }
-	write("a.txt", "1")
-	write(".gitignore", "*.out\n.env\n")
-	for _, a := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"}} {
-		c := exec.Command("git", a...)
-		c.Dir = d
-		if b, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, b)
-		}
+	var d string
+	write := func(n, s string) {
+		p := filepath.Join(d, n)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(s), 0o644)
 	}
-	run := func(during func()) string {
+	run := func(during func()) Run {
 		before := Scan(d)
 		during()
-		return Code(before, Scan(d))
+		return Compare(before, Scan(d))
 	}
-	first := run(func() { write("report.out", "took 1 s") })
-	if first == "" || first != run(func() { write("report.out", "took 2 s") }) {
-		t.Error("an ignored file that every run rewrites must not matter")
+	report := func(s string) func() { return func() { write("report.out", s); write("cache/x", s) } }
+	for _, c := range []struct {
+		what    string
+		first   func()
+		between func()
+		second  func()
+		same    bool
+	}{
+		{"nothing changed", func() {}, func() {}, func() {}, true},
+		{"each run writes a report", report("1"), func() {}, report("2"), true},
+		{"a report that then stays the same", report("1"), func() {}, report("1"), true},
+		{"another job writes the same report between them", report("1"), report("3"), report("2"), true},
+		{"code edited between them", report("1"), func() { write("a.txt", "2") }, report("2"), false},
+		{"code edited during the first", func() { write("a.txt", "2") }, func() {}, func() {}, false},
+		{"code edited during the second", func() {}, func() {}, func() { write("a.txt", "2") }, false},
+		{"a new .env", report("1"), func() { write(".env", "KEY=1") }, report("2"), false},
+		{"a missing build made between them", report("1"), func() { write("dist/app.js", "x") }, report("2"), false},
+		{"a package installed between them", report("1"), func() { write(".venv/lib/python3.13/site-packages/rich/__init__.py", "x") }, report("2"), false},
+	} {
+		d = t.TempDir()
+		write("a.txt", "1")
+		write(".venv/lib/python3.13/site-packages/pip/__init__.py", "x")
+		write(".gitignore", "*.out\n.env\ndist/\ncache/\n.venv/\n")
+		for _, a := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"}} {
+			c := exec.Command("git", a...)
+			c.Dir = d
+			if b, err := c.CombinedOutput(); err != nil {
+				t.Fatalf("%v %s", err, b)
+			}
+		}
+		one := run(c.first)
+		c.between()
+		two := run(c.second)
+		if got := one.Code != "" && one.Code == two.Code && SameSetup(one, two); got != c.same {
+			t.Errorf("%s: same code %v, want %v", c.what, got, c.same)
+		}
 	}
-	if run(func() { write("a.txt", "2") }) != "" {
-		t.Error("code that changed during the run has no fingerprint")
-	}
-	if run(func() { write("report.out", "took 3 s") }) == first {
-		t.Error("an edit between two runs was missed")
-	}
-	write("a.txt", "1")
-	write(".env", "KEY=1")
-	if run(func() { write("report.out", "took 4 s") }) == first {
-		t.Error("a new .env was missed")
-	}
-	if Code(nil, Scan(d)) != "" || Code(Scan(d), nil) != "" {
+	if Compare(nil, Scan(d)).Code != "" || Compare(Scan(d), nil).Code != "" {
 		t.Error("no snapshot, no fingerprint")
 	}
 }

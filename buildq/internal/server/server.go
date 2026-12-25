@@ -21,6 +21,7 @@ import (
 	"github.com/deandalianis/buildq/internal/config"
 	"github.com/deandalianis/buildq/internal/proc"
 	"github.com/deandalianis/buildq/internal/sched"
+	"github.com/deandalianis/buildq/internal/snap"
 )
 
 // Job states.
@@ -55,6 +56,7 @@ type Submit struct {
 	Title     string            `json:"title,omitempty"`     // what it runs, in a few words
 	Taps      []int             `json:"taps,omitempty"`      // places in Command, after a pipe, to copy the output
 	Piped     bool              `json:"piped,omitempty"`     // Command ends with a build piped into filters
+	Early     bool              `json:"early,omitempty"`     // the same, but a filter may cut the build off
 }
 
 // Job is one queued command. Its exported fields are safe to store and show.
@@ -91,6 +93,8 @@ type Job struct {
 	Slowed   bool      `json:"slowed,omitempty"`   // ran while builds were kept quiet
 	Hidden   int       `json:"hidden,omitempty"`   // the build's own exit code, when a pipe turned it into 0
 	Filtered bool      `json:"filtered,omitempty"` // the build passed, and a filter after it returned the exit code
+	Suspect  bool      `json:"suspect,omitempty"`  // it returned 0, but its full output names failed tests
+	Shell    string    `json:"shell,omitempty"`
 
 	Tests    []string `json:"tests,omitempty"`     // that failed here, or that FlakyJob had
 	FlakyJob int      `json:"flaky_job,omitempty"` // it failed on the same code, and this one passed
@@ -440,7 +444,7 @@ func (s *Server) Add(r Submit) (id int, joined bool, err error) {
 		r.RAMGB = 2
 	}
 	j := &Job{ID: s.nextID, Command: r.Command, Title: r.Title, Item: config.Item(p), Rule: r.Rule, Project: p.Name, Main: p.Main, Dir: p.Worktree, Cwd: r.Cwd,
-		Session: r.Session, Agent: r.Agent, State: Queued, CPU: r.CPU, RAMGB: r.RAMGB,
+		Session: r.Session, Agent: r.Agent, State: Queued, Shell: r.Shell, CPU: r.CPU, RAMGB: r.RAMGB,
 		Queued: time.Now(), lastSeen: time.Now(), req: r}
 	if r.First {
 		j.Priority = 1
@@ -665,9 +669,15 @@ func (s *Server) start(j *Job) {
 			os.Remove(j.statusFile)
 		}
 		result := j.result(code, pipe)
+		// Where filters hide how a part ended, its output may still tell.
+		hidden := len(j.req.Taps)
+		if j.req.Piped && len(pipe) > 1 {
+			hidden--
+		}
 		var tests []string
-		if result == checkFailed {
-			tests = failedTests(j.ID)
+		sure := false
+		if result == checkFailed || code == 0 && hidden > 0 {
+			tests, sure = failedTests(j.ID)
 		}
 		s.mu.Lock()
 		if j.req.Piped && len(pipe) > 1 {
@@ -677,20 +687,27 @@ func (s *Server) start(j *Job) {
 			}
 			j.Filtered = code != 0 && pipe[1] == 0
 		}
+		note := ""
+		if j.req.Early && code == 0 && len(pipe) > 1 && pipe[1] != 0 && pipe[1] != 141 {
+			note = fmt.Sprintf("the command before the filter returned %d. Either it failed, or it was cut off because the filter stopped reading.", pipe[1])
+		}
+		if j.Suspect = code == 0 && j.Hidden == 0 && hidden > 0 && sure; !j.Suspect && result != checkFailed {
+			tests = nil
+		}
 		if j.cancelled == "" {
 			j.Tests = tests
 			s.judge(j, result, saw)
 		}
-		s.finish(j, code, "")
+		s.finish(j, code, note)
 		s.mu.Unlock()
 	}()
 }
 
 // Status is what the helper process saw around a check.
 type Status struct {
-	Before string `json:"before"`
-	After  string `json:"after"`
-	Code   string `json:"code"` // like Before, without files that the check wrote
+	Before string   `json:"before"`
+	After  string   `json:"after"`
+	Run    snap.Run `json:"run"`
 }
 
 func pipePath(id int) string { return config.Path("tmp", fmt.Sprintf("%d.pipe", id)) }
@@ -733,11 +750,10 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 		script = config.Path("tmp", fmt.Sprintf("%d.sh", j.ID))
 		// If tee is missing or can't write, the output still goes on.
 		text := tapped(r, "{ tee -a "+shellQuote(fullPath(j.ID))+" 2>/dev/null || cat; } |") + "\n"
-		if !strings.HasSuffix(strings.TrimRight(r.Command, "\n"), "\\") {
-			text += "buildq_s=(\"$?\" \"${PIPESTATUS[@]}\")\n" +
-				"printf '%s ' \"${buildq_s[@]}\" 2>/dev/null > " + shellQuote(pipePath(j.ID)) + " || :\n" +
-				"exit \"${buildq_s[0]}\"\n"
-		}
+		// The trap notes how everything ended. It goes in front, because after an
+		// unfinished heredoc it would become part of the text.
+		text = "buildq_f=" + shellQuote(pipePath(j.ID)) + `; trap '{ buildq_s=("$?" "${PIPESTATUS[@]}"); set +x; } 2>/dev/null; ` +
+			`printf "%s " "${buildq_s[@]}" 2>/dev/null >"$buildq_f"' EXIT; ` + text
 		err = os.WriteFile(script, []byte(text), 0o600)
 		return []string{r.ShellPath, filepath.ToSlash(script)}, script, err
 	case "powershell":

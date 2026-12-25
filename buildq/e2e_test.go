@@ -915,6 +915,18 @@ func TestPipesDontHideFailures(t *testing.T) {
 	if out, code := s.run(tool + "make good.txt 0 | tail -2"); code != 0 || out != "Cleaning up part 198\nCleaning up part 199\n" {
 		t.Errorf("a passing build was changed: exit %d\n%s", code, out)
 	}
+	// Two pipes: only the exit code of the last is known, but the output tells.
+	if out, code := s.run(tool + "make bad.txt 3 | tail -1; make good.txt 0 | tail -1"); code != 0 || !strings.Contains(out, "2 tests failed") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	// A filter that shows none of what went wrong.
+	s.write("odd.txt", longLog(false)+"the linker exploded\n")
+	if out, _ := s.run(tool + "make odd.txt 2 | grep 'part 7 '"); !strings.Contains(out, "failed with exit code 2") || !strings.Contains(out, "the linker exploded") {
+		t.Errorf("the end of the log is missing:\n%s", out)
+	}
+	if out, _ := s.run(tool + "make bad.txt 3 | cut -c1-20 | tail -300"); !strings.Contains(out, "2 tests failed") {
+		t.Errorf("shortened lines aren't new failures:\n%s", out)
+	}
 	// Here only the filter fails: it found nothing.
 	if out, code := s.run(tool + "make good.txt 0 | grep nonsense"); code != 1 || out != "" {
 		t.Errorf("exit %d\n%s", code, out)
@@ -1028,7 +1040,7 @@ exit "$(cat '`+result+`')"
 		t.Errorf("one line should name the test and the failed job:\n%s", o)
 	}
 	step("a pass that is in doubt isn't reused", "pytest", "0", 0, flaky)
-	if f := s.state().Flaky; len(f) != 1 || len(f[0].Tests) != 1 || f[0].Tests[0] != "tests/test_a.py::test_one" || f[0].Count != 2 {
+	if f := s.state().Flaky; len(f) != 1 || len(f[0].Tests) != 1 || f[0].Tests[0] != "tests/test_a.py::test_one" || f[0].Count != 1 {
 		t.Errorf("got %+v", f)
 	}
 	if f := s.state().Flaky; f[0].Check != "pytest" {
@@ -1049,6 +1061,16 @@ exit "$(cat '`+result+`')"
 	s.write("code.txt", "test_four")
 	step("own command", "bash run_tests.sh", "1", 1, clean)
 	step("own command, piped", "bash run_tests.sh 2>&1 | tail -5", "0", 0, flaky)
+	s.write("code.txt", "test_head")
+	if o := step("the tool may only have failed because of head", "pytest | head -5", "1", 0, clean); !strings.Contains(o, "returned 1") {
+		t.Errorf("not a word about the exit code:\n%s", o)
+	}
+	step("so a pass isn't flaky", "pytest", "0", 0, clean)
+	step("stopped by a time limit", "timeout 9 pytest", "124", 124, clean)
+	step("so this isn't flaky either", "timeout 9 pytest", "0", 0, clean)
+	s.write("code.txt", "test_chain")
+	step("a hidden failure early in a chain", "pytest | tail -1 && npm() { :; }; npm test", "1", 0, clean)
+	step("in a chain, the second time", "pytest | tail -1 && npm() { :; }; npm test", "1", 0, clean)
 	s.write("code.txt", "test_five")
 	step("exit code 2 means it couldn't start", "bash run_tests.sh", "2", 2, clean)
 	step("so this is no surprise", "bash run_tests.sh", "0", 0, clean)
@@ -1069,7 +1091,7 @@ func TestReportsAndFlakyChecksWithoutAShell(t *testing.T) {
 	if b, err := exec.Command("git", "init", "-q", e.dir).CombinedOutput(); err != nil {
 		t.Fatalf("%s", b)
 	}
-	os.WriteFile(filepath.Join(e.dir, "a.txt"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(e.dir, "AGENTS.md"), []byte("- Plane project: ESHOP\n"), 0o644)
 	for _, a := range [][]string{{"checkout", "-q", "-b", "eshop-7-pay"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"}} {
 		if b, err := exec.Command("git", append([]string{"-C", e.dir}, a...)...).CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", a, b)
@@ -1104,5 +1126,38 @@ func TestReportsAndFlakyChecksWithoutAShell(t *testing.T) {
 	st := e.state()
 	if len(st.Flaky) != 1 || st.Flaky[0].Check != "fake tests" || st.History[0].Name() != "ESHOP-7: fake tests" {
 		t.Errorf("got %+v and %q", st.Flaky, st.History[0].Name())
+	}
+}
+
+// The queue must run any command exactly as bash would.
+func TestOddCommandsRunAsInBash(t *testing.T) {
+	s := newShell(t)
+	s.write("out.txt", "one\ntwo\nthree\n")
+	for _, cmd := range []string{
+		"make; cat > notes.md <<EOF\nhi\n  EOF",
+		"set -x; make | tail -1",
+		"set -euo pipefail; make | tail -1; echo no",
+		"trap 'echo bye' EXIT; make | tail -2",
+		"make | tail -1; echo \"${PIPESTATUS[0]} ${#PIPESTATUS[@]}\"",
+		"make |& grep t | sort -r # a comment",
+		"(cd . && make) | tail -1 || echo failed",
+		"make | \\\n tail -2",
+		"if make | tail -1; then exit 4; fi",
+		"make 'a | tail'; exit 6",
+	} {
+		full := "make() { cat out.txt; echo oops >&2; return 3; }; " + cmd
+		out, code := s.run(full)
+		notes, _ := os.ReadFile(filepath.Join(s.dir, "notes.md"))
+		os.WriteFile(filepath.Join(s.dir, "plain.sh"), []byte(full), 0o644)
+		want, wantCode := s.raw("bash plain.sh")
+		wantNotes, _ := os.ReadFile(filepath.Join(s.dir, "notes.md"))
+		// Only the name of the script and buildq's own words may differ.
+		clean := func(o string) string {
+			o, _, _ = strings.Cut(o, "\nbuildq: ")
+			return regexp.MustCompile(`\S+\.sh: line`).ReplaceAllString(o, "line")
+		}
+		if code != wantCode || clean(out) != clean(want) || string(notes) != string(wantNotes) {
+			t.Errorf("%s\n got %d %q %q\nwant %d %q %q", cmd, code, clean(out), notes, wantCode, clean(want), wantNotes)
+		}
 	}
 }

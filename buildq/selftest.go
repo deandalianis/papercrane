@@ -58,6 +58,9 @@ func read(g *proc.Group) reading {
 // since returns the cores used since a, and how many of the last n were idle.
 func (b reading) since(a reading, n int) (used, spare float64) {
 	took := float64(b.at.Sub(a.at))
+	if len(b.idle) == 0 { // unknown, so don't call the PC busy
+		spare = float64(n)
+	}
 	for i := max(0, len(b.idle)-n); i < min(len(a.idle), len(b.idle)); i++ {
 		spare += float64(b.idle[i]-a.idle[i]) / took
 	}
