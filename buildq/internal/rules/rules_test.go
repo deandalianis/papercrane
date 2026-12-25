@@ -1,6 +1,9 @@
 package rules
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestClassify(t *testing.T) {
 	set, err := Compile(nil, []string{`^npm run test:unit-fast`})
@@ -179,5 +182,33 @@ func TestTaps(t *testing.T) {
 	// Places count from the start of the queued part.
 	if r := set.Classify("cd web && npm test | tail -5", "bash"); len(r.Taps) != 1 || r.Rest[:r.Taps[0]] != "npm test |" {
 		t.Errorf("got %+v", r)
+	}
+}
+
+func TestTitlesSayWhatIsBuilt(t *testing.T) {
+	set, _ := Compile(nil, nil)
+	set.AddTestCommand("python tools/run_tests.py --walks-if-affected")
+	for cmd, want := range map[string]string{
+		"python - <<'E'\nopen('a').write('npm test')\nE\npython tools/run_tests.py 2>&1 | tail -40": "full tests",
+		"python tools/run_tests.py --walks-if-affected":                                             "full tests",
+		`python "D:/My Code/shop/tools/run_tests.py" --level unit`:                                  "tests --level unit",
+		"cd ../shop-12 && python tools/run_tests.py a_test.gd > o.txt":                              "tests a_test.gd",
+		"sed -i 's/a/b/' x.java && ./gradlew.bat :api:test --tests com.x.FooTest":                   "gradlew :api:test --tests com.x.FooTest",
+		"npm ci && CI=1 npm run build 2>&1 | tail -5":                                               "npm ci, npm run build",
+		"npm test; npm test":                                           "npm test",
+		`bash -c "cd x && npm run build"`:                              "npm run build",
+		"cargo build " + strings.Repeat("--features a-long-name ", 10): "cargo build --features a-long-name --features a-long-name --features a-long-nam…",
+	} {
+		if r := set.Classify(cmd, "bash"); r.Title != want {
+			t.Errorf("%q: got %q, want %q", cmd, r.Title, want)
+		}
+	}
+	set, _ = Compile(nil, nil)
+	set.AddTestCommand("npm --prefix web test")
+	if r := set.Classify("npm --prefix web test | tail -5", "bash"); r.Title != "full tests" {
+		t.Errorf("a test command that needs no rule of its own: got %q", r.Title)
+	}
+	if r := set.Classify("npm --prefix web test -- a.test.ts", "bash"); r.Title != "npm test -- a.test.ts" {
+		t.Errorf("got %q", r.Title)
 	}
 }

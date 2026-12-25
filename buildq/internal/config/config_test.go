@@ -103,3 +103,41 @@ func TestBudgetAt(t *testing.T) {
 		t.Error("a wrong time was accepted")
 	}
 }
+
+func TestItemFromBranchOrFolder(t *testing.T) {
+	base := t.TempDir()
+	main := filepath.Join(base, "shop")
+	link := func(folder, head, agents string) Project {
+		wt, git := filepath.Join(base, folder), filepath.Join(main, ".git", "worktrees", folder)
+		os.MkdirAll(wt, 0o755)
+		os.MkdirAll(git, 0o755)
+		os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+filepath.ToSlash(git)+"\n"), 0o644)
+		os.WriteFile(filepath.Join(git, "HEAD"), []byte(head+"\n"), 0o644)
+		os.WriteFile(filepath.Join(wt, "AGENTS.md"), []byte(agents), 0o644)
+		return FindProject(wt)
+	}
+	const key = "\ufeff## Workflow settings\r\n\r\n- Owner: Dean\r\n- **Plane project:** `ESHOP` (main)\r\n"
+	for _, c := range []struct{ folder, head, agents, want string }{
+		{"shop-14", "ref: refs/heads/eshop-14-add-cart", key, "ESHOP-14"},
+		{"other", "ref: refs/heads/eshop-15-add-cart", "", "ESHOP-15"},
+		{"shop-16", "0123456789012345678901234567890123456789", key, "ESHOP-16"}, // while rebasing
+		{"shop-17", "ref: refs/heads/fix-404-page", key, "ESHOP-17"},
+		{"shop-18", "ref: refs/heads/develop", "", "#18"},
+		{"shop-train", "ref: refs/heads/merge-train", key, ""},
+		{"spare", "ref: refs/heads/release-2026", key, ""},
+	} {
+		if got := Item(link(c.folder, c.head, c.agents)); got != c.want {
+			t.Errorf("%s on %s: got %q, want %q", c.folder, c.head, got, c.want)
+		}
+	}
+	// The repository folder itself is not an item, whatever it is called.
+	repo := filepath.Join(base, "area-51")
+	os.MkdirAll(filepath.Join(repo, ".git"), 0o755)
+	os.WriteFile(filepath.Join(repo, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+	if got := Item(FindProject(repo)); got != "" {
+		t.Errorf("got %q", got)
+	}
+	if got := Item(FindProject(t.TempDir())); got != "" {
+		t.Errorf("a folder without git: got %q", got)
+	}
+}

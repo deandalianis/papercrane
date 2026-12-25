@@ -65,7 +65,9 @@ td.cmd { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-spac
 dialog { width: min(1000px, 94vw); height: 84vh; border: 0; padding: 0; background: var(--sheet); color: var(--ink); }
 dialog::backdrop { background: rgb(10 25 32 / .6); }
 dialog form { display: flex; justify-content: space-between; gap: 16px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
-pre { margin: 0; padding: 14px 18px; height: calc(84vh - 56px); overflow: auto; font: 13px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog[open] { display: flex; flex-direction: column; } dialog details { border-bottom: 1px solid var(--line); padding: 6px 18px; color: var(--soft); } dialog summary { cursor: pointer; }
+#logText { flex: 1; min-height: 0; } #logCommand { max-height: 30vh; color: var(--ink); padding: 8px 0; }
+pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 800px) { .yard { grid-template-columns: 1fr; } main { padding: 14px 12px 48px; }
   .job { grid-template-columns: 8px 40px minmax(0, 1fr); } .job i { grid-row: 1 / 3; } .acts { grid-column: 3; margin-top: 6px; flex-wrap: wrap; } }
 </style>
@@ -102,7 +104,7 @@ pre { margin: 0; padding: 14px 18px; height: calc(84vh - 56px); overflow: auto; 
   <h2>Finished</h2>
   <label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label> <span id="saved"></span><div id="finished" class="wide"></div>
 </main>
-<dialog id="log"><form method="dialog"><strong id="logTitle"></strong><button>Close</button></form><pre id="logText" tabindex="0"></pre></dialog>
+<dialog id="log"><form method="dialog"><strong id="logTitle"></strong><button>Close</button></form><details><summary>Command</summary><pre id="logCommand" tabindex="0"></pre></details><pre id="logText" tabindex="0"></pre></dialog>
 <script>
 'use strict';
 const $ = (id) => document.getElementById(id);
@@ -121,6 +123,7 @@ function sv(tag, attrs, text) {
   if (text !== undefined) e.textContent = text;
   return e;
 }
+const jobName = (j) => (j.item ? j.item + ': ' : '') + (j.title || j.command);
 const n1 = (x) => (Math.round(x * 10) / 10).toString();
 function span(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -182,7 +185,7 @@ function drawMap() {
     const g = Math.max(j.ram_gb, j.now_ram_gb), x0 = x(c0), y1 = y(g0 + g);
     const w = Math.max(3, x(c0 + j.cpu) - x0), h = Math.max(3, y(g0) - y1), k = color(j.main);
     const box = sv('g', {});
-    box.append(sv('title', {}, `Job ${j.id}, ${j.project}: ${j.command}\nReserved ${n1(j.cpu)} cores and ${n1(j.ram_gb)} GB, using ${n1(j.now_cpu)} cores and ${n1(j.now_ram_gb)} GB`));
+    box.append(sv('title', {}, `Job ${j.id}, ${j.project}: ${jobName(j)}\nReserved ${n1(j.cpu)} cores and ${n1(j.ram_gb)} GB, using ${n1(j.now_cpu)} cores and ${n1(j.now_ram_gb)} GB`));
     box.append(sv('rect', { x: x0, y: y1, width: w, height: h, fill: k, 'fill-opacity': .28, stroke: k, 'stroke-width': 1.5 }));
     const uw = Math.min(w, j.now_cpu / cores * W), uh = Math.min(h, j.now_ram_gb / gb * H);
     box.append(sv('rect', { x: x0, y: y1 + h - uh, width: uw, height: uh, fill: k }));
@@ -244,7 +247,7 @@ function jobRow(j) {
   }
   add('Cancel', 'cancel');
   const row = el('div', { className: 'job' }, el('i', { style: { background: color(j.main) } }), el('div', { className: 'id', textContent: j.id }),
-    el('div', {}, el('div', { className: 'cmd', textContent: j.command, title: j.command + '\n' + j.cwd }), el('small', { textContent: detail })), acts);
+    el('div', {}, el('div', { className: 'cmd', textContent: jobName(j), title: j.command + '\n' + j.cwd }), el('small', { textContent: detail })), acts);
   row.dataset.id = j.id;
   return row;
 }
@@ -258,7 +261,7 @@ function fill(id, jobs, empty) {
 function table(heads, rows) {
   return el('table', {}, el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', { textContent: h })))), el('tbody', {}, ...rows));
 }
-const cell = (t, c) => el('td', { textContent: t, className: c || '', title: c === 'cmd' ? t : '' });
+const cell = (t, c, full) => el('td', { textContent: t, className: c || '', title: full || (c === 'cmd' ? t : '') });
 
 let slowKey = '';
 function drawTables() {
@@ -286,7 +289,7 @@ function drawTables() {
     const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
     const r = j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : cell(result, j.state); r.title = j.note || '';
     const ran = j.started && j.ended;
-    return el('tr', {}, cell(String(j.id)), cell(j.project), cell(j.command, 'cmd'), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : ''),
+    return el('tr', {}, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : ''),
       cell(span(new Date(j.started || j.ended) - new Date(j.queued))), cell(ran ? n1(j.peak_gb) + ' GB' : ''), el('td', {}, ...(ran ? [b] : [])));
   })) : el('p', { className: 'empty', textContent: 'Finished builds show up here.' }));
 }
@@ -345,7 +348,7 @@ $('mode').onchange = () => { $('mode').blur(); act('/api/settings', { mode: $('m
 $('fullscreen').onchange = () => act('/api/settings', { fullscreen_games: $('fullscreen').checked });
 $('reuse').onchange = () => act('/api/settings', { reuse_minutes: $('reuse').checked ? 120 : 0 });
 
-async function openLog(j) { logJob = j.id; $('logTitle').textContent = `Job ${j.id}, ${j.project}`; $('logText').textContent = ''; $('log').showModal(); await loadLog(true); }
+async function openLog(j) { logJob = j.id; $('logTitle').textContent = `Job ${j.id}, ${j.project}` + (j.title ? ', ' + jobName(j) : ''); $('logCommand').textContent = j.command; $('logText').textContent = ''; $('log').showModal(); await loadLog(true); }
 async function loadLog(first) {
   const r = await fetch(`/api/jobs/${logJob}/log`), p = $('logText'), end = first || p.scrollTop + p.clientHeight > p.scrollHeight - 30;
   const t = (await r.text()).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '') || 'No output yet.';

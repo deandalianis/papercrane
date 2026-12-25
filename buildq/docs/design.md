@@ -109,5 +109,8 @@ the last five successful measurements.
   script gets a `tee` right after the first pipe, which writes `N.full.log`, and
   bash's `PIPESTATUS` tells how the build itself ended. The caller still gets
   the exit code of its own command. Commands that read `PIPESTATUS` by place aren't touched.
+- **Job names.** The rules that decide what is heavy also know which part it was, so they name
+  the job. The item comes from the branch, if its key is the one in `AGENTS.md`, or
+  from the folder.
 - **Selftest.** It reads how long each core was idle. Little CPU for a build is only a problem if the
   cores it may use were free.

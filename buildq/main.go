@@ -34,7 +34,7 @@ Set up
 
 Use
   ui                      open the status page
-  status                  show the queue here
+  status [--full]         show the queue here (--full adds whole commands)
   budget [--cpu N] [--ram N] [--free N]
                           show or change the overall CPU cores, RAM in GB, and
                           RAM to always leave free
@@ -177,6 +177,7 @@ func queue(args []string) int {
 	cfg, _ := config.Load(config.Default(16))
 	if r, _, err := client.Classify(cfg, cwd, t.Command, "bash"); err == nil && r.Heavy {
 		t.Rule, t.Env, t.Share = r.Rule, r.Env, r.Share
+		t.Title = r.Title
 		if t.CPU == 0 {
 			t.CPU = r.CPU
 		}
@@ -370,7 +371,7 @@ func control(name string, args []string) int {
 		if err := c.Call("GET", "/api/state", nil, &s); err != nil {
 			return fail(err)
 		}
-		status(s)
+		status(s, len(args) > 0 && args[0] == "--full")
 	case "budget":
 		f := flag.NewFlagSet("budget", flag.ExitOnError)
 		vals := map[string]*float64{"cpu": f.Float64("cpu", -1, "CPU cores"), "ram_gb": f.Float64("ram", -1, "RAM in GB"),
@@ -465,7 +466,7 @@ func control(name string, args []string) int {
 	return 0
 }
 
-func status(s server.State) {
+func status(s server.State, full bool) {
 	fmt.Printf("Budget: %g of %d cores, %g of %.0f GB RAM. %.1f GB free now.", s.Budget.CPU, s.Cores, s.Budget.RAMGB, s.TotalGB, s.FreeGB)
 	if s.Config.Paused {
 		fmt.Print(" PAUSED.")
@@ -483,14 +484,17 @@ func status(s server.State) {
 	}
 	fmt.Printf("%d running, %d waiting.\n", running, len(s.Active)-running)
 	for _, j := range s.Active {
-		cmd := strings.Join(strings.Fields(j.Command), " ")
-		if len(cmd) > 60 {
-			cmd = cmd[:57] + "..."
+		name := j.Name()
+		if r := []rune(name); len(r) > 80 {
+			name = string(r[:77]) + "..."
 		}
 		if j.State == server.Running {
-			fmt.Printf("%5d  running %-7s %-18s %.1f cores %.1f GB  %s\n", j.ID, time.Since(j.Started).Round(time.Second), j.Project, j.NowCPU, j.NowRAMGB, cmd)
+			fmt.Printf("%5d  running %-7s %-18s %.1f cores %.1f GB  %s\n", j.ID, time.Since(j.Started).Round(time.Second), j.Project, j.NowCPU, j.NowRAMGB, name)
 		} else {
-			fmt.Printf("%5d  waiting %-7s %-18s %s\n         %s\n", j.ID, time.Since(j.Queued).Round(time.Second), j.Project, cmd, j.Why)
+			fmt.Printf("%5d  waiting %-7s %-18s %s\n         %s\n", j.ID, time.Since(j.Queued).Round(time.Second), j.Project, name, j.Why)
+		}
+		if full {
+			fmt.Println("         " + strings.ReplaceAll(strings.TrimSpace(j.Command), "\n", "\n         "))
 		}
 	}
 }

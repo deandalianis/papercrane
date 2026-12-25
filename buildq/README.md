@@ -95,6 +95,13 @@ as `| tail` hides it. Builds, end-to-end and integration tests are never skipped
 It can't see changes outside the project, such as a database. To force a run, put
 `BUILDQ_FRESH=1` in front. To turn it off, set `reuse_minutes` to 0.
 
+## Job names
+
+The page and `buildq status` show what a job builds or tests, not the file edits that an
+agent put in front of it. Where a branch is named `<key>-<number>-<name>`, or
+a worktree folder ends in `-<number>`, the Plane item comes first: "ESHOP-14: full
+tests". The whole command is in the job's log window and in `buildq status --full`.
+
 ## Tell your agents
 
 Add this to your CLAUDE.md or workflow instructions:

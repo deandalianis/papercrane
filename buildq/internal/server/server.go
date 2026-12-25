@@ -52,6 +52,7 @@ type Submit struct {
 	Agent     string            `json:"agent,omitempty"`
 	ShareKey  string            `json:"share_key,omitempty"`
 	ReuseKey  string            `json:"reuse_key,omitempty"` // everything but the code; empty if a pass can't be reused
+	Title     string            `json:"title,omitempty"`     // what it runs, in a few words
 	Taps      []int             `json:"taps,omitempty"`      // places in Command, after a pipe, to copy the output
 	Piped     bool              `json:"piped,omitempty"`     // Command ends with a build piped into filters
 }
@@ -60,6 +61,8 @@ type Submit struct {
 type Job struct {
 	ID       int       `json:"id"`
 	Command  string    `json:"command"`
+	Title    string    `json:"title,omitempty"` // what it builds or tests, in a few words
+	Item     string    `json:"item,omitempty"`  // the work item it is for, such as ESHOP-14
 	Rule     string    `json:"rule"`
 	Project  string    `json:"project"`
 	Main     string    `json:"main"`
@@ -104,6 +107,18 @@ type Job struct {
 	vmCores    float64
 	vmShared   bool // other Docker jobs ran too, so the numbers are a split
 	statusFile string
+}
+
+// Name says in a few words what the job is.
+func (j *Job) Name() string {
+	name := j.Title
+	if name == "" {
+		name = strings.Join(strings.Fields(j.Command), " ")
+	}
+	if j.Item != "" {
+		return j.Item + ": " + name
+	}
+	return name
 }
 
 func (j *Job) done() bool { return j.State != Queued && j.State != Running }
@@ -409,7 +424,7 @@ func (s *Server) Add(r Submit) (id int, joined bool, err error) {
 	if r.RAMGB <= 0 {
 		r.RAMGB = 2
 	}
-	j := &Job{ID: s.nextID, Command: r.Command, Rule: r.Rule, Project: p.Name, Main: p.Main, Dir: p.Worktree, Cwd: r.Cwd,
+	j := &Job{ID: s.nextID, Command: r.Command, Title: r.Title, Item: config.Item(p), Rule: r.Rule, Project: p.Name, Main: p.Main, Dir: p.Worktree, Cwd: r.Cwd,
 		Session: r.Session, Agent: r.Agent, State: Queued, CPU: r.CPU, RAMGB: r.RAMGB,
 		Queued: time.Now(), lastSeen: time.Now(), req: r}
 	if r.First {

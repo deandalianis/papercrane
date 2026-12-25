@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -59,6 +60,7 @@ type compiled struct {
 type Set struct {
 	rules []compiled
 	skip  []*regexp.Regexp
+	full  string // the project's own test command, normalized
 }
 
 func (s *Set) add(r Rule) error {
@@ -87,6 +89,7 @@ func (s *Set) add(r Rule) error {
 // already covers are left to that rule.
 func (s *Set) AddTestCommand(cmd string) error {
 	n := Normalize(cmd)
+	s.full = strings.Join(strings.Fields(n), " ")
 	if n == "" || len(Split(cmd, "bash")) != 1 || s.one(n).Heavy {
 		return nil
 	}
@@ -103,8 +106,11 @@ func (s *Set) AddTestCommand(cmd string) error {
 		script := words[1][strings.LastIndexAny(words[1], `/\`)+1:]
 		match = `^(python3?|py|node|deno|bun|ruby|perl|bash|sh|pwsh|powershell)\s+(-\S+\s+)*("[^"]*[\\/]|'[^']*[\\/]|(\S*[\\/])?|["'])` + regexp.QuoteMeta(script) + `(["'\s]|$)`
 	}
-	return s.add(Rule{Name: "project-tests", Match: match, Exclude: `\s--list\b`, CPU: 6, RAMGB: 5, LimitMinutes: 180})
+	return s.add(Rule{Name: ownTests, Match: match, Exclude: `\s--list\b`, CPU: 6, RAMGB: 5, LimitMinutes: 180})
 }
+
+// ownTests is the rule for the test script a project's AGENTS.md names.
+const ownTests = "project-tests"
 
 var interpreter = regexp.MustCompile(`^(python3?|py|node|deno|bun|ruby|perl|bash|sh|pwsh|powershell)$`)
 
@@ -150,8 +156,9 @@ type Result struct {
 	Prefix string // leading cd/export commands that must stay in the caller's shell
 	Rest   string // what the queue runs
 	Reason string
-	Taps   []int // places in Rest, just after a pipe, where the full output can be copied
-	Piped  bool  // the last thing Rest runs is a heavy command piped into filters
+	Title  string // the builds and tests in it, in a few words
+	Taps   []int  // places in Rest, just after a pipe, where the full output can be copied
+	Piped  bool   // the last thing Rest runs is a heavy command piped into filters
 }
 
 var keepOutside = regexp.MustCompile(`(?i)^(cd|pushd|export|source|\.|set-location|sl|chdir)\s|^\$env:\w+\s*=`)
@@ -255,6 +262,7 @@ func (s *Set) onlyChecks(cmd, shell string) bool {
 
 func (s *Set) classify(cmd, shell string, depth int) Result {
 	res := Result{Reason: "no heavy command found"}
+	var titles []string
 	for _, seg := range Split(cmd, shell) {
 		n := Normalize(seg.Text)
 		for _, re := range s.skip {
@@ -280,6 +288,9 @@ func (s *Set) classify(cmd, shell string, depth int) Result {
 		if seg.Op == "&" {
 			return Result{Reason: "runs in the background inside the shell"}
 		}
+		if !slices.Contains(titles, hit.Title) {
+			titles = append(titles, hit.Title)
+		}
 		if !res.Heavy {
 			res = hit
 			continue
@@ -299,7 +310,32 @@ func (s *Set) classify(cmd, shell string, depth int) Result {
 		}
 		res.Env = env
 	}
+	res.Title = clip(strings.Join(titles, ", "))
 	return res
+}
+
+func clip(s string) string {
+	const most = 80
+	if r := []rune(s); len(r) > most {
+		return string(r[:most-1]) + "…"
+	}
+	return s
+}
+
+var redirect = regexp.MustCompile(`\s*(?:\d|&)?>>?(?:&\d|\s*(?:"[^"]*"|'[^']*'|\S+))|\s*<\s*\S+`)
+
+// title names one command. n is normalized, and args are what follows the
+// project's own test script.
+func (s *Set) title(n, args string, own bool) string {
+	n = strings.Join(strings.Fields(redirect.ReplaceAllString(n, "")), " ")
+	args = strings.Join(strings.Fields(redirect.ReplaceAllString(args, "")), " ")
+	if n == s.full || own && (args == "" || strings.HasSuffix(s.full, " "+args)) {
+		return "full tests"
+	}
+	if own {
+		return "tests " + args
+	}
+	return n
 }
 
 func (s *Set) one(n string) Result {
@@ -307,11 +343,12 @@ func (s *Set) one(n string) Result {
 		return Result{}
 	}
 	for _, r := range s.rules {
-		if r.match.MatchString(n) {
+		if m := r.match.FindStringIndex(n); m != nil {
 			if r.exclude != nil && r.exclude.MatchString(n) {
 				return Result{}
 			}
-			return Result{Heavy: true, Rule: r.Name, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share, Reuse: r.Reuse, Limit: r.LimitMinutes, Reason: "matches rule " + r.Name}
+			return Result{Heavy: true, Rule: r.Name, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share, Reuse: r.Reuse, Limit: r.LimitMinutes,
+				Title: s.title(n, n[m[1]:], r.Name == ownTests), Reason: "matches rule " + r.Name}
 		}
 	}
 	return Result{}

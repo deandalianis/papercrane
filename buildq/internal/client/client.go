@@ -147,6 +147,7 @@ type Ticket struct {
 	HoldSecond int               `json:"hold_seconds"` // 0 waits until the end
 	Session    string            `json:"session,omitempty"`
 	Agent      string            `json:"agent,omitempty"`
+	Title      string            `json:"title,omitempty"`
 	Taps       []int             `json:"taps,omitempty"`
 	Piped      bool              `json:"piped,omitempty"`
 }
@@ -261,7 +262,7 @@ func Run(t Ticket) int {
 	}
 	q := server.Submit{Command: t.Command, Shell: t.Shell, ShellPath: path, Argv: t.Argv, Cwd: cwd, Env: os.Environ(),
 		RuleEnv: t.Env, Rule: t.Rule, CPU: t.CPU, RAMGB: t.RAMGB, Limit: t.Limit, First: t.First, Session: t.Session, Agent: t.Agent,
-		Taps: t.Taps, Piped: t.Piped}
+		Title: t.Title, Taps: t.Taps, Piped: t.Piped}
 	if t.Share {
 		q.ShareKey = shareKey(cwd)
 	}

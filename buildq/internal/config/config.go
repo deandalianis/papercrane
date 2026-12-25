@@ -363,6 +363,48 @@ func (c Config) RulesFor(p Project) (*rules.Set, error) {
 	return set, nil
 }
 
+var (
+	planeProject = regexp.MustCompile("(?m)^\\s*[-*+]\\s+[*_]*Plane project[*_]*:[*_]*\\s*[*_`]*([A-Za-z0-9]+)")
+	itemBranch   = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]*)-(\d+)-.`)
+	itemFolder   = regexp.MustCompile(`-(\d+)$`)
+)
+
+// Item names the work item a worktree is for, such as ESHOP-14: from a branch
+// named <key>-<number>-<name>, or else from a worktree folder that ends in the
+// number. It is empty for anything else.
+func Item(p Project) string {
+	key := ""
+	if b, err := os.ReadFile(filepath.Join(p.Worktree, "AGENTS.md")); err == nil {
+		if m := planeProject.FindSubmatch(b); m != nil {
+			key = strings.ToUpper(string(m[1]))
+		}
+	}
+	if m := itemBranch.FindStringSubmatch(branch(p.Worktree)); m != nil && (key == "" || strings.EqualFold(m[1], key)) {
+		return strings.ToUpper(m[1]) + "-" + m[2]
+	}
+	if m := itemFolder.FindStringSubmatch(filepath.Base(p.Worktree)); m != nil && !Same(p.Worktree, p.Main) {
+		if key == "" {
+			return "#" + m[1]
+		}
+		return key + "-" + m[1]
+	}
+	return ""
+}
+
+// branch reads the branch a worktree is on, or nothing between branches.
+func branch(worktree string) string {
+	git := filepath.Join(worktree, ".git")
+	if b, err := os.ReadFile(git); err == nil {
+		git = filepath.FromSlash(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "gitdir:")))
+		if !filepath.IsAbs(git) {
+			git = filepath.Join(worktree, git)
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(git, "HEAD"))
+	name, _ := strings.CutPrefix(strings.TrimSpace(string(b)), "ref: refs/heads/")
+	return name
+}
+
 // The line that dean-agent-workflow keeps under "Workflow settings".
 var testCommand = regexp.MustCompile("(?m)^\\s*[-*]\\s*Test command:\\s*`([^`\\n]+)`")
 
