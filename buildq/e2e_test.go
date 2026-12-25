@@ -578,7 +578,7 @@ func TestHookToResultInPowerShell(t *testing.T) {
 	os.WriteFile(filepath.Join(e.dir, "bad.txt"), []byte(longLog(true)), 0o644)
 	const cat = "function pytest { Get-Content bad.txt; $global:LASTEXITCODE = 3 }; "
 	out, code = ask(cat + "pytest | Select-Object -Last 1")
-	if code != 3 || !strings.HasPrefix(out, "Cleaning up part 199") || !strings.Contains(out, "2 tests failed") || !strings.Contains(out, "Full log: & ") {
+	if code != 3 || !strings.HasPrefix(out, "Cleaning up part 199") || !strings.Contains(out, "2 test failures") || !strings.Contains(out, "Full log: & ") {
 		t.Fatalf("piped: exit %d\n%s", code, out)
 	}
 }
@@ -861,7 +861,7 @@ func TestFailuresAreExplainedBriefly(t *testing.T) {
 	s.write("brief.txt", "CartTest > adds() FAILED\n    java.lang.AssertionError\n")
 
 	out, code := s.run(tool + "make bad.txt 3")
-	for _, want := range []string{"failed with exit code 3", "2 tests failed", "CartTest > names()", "expected 3, got 4", "Cleaning up part 199"} {
+	for _, want := range []string{"failed with exit code 3", "2 test failures", "CartTest > names()", "expected 3, got 4", "Cleaning up part 199"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is missing", want)
 		}
@@ -916,22 +916,32 @@ func TestPipesDontHideFailures(t *testing.T) {
 		t.Errorf("a passing build was changed: exit %d\n%s", code, out)
 	}
 	// Two pipes: only the exit code of the last is known, but the output tells.
-	if out, code := s.run(tool + "make bad.txt 3 | tail -1; make good.txt 0 | tail -1"); code != 0 || !strings.Contains(out, "2 tests failed") {
+	if out, code := s.run(tool + "make bad.txt 3 | tail -1; make good.txt 0 | tail -1"); code != 0 || !strings.Contains(out, "2 test failures") {
 		t.Errorf("exit %d\n%s", code, out)
+	}
+	if h := s.state().History[0]; h.State != server.Passed || !h.Suspect {
+		t.Errorf("got %+v", h)
+	}
+	// Failures that only stand in a file it printed.
+	if out, _ := s.run(tool + "make good.txt 0 | tail -1; cat bad.txt | tail -400"); strings.Contains(out, "buildq:") {
+		t.Errorf("a passing build was called into question:\n%s", out)
+	}
+	if out, _ := s.run("trap 'echo bye' EXIT; " + tool + "make good.txt 2 | tail -1"); !strings.Contains(out, "failed with exit code 2") || !strings.Contains(out, "bye") {
+		t.Errorf("with a trap of its own:\n%s", out)
 	}
 	// A filter that shows none of what went wrong.
 	s.write("odd.txt", longLog(false)+"the linker exploded\n")
 	if out, _ := s.run(tool + "make odd.txt 2 | grep 'part 7 '"); !strings.Contains(out, "failed with exit code 2") || !strings.Contains(out, "the linker exploded") {
 		t.Errorf("the end of the log is missing:\n%s", out)
 	}
-	if out, _ := s.run(tool + "make bad.txt 3 | cut -c1-20 | tail -300"); !strings.Contains(out, "2 tests failed") {
+	if out, _ := s.run(tool + "make bad.txt 3 | cut -c1-20 | tail -300"); !strings.Contains(out, "2 test failures") {
 		t.Errorf("shortened lines aren't new failures:\n%s", out)
 	}
 	// Here only the filter fails: it found nothing.
 	if out, code := s.run(tool + "make good.txt 0 | grep nonsense"); code != 1 || out != "" {
 		t.Errorf("exit %d\n%s", code, out)
 	}
-	if out, code := s.run("set -o pipefail; " + tool + "make bad.txt 3 | tail -1"); code != 3 || !strings.Contains(out, "2 tests failed") {
+	if out, code := s.run("set -o pipefail; " + tool + "make bad.txt 3 | tail -1"); code != 3 || !strings.Contains(out, "2 test failures") {
 		t.Errorf("pipefail: exit %d\n%s", code, out)
 	}
 }
@@ -941,7 +951,7 @@ func TestLiveOutputEndsWithTheFailures(t *testing.T) {
 	s.write("bad.txt", longLog(true))
 	out, code := s.raw(s.hooked(tool+"make bad.txt 1", map[string]any{"run_in_background": true}))
 	rest, ok := strings.CutPrefix(out, longLog(true))
-	if !ok || code != 1 || !strings.Contains(rest, "2 tests failed") || !strings.Contains(rest, "expected 3, got 4") || strings.Contains(rest, "Cleaning up") {
+	if !ok || code != 1 || !strings.Contains(rest, "2 test failures") || !strings.Contains(rest, "expected 3, got 4") || strings.Contains(rest, "Cleaning up") {
 		t.Fatalf("exit %d, whole log first: %v\n%s", code, ok, rest)
 	}
 }
@@ -958,7 +968,7 @@ func TestWaitExplainsAFailure(t *testing.T) {
 	if code != 75 || m == nil || !strings.Contains(out, "Cleaning up part 199") || strings.Contains(out, "Cleaning up part 1\n") {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
-	if out, code = s.raw(m[1]); code != 4 || !strings.Contains(out, "2 tests failed") || !logCommand.MatchString(out) || strings.Contains(out, "Compiling part 7 ") {
+	if out, code = s.raw(m[1]); code != 4 || !strings.Contains(out, "2 test failures") || !logCommand.MatchString(out) || strings.Contains(out, "Compiling part 7 ") {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 }
@@ -1060,6 +1070,7 @@ exit "$(cat '`+result+`')"
 	// The project's own test command always runs, and is watched too.
 	s.write("code.txt", "test_four")
 	step("own command", "bash run_tests.sh", "1", 1, clean)
+	step("another check on the same code", "bash run_tests.sh other", "0", 0, clean)
 	step("own command, piped", "bash run_tests.sh 2>&1 | tail -5", "0", 0, flaky)
 	s.write("code.txt", "test_head")
 	if o := step("the tool may only have failed because of head", "pytest | head -5", "1", 0, clean); !strings.Contains(o, "returned 1") {
@@ -1114,7 +1125,7 @@ func TestReportsAndFlakyChecksWithoutAShell(t *testing.T) {
 	}
 	out, code := do("5")
 	m := regexp.MustCompile(`(?m)^Full log: "(.*)" log (\d+)$`).FindStringSubmatch(out)
-	if code != 5 || m == nil || !strings.Contains(out, "2 tests failed") || !strings.Contains(out, "expected 3, got 4") || strings.Contains(out, "Compiling part 7 ") {
+	if code != 5 || m == nil || !strings.Contains(out, "2 test failures") || !strings.Contains(out, "expected 3, got 4") || strings.Contains(out, "Compiling part 7 ") {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 	if full := e.must("log", m[2]); strings.Count(full, "\r\n") != strings.Count(longLog(true), "\n") {

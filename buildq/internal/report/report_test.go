@@ -114,7 +114,7 @@ func TestLongLogsShowWhatMatters(t *testing.T) {
 	if !cut {
 		t.Fatal("not cut")
 	}
-	for _, want := range []string{"2 tests failed", "CartTest > hasName", "wrong total expected:<3> but was:<4>", "The very last line", `"C:/x/buildq.exe" log 12`} {
+	for _, want := range []string{"2 test failures", "CartTest > hasName", "wrong total expected:<3> but was:<4>", "The very last line", `"C:/x/buildq.exe" log 12`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%q is missing from\n%s", want, text)
 		}
@@ -263,12 +263,22 @@ func TestLongOutputBeforeTheAssertion(t *testing.T) {
 	if f := one(t, Parse(cargo), "a::b"); !says(f, "panicked at") || !says(f, "right: 3") {
 		t.Errorf("cargo: got %+v", f)
 	}
+	rows := strings.Repeat("row 3: expected total loaded, no error\n", 150)
+	if f := one(t, Parse("---- a::c stdout ----\n"+rows+"thread 'a::c' panicked at src/lib.rs:9:9:\nleft: 1\n\nfailures:\n    a::c\n"), "a::c"); !says(f, "panicked at") || !says(f, "left: 1") {
+		t.Errorf("cargo with misleading output: got %+v", f)
+	}
+	golang := "=== RUN   TestA\n=== PAUSE TestA\n=== CONT  TestA\n    a_test.go:5: the useful message\n=== CONT  TestB\n    b_test.go:5: b is fine\n=== NAME  TestA\n    a_test.go:9: cleaning up\n--- FAIL: TestA (0.00s)\n" +
+		"=== RUN   TestC\n" + chatter + chatter + chatter + chatter + "    c_test.go:7: got 1\n--- FAIL: TestC (0.00s)\nFAIL\nFAIL\tx/a\t0.1s\n"
+	got := Parse(golang)
+	if !says(one(t, got, "x/a: TestA"), "the useful message") || !says(one(t, got, "x/a: TestC"), "got 1") {
+		t.Errorf("go: got %+v", got)
+	}
 	ctest := "1/2 Test #1: cart ......***Failed    0.00 sec\n" + chatter + "cart.cpp:12: Failure\nExpected: 3\n  Actual: 4\n" + chatter + "\n50% tests passed, 1 tests failed out of 2\n"
 	if f := one(t, Parse(ctest), "cart"); !says(f, "cart.cpp:12: Failure") || !says(f, "Actual: 4") {
 		t.Errorf("ctest: got %+v", f)
 	}
 	gtest := "[ RUN      ] CartTest.Adds\ncart.cpp:12: Failure\nExpected: 3\n[  FAILED  ] CartTest.Adds (0 ms)\n" + chatter + "[  FAILED  ] 1 test, listed below:\n[  FAILED  ] CartTest.Adds\n\n 1 FAILED TEST\n"
-	if got := Parse(gtest); len(got) != 1 || !says(got[0], "Expected: 3") {
+	if got = Parse(gtest); len(got) != 1 || !says(got[0], "Expected: 3") {
 		t.Errorf("GoogleTest: got %+v", got)
 	}
 }

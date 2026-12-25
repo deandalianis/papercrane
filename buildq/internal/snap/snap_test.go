@@ -98,16 +98,20 @@ func TestSameCodeBetweenTwoRuns(t *testing.T) {
 		{"nothing changed", func() {}, func() {}, func() {}, true},
 		{"each run writes a report", report("1"), func() {}, report("2"), true},
 		{"a report that then stays the same", report("1"), func() {}, report("1"), true},
-		{"another job writes the same report between them", report("1"), report("3"), report("2"), true},
+		{"another program writes the same report between them", report("1"), report("3"), report("2"), false},
 		{"code edited between them", report("1"), func() { write("a.txt", "2") }, report("2"), false},
 		{"code edited during the first", func() { write("a.txt", "2") }, func() {}, func() {}, false},
 		{"code edited during the second", func() {}, func() {}, func() { write("a.txt", "2") }, false},
 		{"a new .env", report("1"), func() { write(".env", "KEY=1") }, report("2"), false},
 		{"a missing build made between them", report("1"), func() { write("dist/app.js", "x") }, report("2"), false},
+		{"a build made in a folder that the runs write to", report("1"), func() { write("cache/app.js", "x") }, report("2"), false},
+		{"a file deep in a build made again", report("1"), func() { write("dist/js/app.js", "new") }, report("2"), false},
+		{"bytecode, which no one waits for", func() { write(".venv/lib/python3.13/site-packages/__pycache__/x.pyc", "1") }, func() { write(".venv/lib/python3.13/site-packages/__pycache__/x.pyc", "2") }, func() {}, true},
 		{"a package installed between them", report("1"), func() { write(".venv/lib/python3.13/site-packages/rich/__init__.py", "x") }, report("2"), false},
 	} {
 		d = t.TempDir()
 		write("a.txt", "1")
+		write("dist/js/app.js", "old")
 		write(".venv/lib/python3.13/site-packages/pip/__init__.py", "x")
 		write(".gitignore", "*.out\n.env\ndist/\ncache/\n.venv/\n")
 		for _, a := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"}} {
@@ -120,7 +124,7 @@ func TestSameCodeBetweenTwoRuns(t *testing.T) {
 		one := run(c.first)
 		c.between()
 		two := run(c.second)
-		if got := one.Code != "" && one.Code == two.Code && SameSetup(one, two); got != c.same {
+		if got := one.Code != "" && one.Code == two.Code && one.Is == two.Was; got != c.same {
 			t.Errorf("%s: same code %v, want %v", c.what, got, c.same)
 		}
 	}

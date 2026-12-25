@@ -41,6 +41,7 @@ type rule struct {
 	tail  bool // the end of the detail says the most
 	code  bool // a compiler shows the line of code below it
 	last  bool // the line that ends it says the most
+	noisy bool // what a test printed comes before what went wrong
 	under bool // only if a line of dashes follows
 }
 
@@ -63,19 +64,19 @@ var rules = []rule{
 	{hint: "FAIL  ", start: re(`^\s*FAIL  +(?:\|.+?\| )?(\S.* > .*)$`), end: re(`^⎯{3,}|^\s*Test Files\s+\d`), test: true},
 	{hint: "FAIL  ", start: re(`^\s*FAIL  +(?:\|.+?\| )?(\S+)(?: \[ .* \])?$`), end: re(`^⎯{3,}|^\s*Test Files\s+\d`)},
 	// Cargo, and cargo nextest.
-	{hint: "---- ", start: re(`^---- (.+?) (?:stdout|stderr) ----$`), end: re(`^(?:failures:|test result:)`), test: true},
+	{hint: "---- ", start: re(`^---- (.+?) (?:stdout|stderr) ----$`), end: re(`^(?:failures:|test result:)`), test: true, noisy: true},
 	{hint: "... FAILED", start: re(`^test (.+?) \.\.\. FAILED$`), test: true},
 	{hint: "FAIL [", start: re(`^\s+FAIL \[\s*[\d.]+s\] (?:\(.*?\) )?(.+)$`), test: true},
 	// Go.
-	{hint: "--- FAIL: ", start: re(`^\s*--- FAIL: (\S+) \(`), end: re(`^\s*--- |^(?:FAIL|ok|PASS|panic:|exit status)\b|^=== `), test: true},
+	{hint: "--- FAIL: ", start: re(`^\s*--- FAIL: (\S+) \(`), end: re(`^\s*--- |^(?:FAIL|ok|PASS|panic:|exit status)\b|^=== `), test: true, noisy: true},
 	{hint: ".go:", start: re(`^((?:vet: )?[\w./\\-]+\.go:\d+:\d+: .+)$`)},
 	// dotnet test.
 	{hint: "Failed ", start: re(`^\s*Failed (\S.*) \[[^\]]*\d ?(?:ms|s|m|h)[^\]]*\]$`), end: re(`^\s*(?:Passed|Skipped) \S|^(?:Failed!|Passed!|Results File|Total tests|Test Run)|^\[xUnit`), test: true},
 	{hint: "[FAIL]", start: re(`^\[xUnit\.net [\d:.]+\]\s+(.+?) \[FAIL\]$`), test: true},
 	// GoogleTest.
-	{hint: "[  FAILED  ] ", start: re(`^\[  FAILED  \] ([^\s,]+\.[^\s,]+)(?:, where .*?)?(?: \(\d+ ms\))?$`), test: true},
+	{hint: "[  FAILED  ] ", start: re(`^\[  FAILED  \] ([^\s,]+\.[^\s,]+)(?:, where .*?)?(?: \(\d+ ms\))?$`), test: true, noisy: true},
 	// CTest.
-	{hint: "***", start: re(`^\s*\d+/\d+ Test\s+#\d+: (.+?) \.{2,}[^*]*\*\*\*(?:Failed|Exception|Timeout|Not Run)`), end: re(`^\s+Start\s+\d+: |^\s*\d+/\d+ Test\s|^\d+% tests passed`), test: true},
+	{hint: "***", start: re(`^\s*\d+/\d+ Test\s+#\d+: (.+?) \.{2,}[^*]*\*\*\*(?:Failed|Exception|Timeout|Not Run)`), end: re(`^\s+Start\s+\d+: |^\s*\d+/\d+ Test\s|^\d+% tests passed`), test: true, noisy: true},
 	{hint: " - ", start: re(`^\t\s*\d+ - (\S+) \((?:Failed|SEGFAULT|Timeout|Not Run|Subprocess|ILLEGAL|NUMERICAL|OTHER)`), test: true},
 	// The Test Anything Protocol, such as node --test.
 	{hint: "not ok ", start: re(`^\s*not ok \d+ - (.+?)$`), end: re(`^\s*\.\.\.$|^\s*(?:not )?ok \d`), keep: re(`^\s*(?:error|expected|actual|location|failureType|message|at):`), test: true},
@@ -115,7 +116,7 @@ var (
 	// Cargo repeats what was already said, and jest shows the console this way.
 	repeats = re(`^error: (?:could not compile|test failed|aborting due|\d+ targets? failed|build failed)|^Console$`)
 	// The line that says what went wrong, in a long detail.
-	focus = re(`(?i)panicked at|\b(?:assert\w*|expected|error|exception|fail(?:ed|ure))\b`)
+	focus = re(`(?i)\b(?:assert\w*|expected|error|exception|fail(?:ed|ure))\b|_test\.go:\d+: `)
 	// Frames inside test libraries and runtimes.
 	frames = re(`^\s*at (?:app//|java\.base/|platform//)?(?:org\.junit|junit\.|org\.opentest4j|org\.assertj|org\.hamcrest|org\.gradle|java\.|jdk\.|sun\.|kotlin\.|System\.|Xunit\.|NUnit\.|Microsoft\.)|^\s*at .*(?:[\\/]node_modules[\\/]|\(?node:internal)|^\s*\[\d+\] .*addons/gdUnit4`)
 )
@@ -202,10 +203,13 @@ func scan(ls []string) []Failure {
 		r, name := match(ls, i)
 		if r == nil {
 			if m := started.FindStringSubmatch(l); m != nil {
-				test = m[1]
-				delete(said, test)
-			} else if test != "" && len(said[test]) < 200 {
-				said[test] = append(said[test], l)
+				if test = m[1]; strings.Contains(l, " RUN ") {
+					delete(said, test)
+				}
+			} else if test != "" {
+				if said[test] = append(said[test], l); len(said[test]) > 400 {
+					said[test] = said[test][200:]
+				}
 			}
 			if l != "" && l[0] != ' ' && l[0] != '\t' {
 				head = l
@@ -295,12 +299,16 @@ func detail(ls []string, r *rule) ([]string, int) {
 		from := 0
 		if r.tail {
 			from = n - maxDetail
-		} else {
-			// Whatever a test printed comes before what went wrong.
+		} else if r.noisy {
+			// Look for a panic, or else for the last line that sounds like trouble.
+			from = n - maxDetail
 			for i, l := range out {
-				if focus.MatchString(l) {
+				if strings.Contains(l, "panicked at ") {
 					from = i
 					break
+				}
+				if focus.MatchString(l) {
+					from = max(0, i-4)
 				}
 			}
 		}
@@ -512,11 +520,11 @@ func Render(text, command string, end bool) (string, bool) {
 			b.add("")
 		}
 	}
-	failed := "1 failure:"
+	what := "failure"
 	if len(tests) > 0 && tests[0].Test {
-		failed = "1 test failed:"
+		what = "test failure"
 	}
-	section(tests, failed, strings.Replace(strings.Replace(failed, "1 test", "%d tests", 1), "1 failure", "%d failures", 1), maxFull)
+	section(tests, "1 "+what+":", "%d "+what+"s:", maxFull)
 	section(errors, "1 error:", "%d errors:", maxFull/2)
 	section(guesses, "The output also says this failed:", "The output also says these %d failed:", 3)
 	if !end {

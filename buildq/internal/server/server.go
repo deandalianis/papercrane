@@ -93,7 +93,7 @@ type Job struct {
 	Slowed   bool      `json:"slowed,omitempty"`   // ran while builds were kept quiet
 	Hidden   int       `json:"hidden,omitempty"`   // the build's own exit code, when a pipe turned it into 0
 	Filtered bool      `json:"filtered,omitempty"` // the build passed, and a filter after it returned the exit code
-	Suspect  bool      `json:"suspect,omitempty"`  // it returned 0, but its full output names failed tests
+	Suspect  bool      `json:"suspect,omitempty"`  // it returned 0, but output that a pipe cut off names failed tests
 	Shell    string    `json:"shell,omitempty"`
 
 	Tests    []string `json:"tests,omitempty"`     // that failed here, or that FlakyJob had
@@ -671,13 +671,13 @@ func (s *Server) start(j *Job) {
 		result := j.result(code, pipe)
 		// Where filters hide how a part ended, its output may still tell.
 		hidden := len(j.req.Taps)
-		if j.req.Piped && len(pipe) > 1 {
+		if j.req.Piped && (len(pipe) > 1 || j.req.Shell == "powershell") {
 			hidden--
 		}
 		var tests []string
 		sure := false
 		if result == checkFailed || code == 0 && hidden > 0 {
-			tests, sure = failedTests(j.ID)
+			tests, sure = failedTests(j.ID, result != checkFailed)
 		}
 		s.mu.Lock()
 		if j.req.Piped && len(pipe) > 1 {
@@ -752,8 +752,13 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 		text := tapped(r, "{ tee -a "+shellQuote(fullPath(j.ID))+" 2>/dev/null || cat; } |") + "\n"
 		// The trap notes how everything ended. It goes in front, because after an
 		// unfinished heredoc it would become part of the text.
-		text = "buildq_f=" + shellQuote(pipePath(j.ID)) + `; trap '{ buildq_s=("$?" "${PIPESTATUS[@]}"); set +x; } 2>/dev/null; ` +
-			`printf "%s " "${buildq_s[@]}" 2>/dev/null >"$buildq_f"' EXIT; ` + text
+		file := "buildq_f=" + shellQuote(pipePath(j.ID))
+		const note = `{ buildq_s=("$?" "${PIPESTATUS[@]}"); set +x; } 2>/dev/null; printf "%s " "${buildq_s[@]}" 2>/dev/null >"$buildq_f"`
+		if ownTrap.MatchString(r.Command) {
+			text = file + "; " + text + note + "; exit \"${buildq_s[0]}\"\n"
+		} else {
+			text = file + "; trap '" + note + "' EXIT; " + text
+		}
 		err = os.WriteFile(script, []byte(text), 0o600)
 		return []string{r.ShellPath, filepath.ToSlash(script)}, script, err
 	case "powershell":
@@ -765,6 +770,9 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 	}
 	return nil, "", fmt.Errorf("unknown shell %q", r.Shell)
 }
+
+// A command that sets its own exit trap would replace ours.
+var ownTrap = regexp.MustCompile(`\btrap\b[^\n]*\b(?:EXIT|0)\b`)
 
 func shellQuote(path string) string {
 	return "'" + strings.ReplaceAll(filepath.ToSlash(path), "'", `'\''`) + "'"

@@ -111,12 +111,13 @@ the last five successful measurements.
   ended. Nothing is added after the command, where an unfinished heredoc would swallow it.
   The caller still gets the exit code of its own command. Commands that read
   `PIPESTATUS` by place or use `set -x` get no `tee`. Only the last pipeline is known
-  this way, so for others the output itself has to name a failed test.
+  this way. For the others, buildq mentions it when the copied output names a failed test,
+  but doesn't call the job failed.
 - **Flaky checks.** The helper process now looks at the code around every check, also
   ones that are never reused. A failure is stored under the check, the code and the
-  environment. A pass that finds one is flaky, unless an ignored file or folder changed
-  between the two runs, such as `dist` or `.venv`. What either run wrote itself doesn't
-  count, since a report with a time in it differs every run. The failure stays stored
+  environment. A pass that finds one is flaky, unless ignored files such as `dist` or
+  `.venv` differ between the end of the failed run and the start of the passing one.
+  What other checks wrote in between, such as reports, is followed and doesn't count. The failure stays stored
   for a day, so that such a pass isn't reused, and it withdraws earlier passes of the
   same check on the same code. Exit codes that mean "stopped" or "couldn't start", and
   errors before `| head`, prove nothing and are left out.

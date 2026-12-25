@@ -16,6 +16,7 @@ type failure struct {
 	Job   int       `json:"job"`
 	At    time.Time `json:"at"`
 	Tests []string  `json:"tests,omitempty"`
+	Dir   string    `json:"dir"`
 	Run   snap.Run  `json:"run"`
 }
 
@@ -76,6 +77,7 @@ func (j *Job) result(code int, pipe []int) int {
 // runs. A failure withdraws every earlier pass on the same code. The lock must
 // be held.
 func (s *Server) judge(j *Job, result int, saw Status) {
+	defer s.follow(j.Dir, saw.Run)
 	if j.req.CheckKey == "" || result == checkUnknown {
 		return
 	}
@@ -90,7 +92,7 @@ func (s *Server) judge(j *Job, result int, saw Status) {
 			}
 		}
 		if key != "" && result == checkFailed {
-			s.fails[key] = failure{Job: j.ID, At: time.Now(), Tests: join(s.fails[key].Tests, j.Tests), Run: saw.Run}
+			s.fails[key] = failure{Job: j.ID, At: time.Now(), Tests: join(s.fails[key].Tests, j.Tests), Dir: j.Dir, Run: saw.Run}
 		}
 		s.savePasses()
 		return
@@ -98,7 +100,7 @@ func (s *Server) judge(j *Job, result int, saw Status) {
 	if f, ok := s.fails[key]; ok && key != "" {
 		// In doubt, so it runs again next time too. It isn't flaky if something
 		// was built or installed in between.
-		if snap.SameSetup(f.Run, saw.Run) {
+		if f.Run.Is == saw.Run.Was {
 			j.FlakyJob, j.Tests = f.Job, f.Tests
 			s.addFlaky(j)
 		}
@@ -107,6 +109,21 @@ func (s *Server) judge(j *Job, result int, saw Status) {
 	if j.req.ReuseKey != "" && saw.Before != "" && saw.Before == saw.After {
 		now := time.Now()
 		s.passes[snap.Join(j.req.ReuseKey, saw.Before)] = pass{Job: j.ID, At: now, Took: now.Sub(j.Started), Check: j.req.CheckKey, Tree: saw.Before}
+		s.savePasses()
+	}
+}
+
+// follow notes what a check itself wrote, such as a report, so that it isn't
+// taken for a change to the setup that an earlier check failed in.
+func (s *Server) follow(dir string, r snap.Run) {
+	moved := false
+	for k, f := range s.fails {
+		if r.Code != "" && f.Run.Is == r.Was && f.Run.Is != r.Is && f.Run.Code == r.Code && config.Same(f.Dir, dir) {
+			f.Run.Is, moved = r.Is, true
+			s.fails[k] = f
+		}
+	}
+	if moved {
 		s.savePasses()
 	}
 }

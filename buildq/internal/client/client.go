@@ -380,7 +380,7 @@ func explain(j *server.Job, self string, seen bool, most int) (told bool) {
 		if j.Hidden != 0 {
 			what = fmt.Sprintf("the build in job %d failed with exit code %d, although the pipe after it returned 0.", j.ID, j.Hidden)
 		} else if j.Suspect {
-			what = fmt.Sprintf("job %d returned 0, but its full output says that tests failed.", j.ID)
+			what = fmt.Sprintf("job %d returned 0, but output that a pipe cut off names failed tests.", j.ID)
 		} else if j.State == server.Cancelled || j.State == server.Lost {
 			what = fmt.Sprintf("job %d was stopped before it finished.", j.ID)
 		}

@@ -150,6 +150,10 @@ func Explain(j *Job, command string, seen bool) (whole bool, text string) {
 	if _, err := os.Stat(fullPath(j.ID)); err == nil {
 		b, _ = Everything(j.ID, readEnough)
 		all, piped = string(b), true
+		if j.Suspect {
+			b, _ = tail(fullPath(j.ID), readEnough)
+			all = string(b)
+		}
 	}
 	if !piped && report.Short(own) {
 		return !seen, ""
@@ -175,9 +179,12 @@ func Explain(j *Job, command string, seen bool) (whole bool, text string) {
 }
 
 // failedTests names the tests that failed in a job, and says whether the names
-// are more than a guess.
-func failedTests(id int) (names []string, sure bool) {
+// are more than a guess. copied limits it to output from before a pipe.
+func failedTests(id int, copied bool) (names []string, sure bool) {
 	b, err := Everything(id, readEnough)
+	if copied {
+		b, err = tail(fullPath(id), readEnough)
+	}
 	if err != nil {
 		return nil, false
 	}
