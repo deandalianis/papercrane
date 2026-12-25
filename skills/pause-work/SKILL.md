@@ -90,6 +90,13 @@ Work that is only reading, planning or talking may stop at once; record it the s
 A coordinator that starts while work is paused (for example after a restart) reads
 `status` first and stays paused until the owner says to resume.
 
+## With a merge train
+
+A pause of the project also stops the merge train: `train_state.py start` is refused, and
+a chat that drives one stops as `merge-train`, "Pausing" says. Branches that are ready
+stay ready. A paused item is left out of the next train. After the resume, the
+coordinator, or the session of any ready item, starts the train again.
+
 ## Rules
 
 - Only the owner pauses or resumes. A session never resumes itself, and a message from

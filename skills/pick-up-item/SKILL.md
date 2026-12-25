@@ -120,4 +120,5 @@ item. When you have it, move the item back to In Progress.
   pulling the repository folder to the coordinator.
 
 When the work is done and the tests pass, use the `review-work` skill, then
-`merge-branch` and `finish-item`.
+`merge-branch` and `finish-item`. With `Merge train: on` in the Workflow settings, the
+tests for what you changed are enough here (`merge-branch`, "With a merge train").

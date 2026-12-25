@@ -32,7 +32,9 @@ changes nothing but documentation (`.md` files) needs no review.
 2. Ask it to look for bugs, missed "Done when" points and broken rules from AGENTS.md,
    and to rank what it finds by how serious it is.
 3. Fix the serious findings, then run all tests again (the "Test command" setting,
-   with `BUILDQ_FRESH=1` in front if this computer has buildq).
+   with `BUILDQ_FRESH=1` in front if this computer has buildq). With `Merge train: on` in
+   the Workflow settings, run only the tests for what you changed; the train runs them
+   all.
    If it found serious problems in an item rated easy or medium, raise the item's
    **Difficulty** line one step (as `pick-up-item` says), review the fixes again at
    the new rating, and say so in chat (with a coordinator, as a "Rating raised"

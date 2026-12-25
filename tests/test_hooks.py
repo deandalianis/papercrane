@@ -447,6 +447,20 @@ class HookProcessTest(unittest.TestCase):
         self.assertIn("Never push to main", out)
         self.assertNotIn("origin/main", out)
 
+    def test_session_start_explains_the_merge_train_only_when_on(self):
+        event = {"cwd": self.folder}
+        self.write_agents(AGENTS)
+        without = self.run_hook("session_start.py", event).stdout
+        self.assertNotIn("train", without.lower())
+        for value in ("off", "maybe"):
+            self.write_agents(AGENTS.replace("- No-test-run", "- Merge train: %s\n- No-test-run" % value))
+            self.assertEqual(self.run_hook("session_start.py", event).stdout, without)
+        self.write_agents(AGENTS.replace("- No-test-run", "- Merge train: on\n- No-test-run"))
+        out = self.run_hook("session_start.py", event).stdout
+        self.assertIn("Merge train: on", out)
+        self.assertIn(os.path.join(HOOKS, "train_state.py"), out)
+        self.assertIn("don't push to main", out)
+
     def test_session_start_names_missing_settings(self):
         self.write_agents("## Workflow settings\n\n- Owner: Dean\n")
         out = self.run_hook("session_start.py", {"cwd": self.folder}).stdout

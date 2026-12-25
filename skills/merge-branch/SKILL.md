@@ -14,6 +14,9 @@ run, every "Done when" point is met and any code changes have been reviewed
 When `<integration>` is not `main`, never push to `main`: the owner alone merges
 `<integration>` into it, and the git hook refuses such a push.
 
+If the Workflow settings say `Merge train: on`, follow "With a merge train" below
+instead of the steps, unless your branch changes only no-test-run files.
+
 ## Steps
 
 1. Commit your work.
@@ -58,6 +61,34 @@ pull in the same folder at once), bring the repository folder up to date: if it 
 If a test fails because of a change already on `<integration>` whose item is Done, create a fix
 item for it (`plan-in-plane`), put it in your item's "Blocked by" line and say so, so
 that someone owns the fix.
+
+## With a merge train
+
+Only when the Workflow settings say `Merge train: on`. You don't run all tests and you
+don't push: a train tests all ready branches together and pushes them (`merge-train`).
+
+1. Commit your work and run the tests for what you changed, as far as the test command
+   can run a part of them. AGENTS.md says how. Leave the full run to the train.
+2. Have code changes reviewed (`review-work`).
+3. Rebase as step 2 of "Steps" says. Review again only in the two cases that step 3
+   names, and run your own tests again if the rebase brought in new commits.
+4. Comment on the item, starting with "Ready to merge:", with everything the finishing
+   comment needs (`finish-item`, step 4) and how you checked each "Done when" point, so
+   that another chat can finish the item if yours is gone.
+5. Run `train_state.py ready` in your worktree, with `--session <your session id>` if you
+   know it. The rules at session start show its full path. If it refuses, do what it
+   says and run it again.
+6. If a coordinator started you, or a train is running, end your turn with the status
+   "Ready". Otherwise drive the train yourself (`merge-train`).
+
+After that, change nothing on the branch. If you must, run `withdraw` first and `ready`
+again afterwards: the train takes only the commit that was ready.
+
+When you hear that your branch is merged, go on with `finish-item`. If it was left out,
+rebase, fix what the train found, have the fix reviewed and start again at step 1.
+
+A branch that changes only no-test-run files does not wait for a train. Merge it
+yourself with the steps above. A train that is testing keeps its result.
 
 ## Changes that need no test run
 

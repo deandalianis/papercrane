@@ -96,6 +96,19 @@ integration branch into it by hand (for example by a pull request). Make sure th
 branch exists on `origin` before setting it, and ask the owner before making it the
 GitHub default branch.
 
+## Merge train
+
+`Merge train: on` makes finished branches wait for a train that merges, tests and pushes
+them together (`merge-train`). It helps when several items run at once and the full
+tests take long. Leave it `off` unless the owner asks for it. Before turning it on:
+
+- AGENTS.md should say how to run a part of the tests, since item sessions then leave
+  the full run to the train.
+- Check whether AGENTS.md already has train rules of its own ("Ready to push", a train
+  worktree, a `--train` option). Those win. Tell the owner, and leave the setting off
+  unless the owner wants to move to the plugin's train.
+- Let running items that already passed the full tests merge first.
+
 ## Strata commands
 
 The "Strata commands" setting lists the commands the local Strata model may run

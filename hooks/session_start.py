@@ -10,12 +10,22 @@ import sys
 
 from pause_state import notice_for as pause_notice
 from workflow_settings import (
-    STRATA_MODES, STRATA_SETTING, integration_branch, load_settings, missing_settings, plane_key, strata_commands,
-    strata_mode,
+    STRATA_MODES, STRATA_SETTING, integration_branch, load_settings, merge_train, missing_settings, plane_key,
+    strata_commands, strata_mode,
 )
 
 PAUSE_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pause_state.py")
 STRATA_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "strata_run.py")
+TRAIN_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "train_state.py")
+
+TRAIN_RULE = """
+Merge train: on. This replaces the merge rule above, except for a branch that changes
+only no-test-run files. Run only the tests for what you changed, never the full tests,
+and don't push to {integration}. After the review, mark the branch ready (merge-branch,
+"With a merge train"). One chat at a time merges all ready branches, runs the full tests
+once and pushes (merge-train). Its state is kept by:
+  python "{train_tool}" status | ready | withdraw | start | out | end
+"""
 
 STRATA_RULE = """
 Strata delegation: {mode}. Coding pieces may go to the local Strata model; use the
@@ -28,17 +38,17 @@ BUILDQ_RULE = """
 This computer has buildq, the queue for builds and tests. Put these in front of a test
 command when a skill says so (in PowerShell: $env:BUILDQ_FRESH=1; first):
   BUILDQ_FRESH=1   run it even if it already passed on the same code
-  BUILDQ_FIRST=1   go ahead of the jobs that wait (merge-branch only)
+  BUILDQ_FIRST=1   go ahead of the jobs that wait ({first} only)
 See what runs and waits:
   "{buildq}" status
 """
 
 
-def buildq_notice():
+def buildq_notice(first="merge-branch"):
     """How to use buildq, or "" on a computer without it."""
     installed = os.path.join(os.environ.get("LOCALAPPDATA") or "", "buildq", "bin", "buildq.exe")
     path = installed if os.path.isfile(installed) else shutil.which("buildq")
-    return BUILDQ_RULE.format(buildq=path.replace("\\", "/")) if path else ""
+    return BUILDQ_RULE.format(buildq=path.replace("\\", "/"), first=first) if path else ""
 
 
 def strata_notice(settings):
@@ -136,7 +146,10 @@ def main():
         integration=integration,
         main_rule=MAIN_RULE.format(integration=integration) if integration != "main" else "",
     )
-    text += buildq_notice()
+    train = merge_train(settings)
+    if train:
+        text += TRAIN_RULE.format(integration=integration, train_tool=TRAIN_TOOL)
+    text += buildq_notice("merge-train" if train else "merge-branch")
     text += strata_notice(settings)
     missing = missing_settings(settings)
     if missing:
