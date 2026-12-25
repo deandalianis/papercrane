@@ -134,7 +134,7 @@ def _locked(path, wait=10.0):
                     os.remove(lock)
                 continue
             if time.time() > deadline:
-                raise RuntimeError("the pause state is locked (%s)" % lock)
+                raise RuntimeError("the state file is locked, try again in a minute (%s)" % lock)
             time.sleep(0.1)
     try:
         yield

@@ -51,8 +51,10 @@ to `pause.json`. The file says who waits. Git says what is merged.
 
 - **The tool pushes, not the agent.** An agent in the middle of a turn doesn't hear that work was paused or a
   branch withdrawn, and its shell may be in another folder than it thinks. The tool pushes one named commit and
-  checks right before: nothing is paused, every branch in it is still wanted, it has no other commits, and it
-  is the tested commit or differs from it only in files that need no test run.
+  checks right before: nothing is paused, every branch in it is still wanted, it has no ordinary commits of its own,
+  and it is the tested commit or differs from it only in files that need no test run. That a commit was tested is the
+  agent's word; the tool only makes it say which one.
+- **Each train has an id.** Push, out and end must name it, so a driver that was replaced can't touch the new train.
 
 - **Merge commits, not rebased copies.** A rebased branch gets new commit ids, so
   `git merge-base --is-ancestor <branch>` and `git branch -d` would say it isn't merged. With merges the
@@ -63,7 +65,7 @@ to `pause.json`. The file says who waits. Git says what is merged.
 - **Two branches that change the same file** merge without a conflict and can still be wrong. The same goes for
   a branch and an earlier train. `start` names those files, and a fresh agent reviews them, as after a rebase today.
 - **Red stack.** First run the failed tests without any branch. If they fail there too, a fix item is made and
-  `end --blocked-by` keeps everything else out until it is merged. If no branch touches the failed test, one
+  `end --blocked-by` keeps everything else out until it is merged. Several fix items go in together. If no branch touches the failed test, one
   second run is allowed; if that is green, the test is flaky and gets its own item. Otherwise halve: a green half is
   pushed right away, a red one is halved again. The branch whose arrival turns the stack red is taken out and goes back to
   its session. A suspect that is clear from the failed tests is tried first.
@@ -72,7 +74,7 @@ to `pause.json`. The file says who waits. Git says what is merged.
 - **Pause.** While the project is paused, `start` and `push` are refused. A stack with a paused item can't be
   pushed. Nothing is lost, because a stack can always be built again.
 - **Crash.** The ready list is on disk and the stack is thrown away. A new driver takes over with
-  `start --take-over` after checking that the old chat is gone. Branches that were pushed before
+  `start --take-over <train>` after checking that the old chat is gone. Branches that were pushed before
   the crash are recognised by Git.
 - **Finished items.** The item's session finishes it when it hears that the branch is merged. If that
   session is gone, the driver or coordinator does, from the comment the item got when it became ready.
@@ -81,3 +83,6 @@ to `pause.json`. The file says who waits. Git says what is merged.
 
 Tests cover the settings, the state tool on real repositories, and that the session-start rules of a project
 without the setting are the same as before. A train with real agents has not been run.
+
+Known gaps: the tool does not notice a conflict that was solved by hand inside a merge, which the skill forbids. Without
+a coordinator, a train whose chat died waits until the next branch gets ready or somebody looks.

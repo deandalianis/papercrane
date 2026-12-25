@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HOOKS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks")
@@ -82,6 +83,14 @@ class TrainTest(unittest.TestCase):
         return tree
 
     def run_tool(self, folder, *args):
+        """Run the tool, naming the train and the tested commit unless the test does."""
+        args = list(args)
+        if args[0] in ("push", "out", "end") and "--train" not in args:
+            train = json.loads(subprocess.run([sys.executable, TOOL, "--cwd", folder, "status", "--json"],
+                                              capture_output=True, text=True, encoding="utf-8").stdout)["train"]
+            args += ["--train", train["id"]] if train else []
+        if args[0] == "push" and "--tested" not in args:
+            args += ["--tested", args[1]]
         return subprocess.run([sys.executable, TOOL, "--cwd", folder] + list(args),
                               capture_output=True, text=True, encoding="utf-8")
 
@@ -157,10 +166,10 @@ class TrainTest(unittest.TestCase):
         a, b = self.item(12), self.item(13)
         for tree in (a, b):
             self.ok(tree, "ready")
-        self.assertIn("start", self.refused(self.repo, "push", git(a, "rev-parse", "HEAD")))
+        self.assertIn("start", self.refused(self.repo, "push", git(a, "rev-parse", "HEAD"), "--train", "none"))
         self.ok(self.repo, "start")
         tested = self.stack()
-        self.assertIn("has DRY-12", self.ok(a, "withdraw"))
+        self.assertIn("stack again", self.ok(a, "withdraw"))
         self.assertIn("DRY-12", self.refused(self.repo, "push", tested))
         self.assertNotIn(git(a, "rev-parse", "HEAD"), self.ok(self.repo, "status"))
         pause_state.pause(self.repo, item="DRY-13")
@@ -214,6 +223,10 @@ class TrainTest(unittest.TestCase):
         error = self.refused(self.repo, "push", self.stack())
         self.assertIn("no merge commits here", error)
         self.assertIn("owner", error)
+        out = self.ok(self.repo, "end")
+        self.assertNotIn("A train can start", out)
+        self.assertIn("no merge commits here", self.refused(self.repo, "start"))
+        self.ok(self.repo, "start", "--anyway")
 
     def test_overlaps_are_named(self):
         a = self.item(12, files={"shared.txt": "one\n\n\n\n\n\nend\n"})
@@ -315,11 +328,119 @@ class TrainTest(unittest.TestCase):
         self.ok(self.repo, "start", "--session", "gone")
         self.ok(self.repo, "push", self.stack(12))
         # The driver died before `end`. The next one knows from Git what is in.
-        self.assertIn("--take-over", self.refused(self.repo, "start"))
-        out = self.ok(self.repo, "start", "--take-over", "--session", "new")
+        old = self.state()["train"]["id"]
+        self.assertIn("--take-over " + old, self.refused(self.repo, "start"))
+        out = self.ok(self.repo, "start", "--take-over", old, "--session", "new")
         self.assertIn("Merged: DRY-12", out)
         self.assertEqual([e["item"] for e in self.state()["train"]["stack"]], ["DRY-13"])
         self.assertIn("Merged: DRY-12", self.ok(self.repo, "end"))
+
+    def test_only_one_chat_takes_over(self):
+        a, b = self.item(12), self.item(13)
+        self.ok(a, "ready")
+        self.ok(b, "ready")
+        self.ok(self.repo, "start")
+        old = self.state()["train"]["id"]
+        self.ok(self.repo, "start", "--take-over", old)
+        tested, mine = self.stack(), self.state()["train"]["id"]
+        self.assertIn(mine, self.refused(self.repo, "start", "--take-over", old))
+        # The one that was replaced can't push or end anything any more.
+        self.assertIn("another chat", self.refused(self.repo, "push", tested, "--train", old))
+        self.assertIn("another chat", self.refused(self.repo, "end", "--train", old))
+        self.ok(self.repo, "push", tested, "--train", mine)
+
+    def test_a_dead_train_is_told_once_while_paused(self):
+        a, b = self.item(12), self.item(13)
+        self.ok(a, "ready")
+        self.ok(b, "ready")
+        self.ok(self.repo, "start")
+        self.ok(self.repo, "push", self.stack(12))
+        old = self.state()["train"]["id"]
+        pause_state.pause(self.repo)
+        done = self.run_tool(self.repo, "start", "--take-over", old)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("Merged: DRY-12", done.stdout)
+        self.assertIsNone(self.state()["train"])
+        self.assertNotIn("Merged: DRY-12.", self.run_tool(self.repo, "start").stdout)
+
+    def test_two_fixes_go_in_together(self):
+        a, b, c = self.item(12), self.item(20), self.item(21)
+        for tree in (a, b):
+            self.ok(tree, "ready")
+        self.ok(self.repo, "start")
+        self.ok(self.repo, "end", "--blocked-by", "DRY-20")
+        self.ok(self.repo, "start")
+        self.ok(self.repo, "end", "--blocked-by", "DRY-21")
+        # One of them alone would be red again.
+        error = self.refused(self.repo, "start")
+        self.assertIn("DRY-20 and DRY-21 are merged", error)
+        self.assertIn("--anyway", error)
+        self.ok(c, "ready")
+        self.ok(self.repo, "start")
+        self.assertEqual([e["item"] for e in self.state()["train"]["stack"]], ["DRY-20", "DRY-21"])
+        self.ok(self.repo, "push", self.stack())
+        self.assertIn("A train can start with DRY-12", self.ok(self.repo, "end"))
+
+    def test_ready_again_replaces_what_the_train_holds(self):
+        tree = self.item(12)
+        self.ok(tree, "ready")
+        self.ok(self.repo, "start")
+        tested = self.stack()
+        write(tree, "file12.txt", "fixed\n")
+        git(tree, "commit", "-qa", "--amend", "-m", "[DRY-12] Fixed")
+        self.assertIn("stack again", self.ok(tree, "ready"))
+        self.assertIn("DRY-12", self.refused(self.repo, "push", tested))
+
+    def test_a_branch_on_top_of_one_that_was_left_out(self):
+        a = self.item(13)
+        b = os.path.join(self.base, "repo-14")
+        git(self.repo, "worktree", "add", "-q", "-b", "dry-14-top", b, "dry-13-work")
+        write(b, "top.txt", "x")
+        git(b, "add", "-A")
+        git(b, "commit", "-qm", "[DRY-14] Top")
+        for tree in (a, b):
+            self.ok(tree, "ready")
+        self.ok(self.repo, "start")
+        self.ok(self.repo, "out", "DRY-13", "--why", "broken")
+        self.assertIn("DRY-14 is built on it", self.refused(self.repo, "push", self.stack(14)))
+        out = self.ok(self.repo, "end")
+        self.assertIn("DRY-14 is built on DRY-13", out)
+        self.assertNotIn("A train can start", out)
+
+    def test_a_slow_push_does_not_lose_a_branch(self):
+        """ready must work while the train pushes, and must not be overwritten."""
+        a, b = self.item(12), self.item(13)
+        self.ok(a, "ready")
+        self.ok(self.repo, "start")
+        hook = os.path.join(self.base, "origin.git", "hooks", "pre-receive")
+        write(self.base, "origin.git/hooks/pre-receive", "#!/bin/sh\nsleep 3\n")
+        os.chmod(hook, 0o755)
+        tested, train = self.stack(), self.state()["train"]["id"]
+        slow = subprocess.Popen([sys.executable, TOOL, "--cwd", self.repo, "push", tested, "--tested", tested, "--train", train],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        time.sleep(1.5)
+        start = time.time()
+        self.ok(b, "ready")
+        self.assertLess(time.time() - start, 1.4)
+        slow.communicate()
+        self.assertEqual(slow.returncode, 0)
+        self.assertEqual([e["item"] for e in self.state()["ready"]], ["DRY-13"])
+        self.assertIn("Merged: DRY-12", self.ok(self.repo, "end"))
+
+    def test_without_a_connection(self):
+        self.ok(self.item(12), "ready")
+        self.ok(self.repo, "start")
+        tested = self.stack()
+        os.rename(os.path.join(self.base, "origin.git"), os.path.join(self.base, "away.git"))
+        self.assertIn("reach", self.refused(self.repo, "push", tested))
+        os.rename(os.path.join(self.base, "away.git"), os.path.join(self.base, "origin.git"))
+        self.ok(self.repo, "push", tested)
+
+    def test_output_that_nobody_reads(self):
+        self.ok(self.item(12), "ready")
+        subprocess.run('"%s" "%s" --cwd "%s" start | true' % (sys.executable, TOOL, self.repo), shell=True,
+                       stderr=subprocess.DEVNULL)
+        self.assertIsNotNone(self.state()["train"])
 
     def test_the_integration_branch_itself_is_red(self):
         a, b = self.item(12), self.item(20)

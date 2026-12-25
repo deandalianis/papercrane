@@ -159,14 +159,16 @@ Only when the Workflow settings say `Merge train: on`. On every wake, after "Cle
    the `merge-train` skill. A coordinator started you.", and the model and effort of the
    "Merge train" row in model-and-effort.md. Never start a second one.
 3. If a train is running but its session is gone, start a new train session and tell it
-   that it may use `start --take-over`.
+   that it may use `start --take-over <train>`.
 4. For an item that was merged, check that its session went on with `finish-item`. If it
    did not, message it. If it is gone, start a session to finish the item from its
    "Ready to merge:" comment.
-5. For an item that was left out, or that must run `ready` again, check that its session
-   knows and works on it.
-6. If `status` says that nothing goes in until a fix item is merged, start that item next,
-   and tell the owner.
+5. While no train is running, check for each item that was left out, or that must run
+   `ready` again, that its session knows and works on it.
+6. If `status` says that nothing goes in until a fix item is merged, start that item next.
+   If it was cancelled, or the branch was repaired in another way, tell the next train
+   session to use `start --anyway`. If the remote refused a push, tell the owner and
+   start no train until the owner has changed something.
 
 Archive the train session when it says "Train finished". Pull as after any merge.
 

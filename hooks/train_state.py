@@ -6,11 +6,12 @@ worktree sees the same list and nothing in it is ever committed:
 
     {
       "ready":   [{"item", "branch", "commit", "since", "session"}, ...]   oldest first
-      "train":   null, or {"session", "since",
+      "train":   null, or {"id", "session", "since",
                   "stack": the entries it still wants, "taken": all it began with,
                   "merged": [...], "out": [...]}
       "out":     {"DRY-13": {"why", "at", "session", "commit"}}   left out of a train
-      "blocked": null, or {"by": "DRY-20", "at"}   the integration branch fails its own tests
+      "blocked": null, or {"by": ["DRY-20", ...]}   items that repair the integration branch
+                 or {"why": ...}                     a push that the remote refused
       "merged":  the last few merged entries
     }
 
@@ -20,10 +21,13 @@ merged when its commit is in origin/<integration branch>. So a crash loses nothi
     python train_state.py status [KEY-12] [--json]
     python train_state.py ready [KEY-12] [--session ID]     from the item's worktree
     python train_state.py withdraw [KEY-12]
-    python train_state.py start [--session ID] [--take-over] [--anyway]
-    python train_state.py out KEY-13 --why TEXT
-    python train_state.py push COMMIT [--tested COMMIT]
-    python train_state.py end [--blocked-by KEY-20]
+    python train_state.py start [--session ID] [--take-over TRAIN] [--anyway]
+    python train_state.py out KEY-13 --why TEXT --train TRAIN
+    python train_state.py push COMMIT --tested COMMIT --train TRAIN
+    python train_state.py end --train TRAIN [--blocked-by KEY-20]
+
+TRAIN is the id that start gave, so that a chat whose train was taken over can't
+push or end the one that replaced it.
 
 Exit codes: 0 done, 1 refused (the reason is on stderr), 2 not a Git repository,
 3 not pushed because the integration branch moved.
@@ -31,9 +35,11 @@ Exit codes: 0 done, 1 refused (the reason is on stderr), 2 not a Git repository,
 
 import argparse
 import contextlib
+import io
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -83,7 +89,7 @@ def load(cwd):
     if not isinstance(saved, dict):
         saved = {}
     train, out, blocked = saved.get("train"), saved.get("out"), saved.get("blocked")
-    if isinstance(train, dict) and entries(train.get("taken")):
+    if isinstance(train, dict) and entries(train.get("taken")) and isinstance(train.get("id"), str):
         train = dict(train, **{name: entries(train.get(name)) for name in ("stack", "taken", "merged", "out")})
     else:
         train = None
@@ -91,7 +97,8 @@ def load(cwd):
         "ready": entries(saved.get("ready")),
         "train": train,
         "out": {k: v for k, v in out.items() if isinstance(v, dict)} if isinstance(out, dict) else {},
-        "blocked": blocked if isinstance(blocked, dict) and blocked.get("by") else None,
+        "blocked": blocked if isinstance(blocked, dict) and (
+            blocked.get("why") or isinstance(blocked.get("by"), list) and blocked["by"]) else None,
         "merged": entries(saved.get("merged")),
     }
 
@@ -130,6 +137,12 @@ class Project:
         return (done.returncode == 0, done.stdout.decode("utf-8", "replace").strip("\n"),
                 done.stderr.decode("utf-8", "replace").strip())
 
+    def fetch(self):
+        """Ask the remote what is new. Never while the state is locked: it can take long."""
+        ok, _, error = self.git("fetch", "origin")
+        if not ok:
+            raise Refused("The remote can't be reached, so nothing was done. Try again later.\n%s" % error)
+
     def commit(self, name):
         ok, commit, _ = self.git("rev-parse", "--verify", "--quiet", name + "^{commit}")
         return commit if ok else None
@@ -166,19 +179,26 @@ def who(entry):
 
 
 def by(train):
-    return " since %s, %s" % (train.get("since", "?"), "in session " + train["session"] if train.get("session")
+    return " (%s) since %s, %s" % (train["id"], train.get("since", "?"), "in session " + train["session"] if train.get("session")
                               else "in a chat that did not give its session id")
 
 
 def settle(project, state):
-    """Move ready branches that are in the integration branch to merged; return them."""
-    done = [e for e in state["ready"] if project.merged(e["commit"])]
-    state["ready"] = [e for e in state["ready"] if e not in done]
+    """Move branches that are in the integration branch to merged; return them."""
+    known = {e["commit"] for e in state["merged"]}
+    done = []
+    for entry in state["ready"] + (state["train"]["taken"] if state["train"] else []):
+        if entry["commit"] not in known and project.merged(entry["commit"]):
+            known.add(entry["commit"])
+            done.append(entry)
+    state["ready"] = [e for e in state["ready"] if e["commit"] not in known]
     state["merged"] = (state["merged"] + [dict(e, at=now()) for e in done])[-KEEP_MERGED:]
     if state["train"]:
         state["train"]["merged"] += done
-    if state["blocked"] and any(e["item"] == state["blocked"]["by"] for e in done):
-        state["blocked"] = None
+    fixes = (state["blocked"] or {}).get("by")
+    if fixes:
+        fixes = [i for i in fixes if all(e["item"] != i for e in done)]
+        state["blocked"] = {"by": fixes} if fixes else None
     return done
 
 
@@ -198,19 +218,31 @@ def startable(project, state):
     """Return (the entries a train can stack now, why each other one can't)."""
     if project.paused():
         return [], ["The project is paused (pause-work), so no train starts until the owner resumes it."]
-    stack, notes, fix = [], [], (state["blocked"] or {}).get("by")
-    if fix:
-        notes.append("%s fails its own tests, so nothing else goes in until %s is merged." % (project.target, fix))
+    blocked = state["blocked"] or {}
+    lift = "If that is no longer so: start --anyway"
+    if blocked.get("why"):
+        return [], ["The remote refused the last push, and would again until the owner changes something:\n%s\n%s"
+                    % (blocked["why"], lift)]
+    stack, notes, fixes = [], [], blocked.get("by") or []
     for entry in state["ready"]:
         tip = project.tip(entry["branch"])
+        under = [i for i, left in state["out"].items() if left.get("commit") and project.has(entry["commit"], left["commit"])]
         if tip is None:
             notes.append("%s: its branch %s is gone." % (entry["item"], entry["branch"]))
         elif tip != entry["commit"]:
             notes.append("%s has new commits since it was ready. Its session must run ready again." % who(entry))
         elif project.paused(entry["item"]):
             notes.append("%s is paused." % entry["item"])
-        elif not fix or fix == entry["item"]:
+        elif under:
+            notes.append("%s is built on %s, which was left out." % (who(entry), " and ".join(under)))
+        elif not fixes or entry["item"] in fixes:
             stack.append(entry)
+    if fixes:
+        one = len(fixes) == 1
+        notes.append("%s fails its own tests, so nothing else goes in until %s %s merged. %s" % (
+            project.target, " and ".join(fixes), "is" if one else "are", lift))
+        if len(stack) < len(fixes):
+            stack = []  # a part of the fixes would only be red again
     return stack, notes
 
 
@@ -248,13 +280,14 @@ def ready(project, state, item, session):
         raise Refused("%s changes only files that need no test run, so it needs no train. Push it yourself "
                       "(merge-branch, step 4)." % branch)
     state["ready"] = [e for e in state["ready"] if e["item"] != mine]
+    drop(project, state, mine)
     state["ready"].append({"item": mine, "branch": branch, "commit": commit, "since": now(), "session": session})
     state["out"].pop(mine, None)
     print("%s is ready at %s." % (mine, commit[:10]))
     if state["train"]:
         print("A train is running%s. It looks for more ready branches before it stops.\nIf a coordinator started "
               "you, end your turn. Otherwise check that this chat still works. If it is gone, drive the train "
-              "yourself: start --take-over" % by(state["train"]))
+              "yourself: start --take-over %s" % (by(state["train"]), state["train"]["id"]))
     else:
         print("No train is running.")
 
@@ -263,43 +296,55 @@ def withdraw(project, state, item):
     item = item or item_of(current_branch(project.cwd), project.key)
     if not item:
         raise Refused("Say which item: withdraw %s-<number>" % (project.key or "KEY"))
-    known = item in state["out"] or any(e["item"] == item for e in state["ready"])
+    entry = next((e for e in state["ready"] if e["item"] == item), None)
+    if entry and project.merged(entry["commit"]):
+        raise Refused("%s is already merged, so it can't be withdrawn. Undo it with a new item." % item)
+    known = bool(entry) or item in state["out"]
     state["ready"] = [e for e in state["ready"] if e["item"] != item]
     state["out"].pop(item, None)
     print("%s is not ready any more." % item if known else "%s was not ready." % item)
-    if state["train"] and any(e["item"] == item for e in state["train"]["stack"]):
-        state["train"]["stack"] = [e for e in state["train"]["stack"] if e["item"] != item]
-        print("The train that is running%s has %s in its stack. It can't push that stack now, and has to stack "
-              "again without it. Tell it so." % (by(state["train"]), item))
+    drop(project, state, item)
+
+
+def drop(project, state, item):
+    """Take an item out of a running train, whose stack is then no longer good."""
+    train = state["train"]
+    if train and any(e["item"] == item and not project.merged(e["commit"]) for e in train["stack"]):
+        train["stack"] = [e for e in train["stack"] if e["item"] != item]
+        print("The train that is running%s had this branch of %s in its stack. It can't push that any more and has "
+              "to stack again without it. Tell it so." % (by(train), item))
 
 
 def start(project, state, session, take_over, anyway):
-    if not project.on:
-        raise Refused(OFF)
-    if state["train"] and not take_over:
+    """Return the exit code: a refusal must not undo what was found out before it."""
+    old = state["train"]
+    if old and take_over != old["id"]:
         raise Refused("A train is running%s. Leave it alone: it looks for more ready branches before it stops. "
-                      "Only if that chat is gone, use: start --take-over" % by(state["train"]))
-    old, state["train"] = state["train"] or {}, None
-    project.git("fetch", "origin")
-    done = old.get("merged", []) + settle(project, state)  # a chat that died told nobody
+                      "Only if that chat is gone, use: start --take-over %s" % (by(old), old["id"]))
+    found = settle(project, state)
+    done, left = (old["merged"], old["out"]) if old else (found, [])  # a chat that died told nobody
+    state["train"] = None
     if anyway:
         state["blocked"] = None
     stack, notes = startable(project, state)
     report_merged(project, done)
-    report_out(old.get("out", []))
+    report_out(left)
+    state["ready"] = [e for e in state["ready"] if project.tip(e["branch"])]
+    if not stack and (project.paused() or state["blocked"]):
+        sys.stderr.write("\n".join(notes) + "\n")
+        return 1
     for note in notes:
         print(note)
-    state["ready"] = [e for e in state["ready"] if project.tip(e["branch"])]
     if not stack:
-        if project.paused() or state["blocked"]:
-            raise Refused("\n".join(notes))
         print("No branch can go in now, so no train was started.")
-        return
-    state["train"] = {"session": session, "since": now(), "stack": list(stack), "taken": list(stack),
-                      "merged": done, "out": old.get("out", [])}
-    print("You drive the train. Stack these on %s, in this order:" % project.target)
+        return 0
+    state["train"] = {"id": secrets.token_hex(2), "session": session, "since": now(), "stack": list(stack),
+                      "taken": list(stack), "merged": done, "out": left}
+    print("You drive train %s. Name it in push, out and end: --train %s\nStack these on %s, in this order:" % (
+        state["train"]["id"], state["train"]["id"], project.target))
     show_stack(project, state)
     overlaps(project, stack)
+    return 0
 
 
 def show_stack(project, state):
@@ -327,72 +372,95 @@ def overlaps(project, stack):
             print("  and %d more" % (len(both) - 40))
 
 
-def leave_out(state, item, why):
+def driven(state, train):
+    """The running train, if it is the one the caller drives."""
+    if not state["train"]:
+        raise Refused("No train is running. Take it first: start")
+    if state["train"]["id"] != train:
+        raise Refused("Train %s is not running any more: another chat took over with train %s. Stop, and change "
+                      "nothing in its worktree." % (train, state["train"]["id"]))
+    return state["train"]
+
+
+def leave_out(state, item, why, train):
+    train = driven(state, train)
     entry = next((e for e in state["ready"] if e["item"] == item), None)
     if entry is None:
         raise Refused("%s is not ready, so there is nothing to leave out." % item)
     state["ready"].remove(entry)
     state["out"][item] = {"why": why, "at": now(), "session": entry.get("session", ""), "commit": entry["commit"]}
-    if state["train"]:
-        state["train"]["stack"] = [e for e in state["train"]["stack"] if e["item"] != item]
-        state["train"]["out"].append(dict(entry, why=why))
+    train["stack"] = [e for e in train["stack"] if e["item"] != item]
+    train["out"].append(dict(entry, why=why))
     print("%s is out of the train: %s" % (who(entry), why))
 
 
-def push(project, state, name, tested):
-    """Push a stack, unless something in it must not go in."""
-    train = state["train"]
-    if not train:
-        raise Refused("No train is running. Take it first: start")
+def check_stack(project, state, name, tested, train):
+    """Return (the commit, the items in it) if this stack may be pushed now."""
+    train = driven(state, train)
     if project.paused():
         raise Refused("The project is paused (pause-work). Push nothing. End the train: the branches stay ready.")
-    commit = project.commit(name)
-    if not commit:
-        raise Refused("%s is not a commit here." % name)
-    project.git("fetch", "origin")
+    commit, passed = project.commit(name), project.commit(tested)
+    for given, found in ((name, commit), (tested, passed)):
+        if not found:
+            raise Refused("%s is not a commit here." % given)
     if not project.has(commit, project.target):
-        raise Moved("Not pushed: %s has moved. Stack the same branches on it again. Then try\n  push <new commit> "
-                    "--tested %s\nwhich says whether the test run still counts." % (project.target, commit))
+        raise Moved(MOVED % (project.target, passed))
     inside = [e for e in train["taken"] if project.has(commit, e["commit"]) and not project.merged(e["commit"])]
     if not inside:
         raise Refused("%s holds none of the branches of this train." % name)
     for entry in inside:
         if entry not in train["stack"]:
-            raise Refused("%s was withdrawn or left out, but is in this stack. Stack again without it, and test."
-                          % entry["item"])
+            above = [e["item"] for e in train["stack"] if project.has(e["commit"], entry["commit"])]
+            raise Refused("%s was withdrawn or left out, but is in this stack. Stack again without it, and test.%s" % (
+                entry["item"], " %s is built on it, so leave that out too." % " and ".join(above) if above else ""))
         if project.paused(entry["item"]):
             raise Refused("%s is paused, but is in this stack. Stack again without it, and test." % entry["item"])
     extra = project.git("rev-list", "--no-merges", commit, "^" + project.target, *["^" + e["commit"] for e in inside])[1]
     if extra:
         raise Refused("The stack has commits that belong to none of its branches: %s" % " ".join(extra.split()[:5]))
-    if tested:
-        differ = project.tested(project.files(tested, commit)) if project.commit(tested) else [tested]
-        if differ:
-            raise Refused("The old test run doesn't count: this stack differs from the tested one in %s. Run the "
-                          "full tests on it, then push it without --tested." % ", ".join(differ[:10]))
+    differ = project.tested(project.files(passed, commit))
+    if differ:
+        raise Refused("The old test run doesn't count: this stack differs from the tested one in %s. Run the full "
+                      "tests on it, and then name it as the tested one." % ", ".join(differ[:10]))
+    return commit, [e["item"] for e in inside]
+
+
+MOVED = ("Not pushed: %s has moved. Stack the same branches on it again. Then try\n  push <new commit> --tested %s\n"
+         "which says whether the test run still counts.")
+
+
+def push(project, name, tested, train):
+    """Push a stack, unless something in it must not go in. The state is not locked meanwhile."""
+    project.fetch()
+    with editing(project.cwd) as state:
+        commit, items = check_stack(project, state, name, tested, train)
     before = project.commit(project.target)
     ok, _, error = project.git("push", "origin", "%s:refs/heads/%s" % (commit, project.integration))
     if not ok:
-        project.git("fetch", "origin")
+        project.fetch()
         if project.commit(project.target) != before:
-            raise Moved("Not pushed: %s has moved. Stack the same branches on it again. Then try\n  push <new commit> "
-                        "--tested %s" % (project.target, commit))
-        raise Refused("The remote refused the push:\n%s\nTrying again won't help. Tell the owner." % error)
-    settle(project, state)
-    print("Pushed %s to %s with %s." % (commit[:10], project.integration, ", ".join(e["item"] for e in inside)))
+            raise Moved(MOVED % (project.target, project.commit(tested)))
+        with editing(project.cwd) as state:
+            state["blocked"] = {"why": error}
+        raise Refused("The push was refused, by the remote or by a Git hook here:\n%s\nTrying again won't help. End "
+                      "the train and tell the owner. No train starts until then." % error)
+    with editing(project.cwd) as state:
+        settle(project, state)
+    print("Pushed %s to %s with %s." % (commit[:10], project.integration, ", ".join(items)))
 
 
-def end(project, state, session, blocked_by):
-    train = state["train"]
-    if train and session and train.get("session") and session != train["session"]:
-        raise Refused("This train is driven%s, not by you." % by(train))
-    project.git("fetch", "origin")
-    done = settle(project, state)
-    report_merged(project, train["merged"] if train else done)
-    report_out(train["out"] if train else [])
+def end(project, state, train, blocked_by):
+    if state["train"]:
+        train = driven(state, train)
+        settle(project, state)
+        report_merged(project, train["merged"])
+        report_out(train["out"])
+    else:
+        report_merged(project, settle(project, state))
     state["train"] = None
     if blocked_by:
-        state["blocked"] = {"by": blocked_by, "at": now()}
+        fixes = (state["blocked"] or {}).get("by") or []
+        state["blocked"] = {"by": fixes + [i for i in [blocked_by] if i not in fixes]}
     print("The train has ended.")
     can_start(project, state)
 
@@ -445,67 +513,83 @@ def describe_item(project, state, item):
         print("%s is not ready." % item)
 
 
-def main(argv=None):
+def parse(argv):
     parser = argparse.ArgumentParser(prog="train_state.py", description=__doc__.split("\n")[0])
     parser.add_argument("--cwd", default=os.getcwd(), help="a folder in the repository")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("status", "ready", "withdraw"):
-        sub.add_parser(name).add_argument("item", nargs="?")
-    sub.choices["status"].add_argument("--json", action="store_true")
-    for name in ("start", "end"):
+    for name in ("status", "ready", "withdraw", "start", "out", "push", "end"):
         sub.add_parser(name)
-    for name in ("ready", "start", "end"):
+    for name in ("status", "ready", "withdraw"):
+        sub.choices[name].add_argument("item", nargs="?")
+    for name in ("ready", "start"):
         sub.choices[name].add_argument("--session", default="", help="your session id")
-    sub.choices["start"].add_argument("--take-over", action="store_true", help="the chat that drove the train is gone")
-    sub.choices["start"].add_argument("--anyway", action="store_true",
-                                      help="the integration branch passes its tests again")
+    for name in ("out", "push"):
+        sub.choices[name].add_argument("--train", required=True, help="the id that start gave")
+    sub.choices["status"].add_argument("--json", action="store_true")
+    sub.choices["start"].add_argument("--take-over", metavar="TRAIN", help="the chat that drove this train is gone")
+    sub.choices["start"].add_argument("--anyway", action="store_true", help="what blocked the trains is repaired")
+    sub.choices["out"].add_argument("item")
+    sub.choices["out"].add_argument("--why", required=True)
+    sub.choices["push"].add_argument("commit", help="the stack to push")
+    sub.choices["push"].add_argument("--tested", required=True, metavar="COMMIT", help="the stack that passed all tests")
+    sub.choices["end"].add_argument("--train", default="", help="the id that start gave")
     sub.choices["end"].add_argument("--blocked-by", metavar="ITEM",
                                     help="the integration branch fails its own tests until this item is merged")
-    p = sub.add_parser("out")
-    p.add_argument("item")
-    p.add_argument("--why", required=True)
-    p = sub.add_parser("push")
-    p.add_argument("commit", help="the stack that passed all tests")
-    p.add_argument("--tested", metavar="COMMIT", help="the stack that was tested, if this one was not")
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def run(project, args):
+    def named(text):
+        return (item_of(text, project.key) or text.upper()) if text else None
+
+    if args.command == "status":
+        state = load(project.cwd)
+        if args.json:
+            print(json.dumps(state, indent=2, sort_keys=True))
+        else:
+            describe(project, state, named(args.item))
+        return 0
+    if not project.on and args.command in ("ready", "start"):
+        raise Refused(OFF)
+    if args.command == "push":
+        push(project, args.commit, args.tested, args.train)
+        return 0
+    if args.command in ("start", "end"):
+        project.fetch()
+    with editing(project.cwd) as state:
+        if args.command == "ready":
+            ready(project, state, named(args.item), args.session)
+        elif args.command == "withdraw":
+            withdraw(project, state, named(args.item))
+        elif args.command == "start":
+            return start(project, state, args.session, args.take_over, args.anyway)
+        elif args.command == "out":
+            leave_out(state, named(args.item), args.why, args.train)
+        else:
+            end(project, state, args.train, named(args.blocked_by))
+    return 0
+
+
+def main(argv=None):
+    args = parse(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     if store_path(args.cwd) is None:
         sys.stderr.write("Not in a Git repository: %s\n" % args.cwd)
         return 2
-    project = Project(args.cwd)
-
-    def named(text):
-        return (item_of(text, project.key) or text.upper()) if text else None
-
+    # Print only after the state is saved: whoever reads this may stop early.
+    text, code, problem = io.StringIO(), 0, ""
     try:
-        if args.command == "status":
-            state = load(args.cwd)
-            if args.json:
-                print(json.dumps(state, indent=2, sort_keys=True))
-            else:
-                describe(project, state, named(args.item))
-            return 0
-        if not project.on and args.command in ("ready", "start"):
-            raise Refused(OFF)
-        with editing(args.cwd) as state:
-            if args.command == "ready":
-                ready(project, state, named(args.item), args.session)
-            elif args.command == "withdraw":
-                withdraw(project, state, named(args.item))
-            elif args.command == "start":
-                start(project, state, args.session, args.take_over, args.anyway)
-            elif args.command == "out":
-                leave_out(state, named(args.item), args.why)
-            elif args.command == "push":
-                push(project, state, args.commit, args.tested)
-            else:
-                end(project, state, args.session, named(args.blocked_by))
-        return 0
+        with contextlib.redirect_stdout(text):
+            code = run(Project(args.cwd), args)
     except (Refused, RuntimeError) as error:
-        sys.stderr.write("%s\n" % error)
-        return 3 if isinstance(error, Moved) else 1
+        code, problem = 3 if isinstance(error, Moved) else 1, "%s\n" % error
+    with contextlib.suppress(OSError):
+        sys.stdout.write(text.getvalue())
+        sys.stdout.flush()
+    sys.stderr.write(problem)
+    return code
 
 
 if __name__ == "__main__":

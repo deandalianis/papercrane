@@ -19,11 +19,14 @@ start show its full path. Run it from the repository folder or any worktree:
 ```
 python "<plugin>/hooks/train_state.py" status [KEY-12]
 python "<plugin>/hooks/train_state.py" ready | withdraw [KEY-12]
-python "<plugin>/hooks/train_state.py" start [--session <your session id>] [--take-over] [--anyway]
-python "<plugin>/hooks/train_state.py" out KEY-13 --why "<what went wrong>"
-python "<plugin>/hooks/train_state.py" push <commit> [--tested <commit>]
-python "<plugin>/hooks/train_state.py" end [--blocked-by KEY-20]
+python "<plugin>/hooks/train_state.py" start [--session <your session id>] [--take-over <train>] [--anyway]
+python "<plugin>/hooks/train_state.py" out KEY-13 --why "<what went wrong>" --train <train>
+python "<plugin>/hooks/train_state.py" --cwd ../<repo-folder>-train push <commit> --tested <commit> --train <train>
+python "<plugin>/hooks/train_state.py" end --train <train> [--blocked-by KEY-20]
 ```
+
+`<train>` is the id that `start` gives you. If the tool says that another chat took over,
+stop at once and change nothing in the train's worktree.
 
 ## Who drives
 
@@ -41,11 +44,13 @@ You change no item's code. You merge, test, push and say what happened.
 Your shell may not stay in a folder outside your own, so every Git command below names the
 train's worktree with `-C`. Run them from the repository folder.
 
-1. **Take the train** with `train_state.py start --session <your session id>`. It lists the
-   branches to stack, each with the exact commit to merge, and the files that need a
-   review (step 4). It may also print:
+1. **Take the train** with `train_state.py start --session <your session id>`. It gives the
+   train's id and lists the branches to stack, each with the exact commit to merge, and
+   the files that need a review (step 4). It may also print:
    - "Merged:" or "Left out:" lines, from a train that died. Do step 7 for each of them now.
    - A branch that must run `ready` again. Tell its session.
+
+   - Why no train can start. Tell the owner if something has to be changed or repaired.
 
    If no train was started, end your turn after that.
 2. **Clear the train's worktree**, `../<repo-folder>-train`. It is on no branch and stays for
@@ -80,7 +85,7 @@ train's worktree with `-C`. Run them from the repository folder.
 
    ```
    git -C ../<repo-folder>-train merge --abort
-   python "<plugin>/hooks/train_state.py" out KEY-13 --why "conflict with KEY-12 in <files>"
+   python "<plugin>/hooks/train_state.py" out KEY-13 --why "conflict with KEY-12 in <files>" --train <train>
    ```
 
    Then note the commit you are about to test:
@@ -97,23 +102,24 @@ train's worktree with `-C`. Run them from the repository folder.
    the `cd`: `cd ../<repo-folder>-train && <test command>`. If the session rules say this
    computer has buildq, put `BUILDQ_FRESH=1 BUILDQ_FIRST=1` in front of the test command,
    here and in every other full run of the train. If a branch changed which packages are
-   needed, install them first.
+   needed, install them first. If a failure looks like old build output, delete that with
+   `git -C ../<repo-folder>-train clean -fdX` and test again.
    - Exit code 75: not finished. Run the wait command it prints.
    - Exit code 2: the tests could not start. Fix the cause and run them again. If
      `<integration>` alone starts fine, a branch broke it: see "When the stack is red".
    - Exit code 1: see "When the stack is red".
-6. **Push** the commit that passed, never another one:
+6. **Push** the commit that passed all tests, never another one:
 
    ```
-   python "<plugin>/hooks/train_state.py" push <tested commit>
+   python "<plugin>/hooks/train_state.py" --cwd ../<repo-folder>-train push <commit> --tested <commit> --train <train>
    ```
 
    Never push with Git yourself. The tool refuses when work was paused or a branch was
    withdrawn in the meantime, and says what to do. Exit code 3 means that `<integration>`
-   moved: do steps 2 and 3 again with the same branches, then run `push <new commit>
-   --tested <tested commit>`. It pushes if only files that need no test run differ.
-   Otherwise it says so, and you test again.
-7. **End** with `train_state.py end`, and only now tell the sessions
+   moved: do steps 2 and 3 again with the same branches, then push the new commit with
+   the old one as `--tested`. That works if only files that need no test run differ.
+   Otherwise the tool says so. Then test the new commit in full before you name it as tested.
+7. **End** with `train_state.py end --train <train>`, and only now tell the sessions
    (`mcp__ccd_session_mgmt__send_message`):
    - For each "Merged:" line: "KEY-12 is merged into `<integration>`. Finish it with
      finish-item." If that session is gone, finish the item yourself with `finish-item`,
@@ -132,10 +138,16 @@ train's worktree with `-C`. Run them from the repository folder.
 Find the branch that broke it. Every stack you push has passed the full tests as it is.
 
 1. **Is it `<integration>` itself?** Clear the worktree (step 2) and run only the failed
-   tests there, or all if they can't be run alone. If they fail without any branch, create
-   a fix item (`plan-in-plane`), tell the owner, and run `end --blocked-by <fix item>`.
-   Until that item is merged, the next trains take only its branch. `start --anyway` lifts
-   this if `<integration>` was repaired in another way.
+   tests there, or all if they can't be run alone. A test that does not exist there says
+   nothing: it came with a branch. If they fail without any branch:
+   - No fix item for them exists: create one (`plan-in-plane`), tell the owner, and run
+     `end --train <train> --blocked-by <fix item>`. Until it is merged, trains take only
+     its branch. With several fix items, they go in together.
+   - This train carries the fix for them: the fix is not good enough. Take it out, as step 6
+     says, so that its session extends it.
+
+   If `<integration>` was repaired in another way, or the fix item was cancelled,
+   `start --anyway` lifts the block.
 2. **Is the test flaky?** Only if no branch touches the failed tests or the code they test,
    run the same stack once more. If it passes, create an item for the flaky test, say so,
    and push. If it fails again, go on.
@@ -149,13 +161,13 @@ Find the branch that broke it. Every stack you push has passed the full tests as
 
    The branch whose arrival turns a green stack red is the one, even if it is only wrong
    together with another.
-6. **Take it out** with `out KEY-13 --why "<failed tests>, log: <command>"`. If some of the
+6. **Take it out** with `out KEY-13 --why "<failed tests>, log: <command>" --train <train>`. If some of the
    other branches are not pushed yet, stack them and go on at step 5 of "Steps".
 
 ## Pausing
 
 While the project is paused, `start` and `push` are refused. If the owner pauses while you
-drive, a running test may end. Then run `train_state.py end` and say what you had tested.
+drive, a running test may end. Then run `end` and say what you had tested.
 The branches stay ready, and the next train builds the stack again. If only one item is
 paused, or withdrawn, stack again without it and test.
 
@@ -163,5 +175,5 @@ paused, or withdrawn, stack again without it and test.
 
 `status` shows a train that nobody drives any more. Check that its session is really gone
 (`mcp__ccd_session_mgmt__list_sessions`, or ask the owner), then use
-`start --take-over`. Never go on with a half-built stack: step 2 throws it away.
+`start --take-over <train>` with the id that `status` shows. Never go on with a half-built stack: step 2 throws it away.
 Branches that were already pushed show up as "Merged:", because the tool asks Git.
