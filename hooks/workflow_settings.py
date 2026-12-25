@@ -5,6 +5,7 @@ section. Each setting is a bullet line: "- Name: value". The file is read as UTF
 (a byte-order mark is ignored, and bytes that are not UTF-8 are replaced, never fatal).
 """
 
+import fnmatch
 import os
 import re
 
@@ -138,3 +139,20 @@ def plane_key(settings):
     """
     match = re.search(r"[A-Za-z0-9]+", settings.get("Plane project", ""))
     return match.group().upper() if match else ""
+
+
+TRAIN_SETTING = "Merge train"
+
+
+def merge_train(settings):
+    """Whether finished branches are merged by a merge train: only when set to on."""
+    match = re.match(r"\W*([A-Za-z]+)", (settings or {}).get(TRAIN_SETTING, ""))
+    return bool(match) and match.group(1).lower() == "on"
+
+
+def no_test_run(settings, files):
+    """Whether every one of files matches the "No-test-run files" setting."""
+    value = settings.get("No-test-run files", "")
+    patterns = re.findall(r"`([^`]+)`", value) or [p.strip() for p in value.split(",") if p.strip()]
+    return bool(files) and bool(patterns) and all(
+        any(fnmatch.fnmatch(f, p) for p in patterns) for f in files)
