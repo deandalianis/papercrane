@@ -26,7 +26,8 @@ type Failure struct {
 	Test   bool // a test with a name, not a build error
 	Weak   bool // a guess from a general pattern
 	Detail []string
-	end    int // the line after what is shown of it
+	end    int  // the line after what is shown of it
+	golang bool // its package comes later in the log
 }
 
 // A rule recognises one kind of failure in the output of one tool.
@@ -38,7 +39,9 @@ type rule struct {
 	test  bool
 	weak  bool
 	tail  bool // the end of the detail says the most
-	most  int  // lines of detail, if fewer than usual
+	code  bool // a compiler shows the line of code below it
+	last  bool // the line that ends it says the most
+	under bool // only if a line of dashes follows
 }
 
 func re(s string) *regexp.Regexp { return regexp.MustCompile(s) }
@@ -50,10 +53,10 @@ var rules = []rule{
 	// pytest: one block per failure, then a summary with the full names.
 	{hint: "___", start: re(`^_{3,} (ERROR collecting .+?) _{3,}$`), end: re(`^_{3,} .* _{3,}$|^={3,}`), keep: re(`^E  |^\S+:\d+: `)},
 	{hint: "___", start: re(`^_{3,} (?:ERROR at (?:setup|teardown) of )?(.+?) _{3,}$`), end: re(`^_{3,} .* _{3,}$|^={3,}`), keep: re(`^[>E]  |^\S+:\d+: `), test: true},
-	{hint: ".py", start: re(`^(?:FAILED|ERROR) (\S+\.py::.*?)(?: - .*)?$`), test: true},
+	{hint: ".py", start: re(`^(?:FAILED|ERROR) (\S+\.py::[^\[\s]+(?:\[.*?\])?)(?: - .*)?$`), test: true},
 	{hint: ".py", start: re(`^(ERROR \S+\.py)(?: - .*)?$`)},
 	// Python's unittest.
-	{hint: ": ", start: re(`^(?:FAIL|ERROR): (\S+ \(.+)$`), end: re(`^[=-]{50,}$`), test: true, tail: true},
+	{hint: ": ", start: re(`^(?:FAIL|ERROR): (\S+ \(.+)$`), end: re(`^[=-]{50,}$`), test: true, tail: true, under: true},
 	// Jest.
 	{hint: "● ", start: re(`^\s+● (.+)$`), end: re(`^(?:Test Suites:|FAIL |PASS |Summary of all)`), test: true},
 	// Vitest. A suite that couldn't be loaded has no " > ".
@@ -69,6 +72,8 @@ var rules = []rule{
 	// dotnet test.
 	{hint: "Failed ", start: re(`^\s*Failed (\S.*) \[[^\]]*\d ?(?:ms|s|m|h)[^\]]*\]$`), end: re(`^\s*(?:Passed|Skipped) \S|^(?:Failed!|Passed!|Results File|Total tests|Test Run)|^\[xUnit`), test: true},
 	{hint: "[FAIL]", start: re(`^\[xUnit\.net [\d:.]+\]\s+(.+?) \[FAIL\]$`), test: true},
+	// GoogleTest.
+	{hint: "[  FAILED  ] ", start: re(`^\[  FAILED  \] ([^\s,]+\.[^\s,]+)(?:, where .*?)?(?: \(\d+ ms\))?$`), test: true},
 	// CTest.
 	{hint: "***", start: re(`^\s*\d+/\d+ Test\s+#\d+: (.+?) \.{2,}[^*]*\*\*\*(?:Failed|Exception|Timeout|Not Run)`), end: re(`^\s+Start\s+\d+: |^\s*\d+/\d+ Test\s|^\d+% tests passed`), test: true},
 	{hint: " - ", start: re(`^\t\s*\d+ - (\S+) \((?:Failed|SEGFAULT|Timeout|Not Run|Subprocess|ILLEGAL|NUMERICAL|OTHER)`), test: true},
@@ -76,18 +81,18 @@ var rules = []rule{
 	{hint: "not ok ", start: re(`^\s*not ok \d+ - (.+?)$`), end: re(`^\s*\.\.\.$|^\s*(?:not )?ok \d`), keep: re(`^\s*(?:error|expected|actual|location|failureType|message|at):`), test: true},
 
 	// Compilers and linters.
-	{hint: "error", start: re(`^(error(?:\[E\d+\])?: .+)$`), end: re(`^\s*$`)}, // rustc
-	{hint: "e: ", start: re(`^e: (.+)$`)},                                      // kotlinc
-	{hint: "error", start: re(`^\s*((?:\S.*)?\S:\d+(?::\d+)?: (?:fatal )?error: .+)$`), end: re(`^\s*$|^\s*\d+ errors?$|^\S*make|^ninja|^\[`), most: 5}, // javac, gcc, clang
-	{hint: "error", start: re(`^\s*(\S.*\(\d+(?:,\d+)*\)\s?: (?:fatal )?error(?: \w+)?\s?: .+?)(?: \[[^\]]+proj\])?$`)},                                 // msbuild, tsc, MSVC
-	{hint: "error", start: re(`^\s*(\S+\s?: (?:fatal )?error (?:LNK|MSB|CS|NU|NETSDK|C)\d+\s?: .+?)(?: \[[^\]]+proj\])?$`)},                             // msbuild without a line
-	{hint: "- error", start: re(`^(\S+:\d+:\d+ - error .+)$`), end: re(`^\S`)},                                                                          // tsc for people
-	{hint: " error ", start: re(`^\s+(\d+:\d+\s+error\s+.+)$`)},                                                                                         // eslint
-	{hint: "CMake Error", start: re(`^(CMake Error.*)$`), end: re(`^\S`)},                                                                               //
-	{hint: "SCRIPT ERROR: ", start: re(`^(?:USER )?(SCRIPT ERROR: .+)$`), end: re(`^\S|^\s+GDScript backtrace|^\s+\S+ > .* FAILED`)},                    // Godot
+	{hint: "error", start: re(`^(error(?:\[E\d+\])?: .+)$`), end: re(`^\s*$`)},                                                         // rustc
+	{hint: "e: ", start: re(`^e: (.+)$`)},                                                                                              // kotlinc
+	{hint: "error", start: re(`^\s*((?:\S.*)?\S:\d+(?::\d+)?: (?:fatal )?error: .+)$`), end: re(`^\s*$|^\s*\d+ errors?$`), code: true}, // javac, gcc, clang
+	{hint: "error", start: re(`^\s*(\S.*\(\d+(?:,\d+)*\)\s?: (?:fatal )?error(?: \w+)?\s?: .+?)(?: \[[^\]]+proj\])?$`)},                // msbuild, tsc, MSVC
+	{hint: "error", start: re(`^\s*(\S+\s?: (?:fatal )?error (?:LNK|MSB|CS|NU|NETSDK|C)\d+\s?: .+?)(?: \[[^\]]+proj\])?$`)},            // msbuild without a line
+	{hint: "- error", start: re(`^(\S+:\d+:\d+ - error .+)$`), end: re(`^\S`)},                                                         // tsc for people
+	{hint: " error ", start: re(`^\s+(\d+:\d+\s+error\s+.+)$`)},                                                                        // eslint
+	{hint: "CMake Error", start: re(`^(CMake Error.*)$`), end: re(`^\S`)},                                                              //
+	{hint: "SCRIPT ERROR: ", start: re(`^(?:USER )?(SCRIPT ERROR: .+)$`), end: re(`^\S|^\s+GDScript backtrace|^\s+\S+ > .* FAILED`)},   // Godot
 
 	// General signs of trouble, for output nothing above knows.
-	{hint: "Traceback", start: re(`^(Traceback \(most recent call last\):)$`), end: re(`^\s*$`), tail: true, weak: true},
+	{hint: "Traceback", start: re(`^(Traceback \(most recent call last\):)$`), end: re(`^\S`), tail: true, last: true, weak: true},
 	{hint: ": ", start: re(`^((?:panic|fatal error|fatal|Unhandled exception)(?: at .*)?: .+)$`), end: re(`^\s*$`), weak: true},
 	{hint: "Exception in thread", start: re(`^(Exception in thread .+)$`), end: re(`^\S`), weak: true},
 	{hint: "FAIL", start: re(`^\s*(?:\[\s*FAIL(?:ED)?\s*\]:?|FAIL(?:ED)?:?)\s+(\S.*)$`), end: re(`^\S|^\s*$`), test: true, weak: true},
@@ -100,10 +105,17 @@ var (
 	dashes   = re(`^[-=]{20,}$`)
 	took     = re(`\s*[\[(]?\s*(?:<\s*)?\d+(?:[.,]\d+)?\s*(?:ms|s|sec|m|min)\s*[\])]?$`)
 	jestFile = re(`^FAIL\s+(?:\S+\s+)?(\S+\.\w+)`)
+	// Go and GoogleTest print a test's messages before they say it failed.
+	started   = re(`^(?:=== (?:RUN|CONT|NAME)\s+|\[ RUN      \] )(\S+)`)
+	goPackage = re(`^FAIL\t(\S+)\t`)
+	// pnpm, turbo and docker put the package in front of every line.
+	prefix = re(`^(?:[\w@./-]+ [\w:-]+: |[\w@./-]+:[\w:-]+: |#\d+ [\d.]+ )`)
 	// Lines that count failures or name a build step, not a test.
 	notNames = re(`(?i)^(?:>|\(|\d+$|\d+ |build\b|test session|tests?\b.*\b(?:run|failed)|errors?=|failures?=)|\b(?:tests?|suites?|checks?)$|\t|^[,:]`)
-	// Rust and jest repeat what was already said.
-	repeats = re(`^error: (?:could not compile|test failed|aborting due|\d+ targets? failed|build failed)|^(?:Console|Test suite failed to run)$`)
+	// Cargo repeats what was already said, and jest shows the console this way.
+	repeats = re(`^error: (?:could not compile|test failed|aborting due|\d+ targets? failed|build failed)|^Console$`)
+	// The line that says what went wrong, in a long detail.
+	focus = re(`(?i)panicked at|\b(?:assert\w*|expected|error|exception|fail(?:ed|ure))\b`)
 	// Frames inside test libraries and runtimes.
 	frames = re(`^\s*at (?:app//|java\.base/|platform//)?(?:org\.junit|junit\.|org\.opentest4j|org\.assertj|org\.hamcrest|org\.gradle|java\.|jdk\.|sun\.|kotlin\.|System\.|Xunit\.|NUnit\.|Microsoft\.)|^\s*at .*(?:[\\/]node_modules[\\/]|\(?node:internal)|^\s*\[\d+\] .*addons/gdUnit4`)
 )
@@ -124,10 +136,15 @@ func lines(text string) []string {
 	return out
 }
 
-func match(line string) (*rule, string) {
-	for i := range rules {
-		r := &rules[i]
-		if !strings.Contains(line, r.hint) || len(line) > 4000 {
+// match finds the rule for line i, and the name in it.
+func match(ls []string, i int) (*rule, string) {
+	line := ls[i]
+	if len(line) > 4000 {
+		return nil, ""
+	}
+	for k := range rules {
+		r := &rules[k]
+		if !strings.Contains(line, r.hint) || r.under && (i+1 >= len(ls) || !dashes.MatchString(ls[i+1])) {
 			continue
 		}
 		if m := r.start.FindStringSubmatch(line); m != nil {
@@ -141,39 +158,90 @@ func match(line string) (*rule, string) {
 func Parse(text string) []Failure { return parse(lines(text)) }
 
 func parse(ls []string) []Failure {
+	found := scan(ls)
+	for _, f := range found {
+		if !f.Weak {
+			return found
+		}
+	}
+	// Perhaps every line starts with the package it comes from.
+	cut, n := make([]string, len(ls)), 0
+	for i, l := range ls {
+		if m := prefix.FindString(l); m != "" {
+			l, n = l[len(m):], n+1
+		}
+		cut[i] = l
+	}
+	if n > 0 {
+		for _, f := range scan(cut) {
+			if !f.Weak {
+				return scan(cut)
+			}
+		}
+	}
+	return found
+}
+
+func scan(ls []string) []Failure {
 	var found []Failure
 	file, head := "", "" // the file jest reports on, and the last line that wasn't indented
+	said, test := map[string][]string{}, ""
+	unnamed := 0 // Go tests from here on don't have their package yet
 	for i := 0; i < len(ls); {
 		l := ls[i]
 		if m := jestFile.FindStringSubmatch(l); m != nil {
 			file = m[1]
 		}
-		r, name := match(l)
+		if m := goPackage.FindStringSubmatch(l); m != nil {
+			for ; unnamed < len(found); unnamed++ {
+				if found[unnamed].golang {
+					found[unnamed].Name = m[1] + ": " + found[unnamed].Name
+				}
+			}
+		}
+		r, name := match(ls, i)
 		if r == nil {
+			if m := started.FindStringSubmatch(l); m != nil {
+				test = m[1]
+				delete(said, test)
+			} else if test != "" && len(said[test]) < 200 {
+				said[test] = append(said[test], l)
+			}
 			if l != "" && l[0] != ' ' && l[0] != '\t' {
 				head = l
 			}
 			i++
 			continue
 		}
-		f := Failure{Name: name, Test: r.test, Weak: r.weak}
+		test = ""
+		f := Failure{Name: name, Test: r.test, Weak: r.weak, golang: r.hint == "--- FAIL: "}
 		j := i + 1
 		if r.end != nil {
 			if j < len(ls) && dashes.MatchString(ls[j]) {
 				j++
 			}
 			from := j
-			for j < len(ls) && !r.end.MatchString(ls[j]) && (r.most == 0 || j < from+r.most) {
-				if n, _ := match(ls[j]); n != nil && !n.weak && (n.test || !r.test) {
+			for j < len(ls) && !r.end.MatchString(ls[j]) {
+				if r.code && ls[j] == strings.TrimLeft(ls[j], " \t") && (j+1 >= len(ls) || strings.TrimSpace(ls[j+1]) != "^") {
+					break
+				}
+				if n, _ := match(ls, j); n != nil && !n.weak && (n.test || !r.test) {
 					break
 				}
 				j++
 			}
-			var seen int
-			f.Detail, seen = detail(ls[from:j], r)
-			f.end = from + seen
-		} else {
-			f.end = j
+			if r.last && j < len(ls) {
+				j++
+			}
+			seen := 0
+			if f.Detail, seen = detail(ls[from:j], r); len(f.Detail) > 0 {
+				f.end = from + seen
+			}
+		}
+		if before := said[name]; len(f.Detail) == 0 && len(before) > 0 && r.test {
+			f.Detail, _ = detail(before, r)
+			f.end = i + 1
+			delete(said, name)
 		}
 		switch {
 		case r.hint == "● ":
@@ -184,6 +252,9 @@ func parse(ls []string) []Failure {
 			}
 		case r.hint == " error " && head != "":
 			f.Name = head + ":" + strings.Join(strings.Fields(name), " ")
+		case r.hint == "Traceback" && len(f.Detail) > 0:
+			last := len(f.Detail) - 1
+			f.Name, f.Detail = f.Detail[last], f.Detail[max(0, last-4):last]
 		case r.hint == "not ok ":
 			d := strings.Join(f.Detail, "\n")
 			if strings.Contains(name, "# SKIP") || strings.Contains(name, "# TODO") || strings.Contains(d, "subtestsFailed") {
@@ -217,13 +288,24 @@ func detail(ls []string, r *rule) ([]string, int) {
 	if len(out) == 0 && r.keep != nil {
 		pick(nil)
 	}
-	if n := len(out); n > maxDetail && r.tail {
-		out, at = out[n-maxDetail:], at[n-maxDetail:]
-	} else if n > maxDetail {
-		out, at = out[:maxDetail], at[:maxDetail]
+	if len(out) == 0 {
+		return nil, 0
 	}
-	if len(at) == 0 {
-		return nil, len(ls)
+	if n := len(out); n > maxDetail {
+		from := 0
+		if r.tail {
+			from = n - maxDetail
+		} else {
+			// Whatever a test printed comes before what went wrong.
+			for i, l := range out {
+				if focus.MatchString(l) {
+					from = i
+					break
+				}
+			}
+		}
+		to := min(n, from+maxDetail)
+		out, at = out[from:to], at[from:to]
 	}
 	return dedent(out), at[len(at)-1]
 }
@@ -240,65 +322,90 @@ func dedent(ls []string) []string {
 			same = same[:len(same)-1]
 		}
 	}
+	out := make([]string, len(ls))
 	for i := range ls {
-		ls[i] = ls[i][len(same):]
+		out[i] = ls[i][len(same):]
 	}
-	return ls
+	return out
 }
 
 // tidy joins what a log says twice about the same failure.
 func tidy(in []Failure) []Failure {
-	// Pytest's summary has the full names of the blocks above it.
-	full := map[string]string{}
+	// Pytest's summary has the full names of the blocks above it, in the same
+	// order.
+	full := map[string][]string{}
 	for _, f := range in {
 		if p, n, ok := strings.Cut(f.Name, ".py::"); ok && f.Test {
-			full[strings.ReplaceAll(n, "::", ".")] = p + ".py::" + n
+			short := strings.ReplaceAll(n, "::", ".")
+			full[short] = append(full[short], p+".py::"+n)
 		}
 	}
 	var order []Failure
-	at := map[string][]int{}
-	strong := ""
+	type key struct{ name, start string }
+	exact, bare, first := map[key]int{}, map[string]int{}, map[string]int{}
+	parents := map[string]bool{} // files, suites and tests that a sure name is part of
 	for _, f := range in {
-		if n, ok := full[f.Name]; ok {
-			f.Name = n
+		if names := full[f.Name]; len(names) > 0 {
+			pick := 0
+			for i, n := range names {
+				path, _, _ := strings.Cut(n, "::")
+				if len(f.Detail) > 0 && strings.Contains("\n"+strings.Join(f.Detail, "\n"), "\n"+path+":") {
+					pick = i
+					break
+				}
+			}
+			short := f.Name
+			f.Name = names[pick]
+			full[short] = append(names[:pick:pick], names[pick+1:]...)
 		}
 		if n, ok := strings.CutPrefix(f.Name, "ERROR collecting "); ok {
 			f.Name = "ERROR " + n
 		}
 		f.Name = strings.TrimPrefix(f.Name, "vet: ")
-		// Two errors on one line of code can start the same way, so the detail
-		// counts too, unless one of them has none.
-		start := func(f Failure) string {
-			return strings.Join(strings.Fields(strings.Join(f.Detail[:min(4, len(f.Detail))], " ")), " ")
+		// Two failures can have the same name, so the detail counts too, unless
+		// one of them has none.
+		k := key{f.Name, strings.Join(strings.Fields(strings.Join(f.Detail[:min(4, len(f.Detail))], " ")), " ")}
+		i, dup := exact[k]
+		if !dup && len(f.Detail) == 0 {
+			i, dup = first[f.Name]
 		}
-		dup := -1
-		for _, i := range at[f.Name] {
-			if f.Test || len(f.Detail) == 0 || len(order[i].Detail) == 0 || start(f) == start(order[i]) {
-				dup = i
-				break
+		if !dup && len(f.Detail) > 0 {
+			if i, dup = bare[f.Name]; dup {
+				order[i].Detail, order[i].end = f.Detail, f.end
+				exact[k] = i
+				delete(bare, f.Name)
 			}
 		}
-		if dup >= 0 {
-			if len(order[dup].Detail) == 0 {
-				order[dup].Detail = f.Detail
-			}
-			order[dup].end = max(order[dup].end, f.end)
+		if dup {
 			continue
 		}
-		at[f.Name] = append(at[f.Name], len(order))
+		exact[k] = len(order)
+		if _, ok := first[f.Name]; !ok {
+			first[f.Name] = len(order)
+		}
+		if len(f.Detail) == 0 {
+			bare[f.Name] = len(order)
+		}
 		order = append(order, f)
 		if !f.Weak {
-			strong += f.Name + "\n"
+			for _, sep := range []string{" > ", " › ", "::", ": ", "/"} {
+				for at := strings.Index(f.Name, sep); at > 0; {
+					parents[f.Name[:at]] = true
+					next := strings.Index(f.Name[at+len(sep):], sep)
+					if next < 0 {
+						break
+					}
+					at += len(sep) + next
+				}
+			}
 		}
 	}
-
 	out := order[:0]
 	for _, f := range order {
-		if f.Weak && strings.Contains(strong, f.Name) {
-			continue // a file whose tests are already named
-		}
-		if strings.Contains(strong, f.Name+"/") && len(f.Detail) == 0 {
-			continue // in Go, a test whose failure is in a part of it
+		// A file whose tests are named already, or a Go test whose failure is in
+		// a part of it.
+		if parents[f.Name] && (f.Weak || f.golang && len(f.Detail) == 0) {
+			continue
 		}
 		out = append(out, f)
 	}
@@ -309,18 +416,33 @@ func tidy(in []Failure) []Failure {
 // are only used when nothing better was found.
 func Tests(all []Failure) []string {
 	var sure, guess []string
+	seen := map[string]bool{}
 	for _, f := range all {
-		switch {
-		case f.Test && !f.Weak:
-			sure = append(sure, f.Name)
-		case f.Test:
+		if !f.Test || seen[f.Name] {
+			continue
+		}
+		seen[f.Name] = true
+		if f.Weak {
 			guess = append(guess, f.Name)
+		} else {
+			sure = append(sure, f.Name)
 		}
 	}
 	if len(sure) > 0 {
 		return sure
 	}
 	return guess
+}
+
+// Sure reports whether a log names a failed test in a form that only a test
+// tool prints.
+func Sure(all []Failure) bool {
+	for _, f := range all {
+		if f.Test && !f.Weak {
+			return true
+		}
+	}
+	return false
 }
 
 // Short reports whether a log is small enough to show as it is.
@@ -396,7 +518,7 @@ func Render(text, command string, end bool) (string, bool) {
 	}
 	section(tests, failed, strings.Replace(strings.Replace(failed, "1 test", "%d tests", 1), "1 failure", "%d failures", 1), maxFull)
 	section(errors, "1 error:", "%d errors:", maxFull/2)
-	section(guesses, "The output also says this failed:", "The output also says these %d failed:", 0)
+	section(guesses, "The output also says this failed:", "The output also says these %d failed:", 3)
 	if !end {
 		if len(found) == 0 {
 			return "", false
@@ -411,9 +533,23 @@ func Render(text, command string, end bool) (string, bool) {
 	if last < len(ls) {
 		from = max(from, last)
 	}
-	b.end(ls[from:], len(ls))
+	b.end(ls[from:])
 	text2 := b.String() + "Full log: " + command + "\n"
 	return text2, len(text2) <= len(text)*3/4
+}
+
+// End shows the last lines of a log in which nothing was recognised.
+func End(text, command string) string {
+	ls := lines(text)
+	b := &builder{}
+	b.end(ls[max(0, len(ls)-30):])
+	return b.String() + "Full log: " + command + "\n"
+}
+
+// SameEnd reports whether part has the last line of all.
+func SameEnd(part, all string) bool {
+	ls := lines(all)
+	return strings.Contains(strings.Join(lines(part), "\n"), ls[len(ls)-1])
 }
 
 type builder struct {
@@ -428,7 +564,7 @@ func (b *builder) add(l string) {
 }
 
 // end adds as many of the last lines as fit.
-func (b *builder) end(ls []string, all int) {
+func (b *builder) end(ls []string) {
 	var keep []string
 	blank := true
 	for _, l := range ls {
@@ -448,7 +584,7 @@ func (b *builder) end(ls []string, all int) {
 	if len(keep) == 0 {
 		return
 	}
-	b.add(fmt.Sprintf("The end of the log (%d lines in all):", all))
+	b.add("The end of the log:")
 	b.add("")
 	for _, l := range keep {
 		b.add(l)

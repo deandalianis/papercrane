@@ -35,7 +35,7 @@ func TestFindsTheFailuresOfEachTool(t *testing.T) {
 		"vitest":       {[]string{"src/cart.test.js > cart > adds numbers", "src/cart.test.js > cart > has a name"}, "expected 4 to be 3"},
 		"nodetest":     {[]string{"adds numbers"}, "error: '1 == 2'"},
 		"cargo":        {[]string{"tests::names", "tests::adds"}, "panicked at src/lib.rs:6:26"},
-		"go":           {[]string{"TestAdd", "TestSub/one"}, "got 4, want 3"},
+		"go":           {[]string{"x/a: TestAdd", "x/a: TestSub/one"}, "got 4, want 3"},
 		"ctest-out":    {[]string{"adds", "crashes"}, "expected 3, got 4"},
 		"dotnet":       {[]string{"Shop.Tests.CartTest.AddsNumbers", `Shop.Tests.CartTest.Prices(name: "tea [hot]", price: 2)`}, "Expected: 3"},
 		"gdunit":       {[]string{"res://test/cart_test.gd > test_adds", "res://test/cart_test.gd > test_name"}, "'3'"},
@@ -203,5 +203,119 @@ func TestLargeLogsAreReadQuickly(t *testing.T) {
 		t.Fatalf("8 MB took %s", d)
 	} else {
 		t.Log(d)
+	}
+}
+
+func one(t *testing.T, all []Failure, name string) Failure {
+	t.Helper()
+	for _, f := range all {
+		if f.Name == name {
+			return f
+		}
+	}
+	t.Fatalf("no %q in %+v", name, all)
+	return Failure{}
+}
+
+func says(f Failure, text string) bool { return strings.Contains(strings.Join(f.Detail, "\n"), text) }
+
+func TestASuiteThatCouldNotStartSaysWhy(t *testing.T) {
+	got := Parse("FAIL src/cart.test.js\n  ● Console\n\n    console.log\n\n  ● Test suite failed to run\n\n    Cannot find module './pricing' from 'src/cart.js'\n\nTest Suites: 1 failed\n")
+	if len(got) != 1 || got[0].Test || got[0].Name != "src/cart.test.js: Test suite failed to run" || !says(got[0], "Cannot find module './pricing'") {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSameNameInTwoPlacesIsTwoFailures(t *testing.T) {
+	cargo := "test tests::works ... FAILED\n\n---- tests::works stdout ----\nthread 'tests::works' panicked at a/src/lib.rs:5:9:\nfirst\n\nfailures:\n    tests::works\n" +
+		"test tests::works ... FAILED\n\n---- tests::works stdout ----\nthread 'tests::works' panicked at b/src/lib.rs:7:9:\nsecond\n\nfailures:\n    tests::works\n"
+	if got := Parse(cargo); len(got) != 2 || !says(got[0], "first") || !says(got[1], "second") {
+		t.Errorf("cargo: got %+v", got)
+	}
+	if n := Tests(Parse(cargo)); len(n) != 1 {
+		t.Errorf("a name is listed once: %q", n)
+	}
+	golang := "=== RUN   TestParse\n    a_test.go:5: got 1\n--- FAIL: TestParse (0.00s)\nFAIL\nFAIL\tx/a\t0.002s\n" +
+		"=== RUN   TestParse\n=== RUN   TestParse/deep\n    b_test.go:9: got 2\n--- FAIL: TestParse (0.00s)\n    --- FAIL: TestParse/deep (0.00s)\nFAIL\nFAIL\tx/b\t0.002s\n"
+	got := Parse(golang)
+	if !says(one(t, got, "x/a: TestParse"), "got 1") || !says(one(t, got, "x/b: TestParse/deep"), "got 2") || len(got) != 2 {
+		t.Errorf("go: got %+v", got)
+	}
+}
+
+func TestPytestErrorsStayWithTheirTest(t *testing.T) {
+	block := func(file, msg string) string {
+		return "_______ test_empty _______\n\n    def test_empty():\n>       assert x\nE       AssertionError: " + msg + "\n\n" + file + ":4: AssertionError\n"
+	}
+	log := "=========== FAILURES ===========\n" + block("tests/test_cart.py", "cart is wrong") + block("tests/test_user.py", "user is wrong") +
+		"=========== short test summary info ===========\nFAILED tests/test_cart.py::test_empty - AssertionError: cart is wrong\nFAILED tests/test_user.py::test_empty - AssertionError: user is wrong\n" +
+		"FAILED tests/test_user.py::test_split[a - b] - assert [1] == [2]\n"
+	got := Parse(log)
+	if len(got) != 3 || !says(one(t, got, "tests/test_cart.py::test_empty"), "cart is wrong") || !says(one(t, got, "tests/test_user.py::test_empty"), "user is wrong") {
+		t.Errorf("got %+v", got)
+	}
+	one(t, got, "tests/test_user.py::test_split[a - b]")
+}
+
+func TestLongOutputBeforeTheAssertion(t *testing.T) {
+	chatter := strings.Repeat("loading a level\n", 80)
+	cargo := "---- a::b stdout ----\n" + chatter + "thread 'a::b' panicked at src/lib.rs:5:9:\nleft: 4\nright: 3\nstack backtrace:\n" + strings.Repeat("   0: std::rt::begin\n", 40) + "\nfailures:\n    a::b\n"
+	if f := one(t, Parse(cargo), "a::b"); !says(f, "panicked at") || !says(f, "right: 3") {
+		t.Errorf("cargo: got %+v", f)
+	}
+	ctest := "1/2 Test #1: cart ......***Failed    0.00 sec\n" + chatter + "cart.cpp:12: Failure\nExpected: 3\n  Actual: 4\n" + chatter + "\n50% tests passed, 1 tests failed out of 2\n"
+	if f := one(t, Parse(ctest), "cart"); !says(f, "cart.cpp:12: Failure") || !says(f, "Actual: 4") {
+		t.Errorf("ctest: got %+v", f)
+	}
+	gtest := "[ RUN      ] CartTest.Adds\ncart.cpp:12: Failure\nExpected: 3\n[  FAILED  ] CartTest.Adds (0 ms)\n" + chatter + "[  FAILED  ] 1 test, listed below:\n[  FAILED  ] CartTest.Adds\n\n 1 FAILED TEST\n"
+	if got := Parse(gtest); len(got) != 1 || !says(got[0], "Expected: 3") {
+		t.Errorf("GoogleTest: got %+v", got)
+	}
+}
+
+func TestOneLineFailuresDontSwallowTheNext(t *testing.T) {
+	log := "FAIL: economy (gold is negative)\nPASS: map\nFAILED trade_routes\n[FAIL] still_test.gd\n" + strings.Repeat("cleaning up\n", 30)
+	if n := Tests(Parse(log)); !slices.Equal(n, []string{"economy (gold is negative)", "trade_routes", "still_test.gd"}) {
+		t.Errorf("got %q", n)
+	}
+}
+
+func TestThousandsOfErrorsAreQuick(t *testing.T) {
+	var a, b strings.Builder
+	for i := 0; i < 30_000; i++ {
+		fmt.Fprintf(&a, "src/file%d.ts(%d,7): error TS2322: Type 'string' is not assignable to type 'number'.\n", i, i)
+		fmt.Fprintf(&b, "error: cannot find value\n  --> src/lib.rs:%d:5\n\n", i)
+	}
+	for _, log := range []string{a.String(), b.String()} {
+		start := time.Now()
+		text, _ := Render(log, "log 1", true)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("30,000 errors took %s", d)
+		}
+		if !strings.Contains(text, "30000 errors") || len(text) > MaxReport {
+			t.Errorf("%d bytes:\n%.300s", len(text), text)
+		}
+	}
+}
+
+func TestGuessesKeepTheirMessage(t *testing.T) {
+	log := noise(200) + "a.c:1:2: error: bad\n" + noise(20) + "Traceback (most recent call last):\n  File \"x.py\", line 3, in <module>\n    main()\nValueError: the save file is empty\n" + noise(50)
+	text, _ := Render(log, "log 1", true)
+	if !strings.Contains(text, "ValueError: the save file is empty") || !strings.Contains(text, "a.c:1:2: error: bad") {
+		t.Errorf("got\n%s", text)
+	}
+	got := Parse("FAILED web\nFAILED tests/test_web_socket.py::test_open - boom\nFAIL tests/test_web_socket.py\n")
+	if len(got) != 2 {
+		t.Errorf("only a file whose tests are named may be left out: %+v", got)
+	}
+}
+
+func TestOutputOfSeveralPackages(t *testing.T) {
+	log := ""
+	for _, l := range strings.Split(strings.TrimSpace(sample(t, "vitest")), "\n") {
+		log += "packages/shop test: " + l + "\n"
+	}
+	if n := Tests(Parse(log)); !slices.Equal(n, []string{"src/cart.test.js > cart > adds numbers", "src/cart.test.js > cart > has a name"}) {
+		t.Errorf("got %q", n)
 	}
 }
