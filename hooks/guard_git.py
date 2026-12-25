@@ -630,7 +630,10 @@ def main():
 
     def pause_reason(folder, branch):
         from pause_state import item_pause_reason
-        return item_pause_reason(resolve(folder), branch)
+        try:
+            return item_pause_reason(resolve(folder), branch)
+        except RuntimeError as error:
+            return "It can't be seen whether this work is paused. %s" % error
 
     reason = check(command, key_for, in_main_folder, read_file, pause_reason=pause_reason,
                    integration_for=integration_for)

@@ -8,6 +8,7 @@ section. Each setting is a bullet line: "- Name: value". The file is read as UTF
 import fnmatch
 import os
 import re
+import time
 
 SECTION_HEADING = "## Workflow settings"
 REQUIRED = ("Owner", "Plane project", "Test command")
@@ -65,21 +66,49 @@ def parse_settings(text):
     return settings
 
 
+PATIENCE = 3.0  # seconds to wait for a file that another program holds
+
+
+def patiently(action):
+    """Do something with a file, waiting while a virus scanner or a backup holds it.
+
+    Raises FileNotFoundError or NotADirectoryError at once, and RuntimeError when the file
+    stays in use: that is not the same as a file that isn't there.
+    """
+    deadline = time.time() + PATIENCE
+    while True:
+        try:
+            return action()
+        except (FileNotFoundError, NotADirectoryError):
+            raise
+        except OSError as error:
+            if time.time() > deadline:
+                raise RuntimeError("A file is in use, so this can't be done now: %s. Try again." % error)
+            time.sleep(0.05)
+
+
+def read_text(path):
+    """Return a file's text, or None if there is no such file."""
+    def read():
+        with open(path, encoding="utf-8-sig", errors="replace") as handle:
+            return handle.read()
+    try:
+        return patiently(read)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
 def load_settings(start):
     """Return (settings, repository root) for the repository holding start.
 
-    settings is None when the repository does not use the workflow.
+    settings is None when the repository does not use the workflow. Raises RuntimeError
+    when AGENTS.md is there but can't be read.
     """
     root = find_repository_root(start)
     if root is None:
         return None, None
-    path = os.path.join(root, "AGENTS.md")
-    try:
-        with open(path, encoding="utf-8-sig", errors="replace") as handle:
-            text = handle.read()
-    except OSError:
-        return None, root
-    return parse_settings(text), root
+    text = read_text(os.path.join(root, "AGENTS.md"))
+    return (None if text is None else parse_settings(text)), root
 
 
 def missing_settings(settings):

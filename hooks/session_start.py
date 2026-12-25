@@ -132,7 +132,12 @@ def main():
         event = {}
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    settings, _root = load_settings(event.get("cwd"))
+    try:
+        settings, _root = load_settings(event.get("cwd"))
+    except RuntimeError as error:
+        sys.stdout.write("dean-agent-workflow: AGENTS.md can't be read now, so its rules are missing here. Read "
+                         "it before you start. (%s)\n" % error)
+        return 0
     if settings is None:
         return 0
     key = plane_key(settings) or "KEY"

@@ -3,6 +3,8 @@
 Run: python -m unittest discover -s tests
 """
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -11,11 +13,14 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HOOKS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks")
 sys.path.insert(0, HOOKS)
 
 import pause_state  # noqa: E402
+import train_state  # noqa: E402
+import workflow_settings  # noqa: E402
 from guard_git import check  # noqa: E402
 from workflow_settings import merge_train, no_test_run  # noqa: E402
 
@@ -492,6 +497,136 @@ class TrainTest(unittest.TestCase):
         self.assertIn("A train can start with DRY-12", self.ok(self.repo, "end"))
         self.ok(self.repo, "end", "--blocked-by", "DRY-21")
         self.assertIn("DRY-12", self.ok(self.repo, "start", "--anyway"))
+
+    def test_a_state_file_that_is_in_use_is_not_taken_for_empty(self):
+        """A virus scanner or a backup can hold a file for a moment on Windows."""
+        for number in (12, 13):
+            self.ok(self.item(number), "ready")
+        late = self.item(14)
+        pause_state.pause(self.repo, item="DRY-12")
+        real = open
+
+        def in_use(path, mode="r", *args, **kwargs):
+            if os.path.basename(str(path)) in held and "r" in mode:
+                raise PermissionError(13, "in use")
+            return real(path, mode, *args, **kwargs)
+        for held, tool, args in ((["train.json"], train_state, ["ready"]), (["pause.json"], train_state, ["start"]),
+                                 (["pause.json"], pause_state, ["pause", "--item", "DRY-13"]),
+                                 (["AGENTS.md"], train_state, ["ready"]), ([".git"], train_state, ["ready"]),
+                                 ([".git"], pause_state, ["status"])):
+            with self.subTest(held=held, args=args), mock.patch("builtins.open", in_use), \
+                    mock.patch.object(workflow_settings, "PATIENCE", 0.2), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(tool.main(["--cwd", late] + args), 1)
+                self.assertIn("in use", said.getvalue())
+        self.assertEqual([e["item"] for e in self.state()["ready"]], ["DRY-12", "DRY-13"])
+        self.assertEqual(list(pause_state.load(self.repo)["items"]), ["DRY-12"])
+        # Only for a moment: then it goes on as if nothing had happened.
+        failures = []
+
+        def once(path, mode="r", *args, **kwargs):
+            if str(path).endswith("train.json") and "r" in mode and len(failures) < 3:
+                failures.append(path)
+                raise PermissionError(13, "in use")
+            return real(path, mode, *args, **kwargs)
+        with mock.patch("builtins.open", once), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(train_state.main(["--cwd", late, "ready"]), 0)
+        self.assertEqual(len(self.state()["ready"]), 3)
+
+    def in_process(self, tool, *args, held=lambda path, mode: False, replace=os.replace):
+        """Run a tool here, with files that are in use. Return (exit code, output)."""
+        real = open
+
+        def fake(path, mode="r", *more, **kwargs):
+            if isinstance(path, str) and held(path, mode):
+                raise PermissionError(13, "in use")
+            return real(path, mode, *more, **kwargs)
+        said = io.StringIO()
+        with mock.patch("builtins.open", fake), mock.patch("os.replace", replace), \
+                mock.patch.object(workflow_settings, "PATIENCE", 0.2), \
+                contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            code = tool.main(["--cwd"] + list(args))
+        return code, said.getvalue()
+
+    def test_settings_that_are_in_use_never_send_a_push_to_main(self):
+        git(self.repo, "push", "-q", "origin", "develop:main")
+        tree = self.item(12)
+        self.ok(tree, "ready")
+        self.ok(self.repo, "start")
+        stack, before = self.stack(), git(self.repo, "ls-remote", "origin")
+        push = [train_state, self.repo, "push", stack, "--tested", stack, "--train", self.state()["train"]["id"]]
+        code, said = self.in_process(*push, held=lambda path, mode: path.endswith("AGENTS.md"))
+        self.assertEqual((code, git(self.repo, "ls-remote", "origin")), (1, before), said)
+        write(self.repo, "AGENTS.md", AGENTS)
+        self.assertEqual(self.in_process(*push)[0], 0)
+        self.assertTrue(self.in_develop(tree))
+
+    def test_a_push_that_worked_is_never_called_undone(self):
+        tree = self.item(12)
+        self.ok(tree, "ready")
+        self.ok(self.repo, "start")
+        stack, train = self.stack(), self.state()["train"]["id"]
+        code, said = self.in_process(
+            train_state, self.repo, "push", stack, "--tested", stack, "--train", train,
+            held=lambda path, mode: path.endswith("train.json") and "r" in mode and self.in_develop(tree))
+        self.assertEqual(code, 0, said)
+        self.assertIn("Pushed", said)
+        self.assertNotIn("Nothing was changed", said)
+        self.assertIn("Merged: DRY-12", self.ok(self.repo, "end"))
+
+    def test_a_state_that_cannot_be_saved(self):
+        tree, tries = self.item(12), []
+
+        def busy(source, target):
+            tries.append(target)
+            raise PermissionError(13, "Access is denied")
+        for tool, args in ((train_state, ["ready"]), (pause_state, ["pause"])):
+            code, said = self.in_process(tool, tree, *args, replace=busy)
+            self.assertEqual(code, 1, said)
+            self.assertIn("Access is denied", said)
+        self.assertGreater(len(tries), 2)
+        self.assertEqual(self.state()["ready"], [])
+        # It must not say that something happened that was never saved.
+        self.ok(tree, "ready")
+        for args, claim in ((["withdraw", "DRY-12"], "not ready any more"), (["start"], "You drive")):
+            code, said = self.in_process(train_state, tree, *args, replace=busy)
+            self.assertEqual(code, 1)
+            self.assertNotIn(claim, said)
+
+    def test_a_refused_push_is_explained_even_if_the_list_is_in_use(self):
+        tree = self.item(12)
+        self.ok(tree, "ready")
+        self.ok(self.repo, "start")
+        stack, train = self.stack(), self.state()["train"]["id"]
+        hooks = os.path.join(self.base, "origin.git", "hooks")
+        write(hooks, "pre-receive", "#!/bin/sh\necho merge commits are not allowed\ntouch refused\nexit 1\n")
+        os.chmod(os.path.join(hooks, "pre-receive"), 0o755)
+        since = []
+
+        def after_the_push(path, mode):
+            if not path.endswith("train.json") or "r" not in mode \
+                    or not os.path.exists(os.path.join(self.base, "origin.git", "refused")):
+                return False
+            since.append(time.time())
+            return time.time() - since[0] < 0.25
+        code, said = self.in_process(train_state, self.repo, "push", stack, "--tested", stack, "--train", train,
+                                     held=after_the_push)
+        self.assertEqual(code, 1)
+        self.assertGreater(len(since), 1)
+        self.assertIn("merge commits are not allowed", said)
+        self.assertIn("merge commits", self.refused(self.repo, "start", "--take-over", train))
+
+    def test_the_guard_refuses_while_it_cannot_tell(self):
+        """An unreadable pause state must not let the rest of the command through."""
+        import guard_git
+        pause_state.pause(self.repo, item="DRY-13")
+        for command in ("git worktree add ../w -b dry-13-x origin/develop",
+                        "git worktree add ../w -b dry-12-x origin/develop && git stash"):
+            event = io.BytesIO(json.dumps({"cwd": self.repo, "tool_input": {"command": command}}).encode())
+            tool = mock.Mock(main=lambda _args: guard_git.run())
+            with mock.patch.object(sys, "stdin", mock.Mock(buffer=event)):
+                code, said = self.in_process(tool, self.repo, held=lambda path, mode: path.endswith("pause.json"))
+            self.assertEqual(code, 2, said)
 
     def test_damaged_state(self):
         self.ok(self.item(12), "ready")

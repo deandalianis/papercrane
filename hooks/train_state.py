@@ -47,7 +47,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pause_state  # noqa: E402
-from pause_state import FOLDER, _locked, _read, current_branch, git_dirs, item_of, now  # noqa: E402
+from pause_state import FOLDER, _locked, _read, _save, current_branch, git_dirs, item_of, now  # noqa: E402
 from workflow_settings import integration_branch, load_settings, merge_train, no_test_run, plane_key  # noqa: E402
 
 FILE = "train.json"
@@ -111,10 +111,7 @@ def editing(cwd):
     with _locked(path):
         state = load(cwd)
         yield state
-        with open(path + ".tmp", "w", encoding="utf-8") as handle:
-            json.dump(state, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-        os.replace(path + ".tmp", path)
+        _save(path, state)
 
 
 # --- What Git says ----------------------------------------------------------------
@@ -451,10 +448,14 @@ def push(project, name, tested, train):
         state["train"]["pushing"] = commit
     before = project.commit(project.target)
     ok, _, error = project.git("push", "origin", "%s:refs/heads/%s" % (commit, project.integration))
-    with editing(project.cwd) as state:
-        if state["train"]:
-            state["train"].pop("pushing", None)
-        settle(project, state)
+    late = ""
+    try:
+        with editing(project.cwd) as state:
+            if state["train"]:
+                state["train"].pop("pushing", None)
+            settle(project, state)
+    except RuntimeError as busy:
+        late = "\nThe list of ready branches could not be updated (%s). end does that." % busy
     if not ok:
         project.fetch()
         if project.commit(project.target) != before:
@@ -463,7 +464,7 @@ def push(project, name, tested, train):
             state["blocked"] = {"why": error}
         raise Refused("The push was refused, by the remote or by a Git hook here:\n%s\nTrying again won't help. End "
                       "the train and tell the owner. No train starts until then." % error)
-    print("Pushed %s to %s with %s." % (commit[:10], project.integration, ", ".join(items)))
+    print("Pushed %s to %s with %s.%s" % (commit[:10], project.integration, ", ".join(items), late))
 
 
 def end(project, state, train, blocked_by):
@@ -597,16 +598,18 @@ def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    if store_path(args.cwd) is None:
-        sys.stderr.write("Not in a Git repository: %s\n" % args.cwd)
-        return 2
     # Print only after the state is saved: whoever reads this may stop early.
     text, code, problem = io.StringIO(), 0, ""
     try:
+        if store_path(args.cwd) is None:
+            sys.stderr.write("Not in a Git repository: %s\n" % args.cwd)
+            return 2
         with contextlib.redirect_stdout(text):
             code = run(Project(args.cwd), args)
     except (Refused, RuntimeError) as error:
         code, problem = 3 if isinstance(error, Moved) else 1, "%s\n" % error
+        if not isinstance(error, Refused):
+            text = io.StringIO()  # nothing was saved, so nothing of it is true
     with contextlib.suppress(OSError):
         sys.stdout.write(text.getvalue())
         sys.stdout.flush()

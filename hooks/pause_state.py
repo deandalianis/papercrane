@@ -37,7 +37,9 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from workflow_settings import find_repository_root, load_settings, plane_key  # noqa: E402
+from workflow_settings import (  # noqa: E402
+    find_repository_root, load_settings, patiently, plane_key, read_text,
+)
 
 FOLDER = "dean-agent-workflow"
 FILE = "pause.json"
@@ -47,12 +49,19 @@ def now():
     return datetime.datetime.now().astimezone().isoformat(timespec="minutes")
 
 
-def _read(path):
-    try:
-        with open(path, encoding="utf-8-sig", errors="replace") as handle:
-            return handle.read()
-    except OSError:
-        return None
+_read = read_text
+
+
+def _save(path, state):
+    """Replace a state file in one step."""
+    temp = path + ".tmp"
+
+    def write():
+        with open(temp, "w", encoding="utf-8") as handle:
+            json.dump(state, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+    patiently(write)
+    patiently(lambda: os.replace(temp, path))
 
 
 def git_dirs(start):
@@ -124,7 +133,7 @@ def _locked(path, wait=10.0):
             handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.close(handle)
             break
-        except FileExistsError:
+        except (FileExistsError, PermissionError):  # Windows says the second while it is removed
             try:
                 stale = time.time() - os.path.getmtime(lock) > 60
             except OSError:
@@ -153,11 +162,7 @@ def editing(start):
     with _locked(path):
         state = load(start)
         yield state
-        temp = path + ".tmp"
-        with open(temp, "w", encoding="utf-8") as handle:
-            json.dump(state, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-        os.replace(temp, path)
+        _save(path, state)
 
 
 def paused_entry(state, item):
@@ -344,11 +349,11 @@ def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     cwd = args.cwd
-    if store_path(cwd) is None:
-        sys.stderr.write("Not in a Git repository: %s\n" % cwd)
-        return 2
-    item = _normal_item(cwd, getattr(args, "item", None))
     try:
+        if store_path(cwd) is None:
+            sys.stderr.write("Not in a Git repository: %s\n" % cwd)
+            return 2
+        item = _normal_item(cwd, getattr(args, "item", None))
         if args.command == "status":
             state = load(cwd)
             if args.json:
