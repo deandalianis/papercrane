@@ -78,17 +78,20 @@ don't push: a train tests all ready branches together and pushes them (`merge-tr
 5. Run `train_state.py ready` in your worktree, with `--session <your session id>` if you
    know it. The rules at session start show its full path. If it refuses, do what it
    says and run it again.
-6. If a coordinator started you, or a train is running, end your turn with the status
-   "Ready". Otherwise drive the train yourself (`merge-train`).
+6. If a coordinator started you, end your turn with the status "Ready". Otherwise drive the
+   train yourself (`merge-train`), unless `ready` says that one is running. Then check
+   that its session still works (`mcp__ccd_session_mgmt__list_sessions`): if it does, end
+   your turn, and if it is gone, take the train over.
 
 After that, change nothing on the branch. If you must, run `withdraw` first and `ready`
-again afterwards: the train takes only the commit that was ready.
+again afterwards: the train takes only the commit that was ready. If `withdraw` says that
+a running train has your branch, tell that session.
 
 When you hear that your branch is merged, go on with `finish-item`. If it was left out,
 rebase, fix what the train found, have the fix reviewed and start again at step 1.
 
 A branch that changes only no-test-run files does not wait for a train. Merge it
-yourself with the steps above. A train that is testing keeps its result.
+yourself with the steps above, unless work is paused.
 
 ## Changes that need no test run
 

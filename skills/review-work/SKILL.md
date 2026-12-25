@@ -52,4 +52,5 @@ finishing comment.
 When `merge-branch` sends you here after a rebase, review only the conflicts you
 resolved by hand and the files that both `<integration>` and your branch changed, with a
 reviewer from the "Review after a rebase" row of model-and-effort.md. Fix serious
-findings, run all tests again and commit.
+findings, run all tests again (with `Merge train: on`, only those for what you changed)
+and commit.

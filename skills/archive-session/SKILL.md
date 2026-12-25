@@ -65,6 +65,9 @@ finished session is not kept open "in case".
 
 ## A Cancelled item
 
+With `Merge train: on` in the Workflow settings, first run `train_state.py withdraw
+KEY-12`, so that no train takes the branch along.
+
 A Cancelled item's branch is not merged, so `git branch -d` refuses it. Before
 deleting it, comment on the item with the branch's unmerged commits
 (`git log --oneline origin/<integration>..<branch>`) and their last commit id, so the work can

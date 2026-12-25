@@ -92,10 +92,12 @@ A coordinator that starts while work is paused (for example after a restart) rea
 
 ## With a merge train
 
-A pause of the project also stops the merge train: `train_state.py start` is refused, and
-a chat that drives one stops as `merge-train`, "Pausing" says. Branches that are ready
-stay ready. A paused item is left out of the next train. After the resume, the
-coordinator, or the session of any ready item, starts the train again.
+A pause of the project also stops the merge train: `train_state.py start` and `push` are
+refused. Whoever pauses reads `train_state.py status` and, if a train is running, tells
+that session too, so that it ends the train as `merge-train`, "Pausing" says. Do the same
+when you pause one item that is in its stack. Branches that are ready stay ready. After the
+resume, the coordinator starts the train again. Without one, the session that is resumed
+does, if `status` says that a train can start.
 
 ## Rules
 

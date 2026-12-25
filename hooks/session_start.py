@@ -24,7 +24,7 @@ only no-test-run files. Run only the tests for what you changed, never the full 
 and don't push to {integration}. After the review, mark the branch ready (merge-branch,
 "With a merge train"). One chat at a time merges all ready branches, runs the full tests
 once and pushes (merge-train). Its state is kept by:
-  python "{train_tool}" status | ready | withdraw | start | out | end
+  python "{train_tool}" status | ready | withdraw | start | out | push | end
 """
 
 STRATA_RULE = """

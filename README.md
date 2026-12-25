@@ -126,7 +126,8 @@ for a train instead:
   longer a straight line.
 
 Who is ready is kept in `.git/dean-agent-workflow/train.json`; what is merged is read
-from Git. It is off unless a project sets it, and rules in a project's own `AGENTS.md`
+from Git. The tool does the push itself and refuses it while work is paused, or when the
+stack is not the one that was tested. It is off unless a project sets it, and rules in a project's own `AGENTS.md`
 still win. See the [design](docs/superpowers/specs/2026-12-25-merge-train-design.md).
 
 ## Build queue

@@ -107,6 +107,8 @@ tests take long. Leave it `off` unless the owner asks for it. Before turning it 
 - Check whether AGENTS.md already has train rules of its own ("Ready to push", a train
   worktree, a `--train` option). Those win. Tell the owner, and leave the setting off
   unless the owner wants to move to the plugin's train.
+- Each item then arrives as a merge commit. Check that the remote accepts those on the
+  integration branch (GitHub's "Require linear history" refuses them).
 - Let running items that already passed the full tests merge first.
 
 ## Strata commands

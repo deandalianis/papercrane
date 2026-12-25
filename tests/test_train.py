@@ -98,42 +98,139 @@ class TrainTest(unittest.TestCase):
     def state(self):
         return json.loads(self.ok(self.repo, "status", "--json"))
 
-    def drive(self, *numbers):
-        """Merge the ready commits and push them, as the skill says."""
+    def stack(self, *numbers):
+        """Merge the listed branches in the train's worktree, as the skill says."""
         train = os.path.join(self.base, "repo-train")
         if not os.path.isdir(train):
             git(self.repo, "worktree", "add", "-q", "--detach", train, "origin/develop")
+        git(train, "reset", "-q", "--hard")
+        git(train, "clean", "-fdq")
         git(train, "checkout", "-q", "--detach", "origin/develop")
         for entry in self.state()["train"]["stack"]:
-            if entry["item"] in ["DRY-%d" % n for n in numbers]:
-                git(train, "merge", "-q", "--no-ff", "-m", "[%s] Merge %s" % (entry["item"], entry["branch"]), entry["commit"])
-        git(train, "push", "-q", "origin", "HEAD:develop")
+            if not numbers or entry["item"] in ["DRY-%d" % n for n in numbers]:
+                git(train, "merge", "-q", "--no-ff", "-m", "[%(item)s] Merge %(branch)s" % entry, entry["commit"])
+        return git(train, "rev-parse", "HEAD")
+
+    def land(self, name, text="x\n"):
+        """Somebody else pushes a commit to develop."""
+        write(self.repo, name, text)
+        git(self.repo, "pull", "-q", "--ff-only")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "[DRY-3] Land " + name)
+        git(self.repo, "push", "-q", "origin", "develop")
+
+    def in_develop(self, tree):
+        git(self.repo, "fetch", "-q")
+        return subprocess.run(["git", "-C", self.repo, "merge-base", "--is-ancestor", git(tree, "rev-parse", "HEAD"),
+                               "origin/develop"]).returncode == 0
 
     def test_ready_start_push_end(self):
         a, b = self.item(12), self.item(13)
         self.assertIn("DRY-12 is ready", self.ok(a, "ready", "--session", "s12"))
         self.ok(b, "ready", "DRY-13")
+        self.assertIn("A train can start with DRY-12, DRY-13", self.ok(self.repo, "status"))
         out = self.ok(self.repo, "start", "--session", "s1")
-        self.assertIn("DRY-12", out)
         self.assertIn(git(a, "rev-parse", "HEAD"), out)
         self.assertLess(out.index("DRY-12"), out.index("DRY-13"))
         self.assertIn("s1", self.refused(self.repo, "start", "--session", "s2"))
         c = self.item(14)
-        self.assertIn("train is running", self.ok(c, "ready"))
-        self.drive(12, 13)
+        out = self.ok(c, "ready")
+        self.assertIn("train is running", out)
+        self.assertIn("s1", out)
+        tested = self.stack(12, 13)
+        self.assertIn("Pushed", self.ok(self.repo, "push", tested))
+        self.assertTrue(self.in_develop(a) and self.in_develop(b))
         out = self.ok(self.repo, "end")
         self.assertIn("Merged: DRY-12 (session s12)", out)
         self.assertIn("Merged: DRY-13", out)
-        self.assertIn("DRY-14", out.split("Still ready")[1])
+        self.assertIn("DRY-14", out.split("A train can start")[1])
         state = self.state()
         self.assertIsNone(state["train"])
         self.assertEqual([e["item"] for e in state["ready"]], ["DRY-14"])
         # The usual checks of finish-item and archive-session agree.
-        git(self.repo, "merge-base", "--is-ancestor", "dry-12-work", "origin/develop")
         git(self.repo, "worktree", "remove", a)
         git(self.repo, "branch", "-u", "origin/develop", "dry-12-work")
         git(self.repo, "branch", "-d", "dry-12-work")
         self.assertIn("DRY-12 is merged", self.ok(self.repo, "status", "DRY-12"))
+
+    def test_push_refuses_what_must_not_go_in(self):
+        a, b = self.item(12), self.item(13)
+        for tree in (a, b):
+            self.ok(tree, "ready")
+        self.assertIn("start", self.refused(self.repo, "push", git(a, "rev-parse", "HEAD")))
+        self.ok(self.repo, "start")
+        tested = self.stack()
+        self.assertIn("has DRY-12", self.ok(a, "withdraw"))
+        self.assertIn("DRY-12", self.refused(self.repo, "push", tested))
+        self.assertNotIn(git(a, "rev-parse", "HEAD"), self.ok(self.repo, "status"))
+        pause_state.pause(self.repo, item="DRY-13")
+        self.assertIn("paused", self.refused(self.repo, "push", self.stack(13)))
+        pause_state.resume(self.repo, item="DRY-13")
+        pause_state.pause(self.repo, reason="lunch")
+        self.assertIn("paused", self.refused(self.repo, "push", self.stack(13)))
+        self.assertIn("paused", self.ok(self.repo, "status"))
+        pause_state.resume(self.repo)
+        self.assertIn("none of the branches", self.refused(self.repo, "push", git(self.repo, "rev-parse", "origin/develop")))
+        self.assertIn("not a commit", self.refused(self.repo, "push", "nonsense"))
+        self.assertFalse(self.in_develop(a) or self.in_develop(b))
+        self.ok(self.repo, "push", self.stack(13))
+        self.assertTrue(self.in_develop(b) and not self.in_develop(a))
+
+    def test_documentation_lands_during_the_test(self):
+        a, b = self.item(12, files={"a.txt": "x\n", "README.md": "from a\n"}), self.item(13)
+        for tree in (a, b):
+            self.ok(tree, "ready")
+        self.ok(self.repo, "start")
+        tested = self.stack()
+        self.land("note.md")
+        git(self.repo, "update-ref", "refs/remotes/origin/develop", "HEAD~1")  # not fetched yet
+        moved = self.run_tool(self.repo, "push", tested)
+        self.assertEqual(moved.returncode, 3)
+        self.assertIn("--tested %s" % tested, moved.stderr)
+        self.ok(self.repo, "push", self.stack(), "--tested", tested)
+        self.assertTrue(self.in_develop(a) and self.in_develop(b))
+
+    def test_an_old_test_run_counts_only_for_the_same_stack(self):
+        a, b = self.item(12, files={"a.txt": "x\n", "README.md": "from a\n"}), self.item(13)
+        for tree in (a, b):
+            self.ok(tree, "ready")
+        self.ok(self.repo, "start")
+        tested = self.stack()
+        self.land("README.md", "from somebody else\n")
+        self.assertEqual(self.run_tool(self.repo, "push", tested).returncode, 3)
+        self.ok(self.repo, "out", "DRY-12", "--why", "conflict in README.md")
+        alone = self.stack(13)
+        error = self.refused(self.repo, "push", alone, "--tested", tested)
+        self.assertIn("a.txt", error)
+        self.assertIn("test", error.lower())
+        self.ok(self.repo, "push", alone)
+
+    def test_a_push_that_the_remote_refuses(self):
+        self.ok(self.item(12), "ready")
+        self.ok(self.repo, "start")
+        hook = os.path.join(self.base, "origin.git", "hooks", "pre-receive")
+        write(self.base, "origin.git/hooks/pre-receive", "#!/bin/sh\necho no merge commits here >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        error = self.refused(self.repo, "push", self.stack())
+        self.assertIn("no merge commits here", error)
+        self.assertIn("owner", error)
+
+    def test_overlaps_are_named(self):
+        a = self.item(12, files={"shared.txt": "one\n\n\n\n\n\nend\n"})
+        b = self.item(13, files={"notes.md": "b\n", "b.txt": "x\n"})
+        c = self.item(14, files={"notes.md": "c\n", "b.txt": "x\n"})
+        d = self.item(15, files={"d.txt": "x\n", "shared.txt": "one\ntwo\n"})
+        for tree in (a, b, c):
+            self.ok(tree, "ready")
+        out = self.ok(self.repo, "start")
+        self.assertIn("b.txt (DRY-13, DRY-14)", out)
+        self.assertNotIn("notes.md", out)
+        self.ok(self.repo, "out", "DRY-14", "--why", "conflict")
+        self.ok(d, "ready")
+        self.ok(self.repo, "push", self.stack(12, 13))
+        self.ok(self.repo, "end")
+        # An earlier train changed the same file.
+        self.assertIn("shared.txt (DRY-15, origin/develop)", self.ok(self.repo, "start"))
 
     def test_ready_refuses_unfinished_branches(self):
         tree = self.item(12)
@@ -141,7 +238,16 @@ class TrainTest(unittest.TestCase):
         self.assertIn("not committed", self.refused(tree, "ready"))
         os.remove(os.path.join(tree, "new.txt"))
         self.assertIn("DRY-13", self.refused(tree, "ready", "DRY-13"))
-        self.assertIn("item branch", self.refused(self.repo, "ready"))
+        self.assertIn("integration branch", self.refused(self.repo, "ready", "DRY-12"))
+        other = os.path.join(self.base, "tool-tree")
+        git(self.repo, "worktree", "add", "-q", "-b", "claude/quick-fox", other, "origin/develop")
+        write(other, "fox.txt", "x")
+        git(other, "add", "-A")
+        git(other, "commit", "-qm", "[DRY-16] Fox")
+        self.assertIn("ready DRY-16", self.refused(other, "ready"))
+        self.ok(other, "ready", "DRY-16")
+        self.ok(other, "withdraw", "DRY-16")
+        self.refused(other, "withdraw")
         # The integration branch moved on.
         write(self.repo, "other.txt", "x")
         git(self.repo, "add", "-A")
@@ -167,77 +273,84 @@ class TrainTest(unittest.TestCase):
         git(tree, "commit", "-qm", "[DRY-12] Late")
         out = self.ok(self.repo, "start")
         self.assertIn("DRY-12 has new commits", out)
-        self.assertIn("No branch is ready", out)
+        self.assertIn("no train was started", out)
         self.assertIsNone(self.state()["train"])
+        self.assertNotIn("A train can start", self.ok(self.repo, "status"))
         self.ok(tree, "ready")
         self.assertIn(git(tree, "rev-parse", "HEAD"), self.ok(self.repo, "start"))
+        tested = self.stack()
+        write(tree, "later.txt", "x")
+        git(tree, "add", "-A")
+        git(tree, "commit", "-qm", "[DRY-12] Later")
+        self.ok(self.repo, "push", tested)
+        self.assertIn("newer commits", self.ok(self.repo, "end"))
+        self.assertIn("newer commits", self.ok(self.repo, "status", "DRY-12"))
 
     def test_a_branch_that_is_left_out(self):
         a, b = self.item(12), self.item(13)
         self.ok(a, "ready")
         self.ok(b, "ready", "--session", "s13")
         self.ok(self.repo, "start")
-        self.assertIn("session s13", self.ok(self.repo, "out", "DRY-13", "--why", "test_wash fails"))
-        self.drive(12)
-        self.ok(self.repo, "end")
+        self.ok(self.repo, "out", "DRY-13", "--why", "test_wash fails")
+        self.ok(self.repo, "push", self.stack(12))
+        out = self.ok(self.repo, "end")
+        self.assertIn("Left out: DRY-13 (session s13): test_wash fails", out)
         self.assertIn("DRY-13 was left out", self.ok(self.repo, "status"))
         self.assertIn("test_wash fails", self.ok(self.repo, "status", "DRY-13"))
         git(b, "rebase", "-q", "origin/develop")
         self.ok(b, "ready")
         self.assertEqual(self.state()["out"], {})
-
-    def test_conflict_and_a_push_that_is_refused(self):
-        """The Git commands of the merge-train skill, step by step."""
-        a = self.item(12, files={"shared.txt": "from a\n"})
-        b = self.item(13, files={"shared.txt": "from b\n"})
-        c = self.item(14)
-        for tree in (a, b, c):
-            self.ok(tree, "ready")
+        # The same commit would only fail again.
         self.ok(self.repo, "start")
-        train = os.path.join(self.base, "repo-train")
-        git(self.repo, "worktree", "add", "-q", "--detach", train, "origin/develop")
-
-        def stack():
-            git(train, "reset", "-q", "--hard")
-            git(train, "clean", "-fdq")
-            git(train, "checkout", "-q", "--detach", "origin/develop")
-            for entry in self.state()["train"]["stack"]:
-                try:
-                    git(train, "merge", "--no-ff", "-m", "[%(item)s] Merge %(branch)s" % entry, entry["commit"])
-                except AssertionError:
-                    git(train, "merge", "--abort")
-                    self.ok(train, "out", entry["item"], "--why", "conflict in shared.txt")
-
-        stack()
-        self.assertEqual([e["item"] for e in self.state()["train"]["stack"]], ["DRY-12", "DRY-14"])
-        # Documentation lands while the train tests.
-        write(self.repo, "note.md", "x\n")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-qm", "[DRY-3] Note")
-        git(self.repo, "push", "-q", "origin", "develop")
-        with self.assertRaises(AssertionError):
-            git(train, "push", "origin", "HEAD:develop")
-        self.assertEqual(git(train, "diff", "--name-only", "--no-renames", "HEAD...origin/develop"), "note.md")
-        stack()
-        git(train, "push", "-q", "origin", "HEAD:develop")
-        out = self.ok(train, "end")
-        self.assertIn("Merged: DRY-12", out)
-        self.assertIn("Merged: DRY-14", out)
-        self.assertIn("conflict in shared.txt", self.ok(b, "status", "DRY-13"))
-        self.assertIn("rebase", self.refused(b, "ready").lower())
-        self.assertEqual(git(train, "status", "--porcelain"), "")
+        self.ok(self.repo, "out", "DRY-13", "--why", "test_wash fails")
+        self.ok(self.repo, "end")
+        self.assertIn("test_wash fails", self.refused(b, "ready"))
+        self.ok(b, "withdraw")
+        self.ok(b, "ready")
 
     def test_crash_after_the_push(self):
         a, b = self.item(12), self.item(13)
         self.ok(a, "ready")
         self.ok(b, "ready")
         self.ok(self.repo, "start", "--session", "gone")
-        self.drive(12)
+        self.ok(self.repo, "push", self.stack(12))
         # The driver died before `end`. The next one knows from Git what is in.
         self.assertIn("--take-over", self.refused(self.repo, "start"))
         out = self.ok(self.repo, "start", "--take-over", "--session", "new")
         self.assertIn("Merged: DRY-12", out)
         self.assertEqual([e["item"] for e in self.state()["train"]["stack"]], ["DRY-13"])
+        self.assertIn("Merged: DRY-12", self.ok(self.repo, "end"))
+
+    def test_the_integration_branch_itself_is_red(self):
+        a, b = self.item(12), self.item(20)
+        self.ok(a, "ready")
+        self.ok(self.repo, "start")
+        self.assertIn("DRY-20", self.ok(self.repo, "end", "--blocked-by", "DRY-20"))
+        self.assertIn("DRY-20", self.refused(self.repo, "start"))
+        out = self.ok(self.repo, "status")
+        self.assertIn("until DRY-20 is merged", out)
+        self.assertNotIn("A train can start", out)
+        self.ok(b, "ready")
+        self.assertIn("A train can start with DRY-20", self.ok(self.repo, "status"))
+        self.ok(self.repo, "start")
+        self.assertEqual([e["item"] for e in self.state()["train"]["stack"]], ["DRY-20"])
+        self.ok(self.repo, "push", self.stack())
+        self.assertIn("A train can start with DRY-12", self.ok(self.repo, "end"))
+        self.ok(self.repo, "end", "--blocked-by", "DRY-21")
+        self.assertIn("DRY-12", self.ok(self.repo, "start", "--anyway"))
+
+    def test_damaged_state(self):
+        self.ok(self.item(12), "ready")
+        path = os.path.join(self.repo, ".git", "dean-agent-workflow", "train.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("{broken")
+        done = self.run_tool(self.repo, "start")
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("train.json.broken", done.stderr)
+        self.assertTrue(os.path.exists(path + ".broken"))
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"ready": [{"item": "DRY-12"}, 3], "train": {"stack": [1]}, "out": {"x": 1}, "merged": [{}]}')
+        self.assertIn("No train is running", self.ok(self.repo, "status"))
 
     def test_pause(self):
         a, b = self.item(12), self.item(13)
@@ -261,22 +374,43 @@ class TrainTest(unittest.TestCase):
         self.ok(a, "withdraw")
         git(self.repo, "worktree", "remove", b)
         git(self.repo, "branch", "-D", "dry-13-work")
-        self.assertIn("No branch is ready", self.ok(self.repo, "start"))
+        self.assertIn("no train was started", self.ok(self.repo, "start"))
         self.assertEqual(self.state()["ready"], [])
 
     def test_off_by_default(self):
         write(self.repo, "AGENTS.md", AGENTS.replace("- Merge train: on\n", ""))
         self.assertIn("Merge train", self.refused(self.repo, "start"))
         self.assertIn("off", self.ok(self.repo, "status"))
+        self.assertIn("Merge train", self.refused(self.repo, "ready", "DRY-1"))
         self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "dean-agent-workflow", "train.json")))
 
-    def test_the_driver_may_use_its_commands(self):
-        for command in ("git worktree add --detach ../repo-train origin/develop",
-                        "git checkout --detach origin/develop",
-                        'git merge --no-ff -m "[DRY-12] Merge dry-12-work" abc123',
-                        "git merge --abort", "git push origin HEAD:develop", "git reset --hard HEAD~1", "git clean -fd"):
-            with self.subTest(command=command):
-                self.assertIsNone(check(command, "DRY", integration_for="develop"))
+    def test_turned_off_while_a_train_runs(self):
+        tree = self.item(12)
+        self.ok(tree, "ready")
+        self.ok(self.repo, "start")
+        write(self.repo, "AGENTS.md", AGENTS.replace("- Merge train: on\n", ""))
+        self.assertIn("DRY-12", self.ok(self.repo, "status"))
+        self.ok(self.repo, "withdraw", "DRY-12")
+        self.ok(self.repo, "end")
+        self.assertIsNone(self.state()["train"])
+
+    def test_the_git_hook_allows_every_command_of_the_skill(self):
+        with open(os.path.join(os.path.dirname(HOOKS), "skills", "merge-train", "SKILL.md"), encoding="utf-8") as f:
+            text = f.read()
+        commands = [line.strip() for block in text.split("```")[1::2] for line in block.splitlines()
+                    if line.strip().startswith("git ")]
+        self.assertGreater(len(commands), 5)
+        for command in commands:
+            for old, new in (("<repo-folder>", "repo"), ("<integration>", "develop"), ("<branch>", "dry-12-x"), ("<commit>", "abc123")):
+                command = command.replace(old, new)
+            self.assertNotIn("<", command)
+            for main_folder in (True, False):
+                with self.subTest(command=command, main_folder=main_folder):
+                    # -C names the train's worktree, whatever folder the shell is in.
+                    self.assertIsNone(check(command, "DRY", integration_for="develop",
+                                            in_main_folder=lambda folder: main_folder and not folder))
+            if "worktree" not in command and "fetch" not in command:
+                self.assertIn("git -C ../repo-train", command)
 
 
 if __name__ == "__main__":

@@ -154,7 +154,7 @@ owner or to answer for the owner.
 Only when the Workflow settings say `Merge train: on`. On every wake, after "Clean up":
 
 1. Read `train_state.py status` (the rules at session start show its full path).
-2. If a branch is ready and no train is running, start a train session as "Starting
+2. If it says "A train can start", start a train session as "Starting
    items" step 3 says, with the prompt "Follow AGENTS.md and drive the merge train with
    the `merge-train` skill. A coordinator started you.", and the model and effort of the
    "Merge train" row in model-and-effort.md. Never start a second one.
@@ -163,7 +163,10 @@ Only when the Workflow settings say `Merge train: on`. On every wake, after "Cle
 4. For an item that was merged, check that its session went on with `finish-item`. If it
    did not, message it. If it is gone, start a session to finish the item from its
    "Ready to merge:" comment.
-5. For an item that was left out, check that its session knows why and works on it.
+5. For an item that was left out, or that must run `ready` again, check that its session
+   knows and works on it.
+6. If `status` says that nothing goes in until a fix item is merged, start that item next,
+   and tell the owner.
 
 Archive the train session when it says "Train finished". Pull as after any merge.
 
