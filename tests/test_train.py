@@ -557,6 +557,11 @@ class TrainTest(unittest.TestCase):
         push = [train_state, self.repo, "push", stack, "--tested", stack, "--train", self.state()["train"]["id"]]
         code, said = self.in_process(*push, held=lambda path, mode: path.endswith("AGENTS.md"))
         self.assertEqual((code, git(self.repo, "ls-remote", "origin")), (1, before), said)
+        # The same with an old AGENTS.md that names no integration branch, or has no train.
+        for line in ("- Integration branch: `develop`\n", "- Merge train: on\n"):
+            write(self.repo, "AGENTS.md", AGENTS.replace(line, ""))
+            code, said = self.in_process(*push)
+            self.assertEqual((code, git(self.repo, "ls-remote", "origin")), (1, before), said)
         write(self.repo, "AGENTS.md", AGENTS)
         self.assertEqual(self.in_process(*push)[0], 0)
         self.assertTrue(self.in_develop(tree))

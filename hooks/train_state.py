@@ -6,7 +6,7 @@ worktree sees the same list and nothing in it is ever committed:
 
     {
       "ready":   [{"item", "branch", "commit", "since", "session"}, ...]   oldest first
-      "train":   null, or {"id", "session", "since",
+      "train":   null, or {"id", "session", "since", "integration",
                   "stack": the entries it still wants, "taken": all it began with,
                   "merged": [...], "out": [...]}
       "out":     {"DRY-13": {"why", "at", "session", "commit"}}   left out of a train
@@ -346,7 +346,7 @@ def start(project, state, session, take_over, anyway):
         print("No branch can go in now, so no train was started.")
         return 0
     state["train"] = {"id": secrets.token_hex(2), "session": session, "since": now(), "stack": list(stack),
-                      "taken": list(stack), "merged": done, "out": left}
+                      "integration": project.integration, "taken": list(stack), "merged": done, "out": left}
     print("You drive train %s. Name it in push, out and end: --train %s\nStack these on %s, in this order:" % (
         state["train"]["id"], state["train"]["id"], project.target))
     show_stack(project, state)
@@ -407,6 +407,9 @@ def leave_out(state, item, why, train):
 def check_stack(project, state, name, tested, train):
     """Return (the commit, the items in it) if this stack may be pushed now."""
     train = driven(state, train)
+    if train.get("integration", project.integration) != project.integration:
+        raise Refused("This train is for %s, but AGENTS.md in %s names %s. Run it in the train's worktree." % (
+            train["integration"], project.cwd, project.integration))
     project.pauses = pause_state.load(project.cwd)
     if project.paused():
         raise Refused("The project is paused (pause-work). Push nothing. End the train: the branches stay ready.")
@@ -567,7 +570,7 @@ def run(project, args):
         else:
             describe(project, state, named(args.item))
         return 0
-    if not project.on and args.command in ("ready", "start"):
+    if not project.on and args.command in ("ready", "start", "push"):
         raise Refused(OFF)
     if args.command == "push":
         push(project, args.commit, args.tested, args.train)
