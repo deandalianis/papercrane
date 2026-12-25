@@ -21,7 +21,9 @@ finished session is not kept open "in case".
      last status says Finished, or its items are Done or Cancelled in Plane).
    - Its items are Done or Cancelled in Plane.
    - For a Done item, its work is in `<integration>`: after `git fetch origin`,
-     `git merge-base --is-ancestor <branch> origin/<integration>` exits 0.
+     `git merge-base --is-ancestor <branch> origin/<integration>` exits 0. This also holds
+     for a branch that a merge train merged. A branch that is only ready for the train
+     is not merged yet.
    - No file would be lost. In each of its worktrees, `git status --short --ignored`
      lists no changed or untracked files, and nothing it lists as ignored (`!!`) is
      worth keeping. Build caches, such as `.godot/` or `node_modules/`, are not.
@@ -62,6 +64,9 @@ finished session is not kept open "in case".
    discarding any local change.
 
 ## A Cancelled item
+
+With `Merge train: on` in the Workflow settings, first run `train_state.py withdraw
+KEY-12`, so that no train takes the branch along.
 
 A Cancelled item's branch is not merged, so `git branch -d` refuses it. Before
 deleting it, comment on the item with the branch's unmerged commits

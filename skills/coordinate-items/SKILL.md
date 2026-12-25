@@ -81,7 +81,11 @@ words and the item's real identifier (never the placeholder `KEY`):
 | Blocked | Blocked on PAPERPLANE-90: needs PAPERPLANE-92's liquid strength. |
 | Rating raised | Rating raised on PAPERPLANE-90: now hard, the save format changes. |
 | Paused | Paused PAPERPLANE-90: wash recipe committed, tests next. |
+| Ready | Ready on PAPERPLANE-90: waiting for the train. |
 | Finished | Finished PAPERPLANE-90: nothing left. |
+
+"Ready" is only used with a merge train. A train session's status is not about one item:
+"Train finished: PAPERPLANE-90 and -92 merged, -91 left out (test_wash fails)."
 
 Where the status goes:
 
@@ -115,6 +119,7 @@ Each time you are woken, and when you start, do these in order:
      ("Change course").
    - PAUSED: note its stopping point in the table. It is not stalled; it waits for
      the owner to resume (`pause-work`).
+   - READY: its branch waits for the train ("The merge train"). It is not stalled.
    - FINISHED: clean it up (step 4).
 3. **Check Plane yourself.** For every session you track, read its item's state in
    Plane, whatever the session said. A session whose item is Done or Cancelled is
@@ -130,7 +135,7 @@ Each time you are woken, and when you start, do these in order:
    worktree or branch whose item is Done or Cancelled, a session whose item is Done
    or Cancelled, an item In Progress whose session is gone — goes to
    `archive-session`, or, when it is not clearly finished, to the owner as a short
-   list.
+   list. The merge train's worktree (`<repo-folder>-train`) stays.
 6. **Pull.** After each merge to `<integration>` that you notice, bring the repository folder
    up to date with `git pull --ff-only`, after checking that the incoming files do not
    clash with its local changes. You are the only one who pulls while you run. Ask
@@ -143,6 +148,29 @@ Each time you are woken, and when you start, do these in order:
 
 Starting items or creating them gives you no right to decide anything else for the
 owner or to answer for the owner.
+
+## The merge train
+
+Only when the Workflow settings say `Merge train: on`. On every wake, after "Clean up":
+
+1. Read `train_state.py status` (the rules at session start show its full path).
+2. If it says "A train can start", start a train session as "Starting
+   items" step 3 says, with the prompt "Follow AGENTS.md and drive the merge train with
+   the `merge-train` skill. A coordinator started you.", and the model and effort of the
+   "Merge train" row in model-and-effort.md. Never start a second one.
+3. If a train is running but its session is gone, start a new train session and tell it
+   that it may use `start --take-over <train>`.
+4. For an item that was merged, check that its session went on with `finish-item`. If it
+   did not, message it. If it is gone, start a session to finish the item from its
+   "Ready to merge:" comment.
+5. While no train is running, check for each item that was left out, or that must run
+   `ready` again, that its session knows and works on it.
+6. If `status` says that nothing goes in until a fix item is merged, start that item next.
+   If it was cancelled, or the branch was repaired in another way, tell the next train
+   session to use `start --anyway`. If the remote refused a push, tell the owner and
+   start no train until the owner has changed something.
+
+Archive the train session when it says "Train finished". Pull as after any merge.
 
 ## Questions
 

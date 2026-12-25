@@ -19,6 +19,7 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `pick-up-item` skill | Checks an item is ready, moves it to In Progress, makes the worktree, or resumes an item whose session stopped. |
 | `review-work` skill | Has a fresh agent review the changes before merging. |
 | `merge-branch` skill | Rebases on the integration branch (`origin/main` unless set), re-tests when needed and pushes to it. |
+| `merge-train` skill | When the project turns it on, merges all ready branches together, runs the full tests once and pushes them. The list of ready branches is kept by `hooks/train_state.py`. |
 | `finish-item` skill | Moves the item to Done, removes the worktree, hands over the session. |
 | `archive-session` skill | Checks a finished session, archives it and removes what it left. |
 | `coordinate-items` skill | Runs several items at once, each in its own session; reads their statuses, archives finished ones at once, sweeps for leftovers and, when told to keep going, keeps starting ready items. |
@@ -102,6 +103,32 @@ refuses any push that updates `main` on a remote (`HEAD:main`, `main`,
 integration branch. The hook reads the command only, so a bare `git push` while
 `main` is checked out is not caught; agents never work on `main` in the repository
 folder, so this does not come up in the workflow.
+
+## Merge train
+
+By default each session rebases, runs all tests and pushes its own branch. With several
+items at once, that means many full test runs. A project can let finished branches wait
+for a train instead:
+
+```markdown
+- Merge train: on
+```
+
+- A session runs only the tests for what it changed, has the code reviewed and marks its
+  branch ready. It doesn't push.
+- One chat at a time merges all ready branches onto the newest integration branch, in a
+  worktree of its own (`<repo>-train`), runs the full test command once and pushes. A coordinator
+  starts that chat. Without one, the session that just became ready does it.
+- A branch that conflicts or breaks the tests is left out and goes back to its session.
+  The others still go in.
+- Branches that change only no-test-run files are merged at once, as before.
+- Each item arrives as a merge commit, `[KEY-12] Merge <branch>`, so the history is no
+  longer a straight line.
+
+Who is ready is kept in `.git/dean-agent-workflow/train.json`; what is merged is read
+from Git. The tool does the push itself and refuses it while work is paused, or when the
+stack differs from the commit that was tested. It is off unless a project sets it, and rules in a project's own `AGENTS.md`
+still win. See the [design](docs/superpowers/specs/2026-12-25-merge-train-design.md).
 
 ## Build queue
 

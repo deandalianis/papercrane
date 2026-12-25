@@ -10,10 +10,15 @@ setting, or `main` when it is unset.
 
 ## Steps
 
-1. Merge your branch (`merge-branch`) if you have not yet.
+1. Merge your branch (`merge-branch`) if you have not yet. With `Merge train: on` in the
+   Workflow settings, the train merges it. Go on only when, after `git fetch origin`,
+   `git merge-base --is-ancestor <branch> origin/<integration>` exits 0. Until then your
+   status is "Ready", and the item stays In Progress. If the train did merge it but this
+   check fails, your branch has newer commits: get them ready as well.
 2. Move the item to Done, but only when all of these are true:
    - The work is merged into `<integration>`.
-   - All tests pass, unless your branch needs no test run.
+   - All tests pass, unless your branch needs no test run. The run of the train that
+     merged it counts.
    - You have checked every point under "Done when".
    - If it changed code, the changes have been reviewed (`review-work`).
 3. If the item has a parent heading, look at the heading's other children. If all are

@@ -27,6 +27,7 @@ When in doubt between two ratings, take the higher one.
 | Item session (`coordinate-items`) | Sonnet, `medium` | Sonnet, `medium` | Opus, `high` |
 | Code reviewer (`review-work`) | Sonnet, `medium` | Sonnet, `medium` | Opus, `high` |
 | Review after a rebase | Sonnet, `low` | Sonnet, `medium` | Opus, `medium` |
+| Merge train (`merge-train`), by the hardest item in it | Sonnet, `medium` | Sonnet, `medium` | Opus, `medium` |
 | Read-only helper (searching, listing, summarising files) | Haiku, `low` | Haiku, `low` | Sonnet, `low` |
 
 - `high` is for hard items only: below that it costs more without better results, and
