@@ -128,7 +128,35 @@ func TestChecksAreNamed(t *testing.T) {
 		"make all":                                 "",
 		"godot --headless -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a test": "godot --headless -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a test",
 		// A pipe hides how the first check ended.
-		"npm run lint | tail -1 && npm test":              "",
+		"npm run lint | tail -1 && npm test":               "",
+		"(npm test | tail -5)":                             "",
+		"(npm run lint && npm test | tail -5)":             "",
+		"{ npm test | tail -5; }":                          "",
+		"! npm test":                                       "",
+		"(! npm test)":                                     "",
+		"(!(npm test))":                                    "",
+		`(npm test -- "$DIR" | grep "failed")`:             "",
+		`(npm test -- "a \"b" | grep "failed")`:            "",
+		`npm test -- "$A" && (npm test -- "$B" | tail -5)`: "",
+		"# Don't hide it\n(npm test | grep 'failed')":      "",
+		`(npm test -- a\) | tail -5)`:                      "",
+		"(npx eslint *.{ts,tsx} | tail -5)":                "",
+		"((npm test) | tail -5)":                           "",
+		"npx eslint src/*.{ts,tsx} && (npm test | tail)":   "",
+		"npx eslint ${DIR} && (npm test | tail -5)":        "",
+		"time (npm test | tail -5)":                        "",
+		"(time !(npm test))":                               "",
+		`(npm test -- $'it\\'s' | tail -5)`:                "",
+		// These hide nothing, but telling them apart isn't worth the risk.
+		"(npm test) | tail -5":                      "",
+		"(npm run lint && npm test) 2>&1 | tail -5": "",
+		// Brackets that hide nothing.
+		"(npm test)":                                      "(npm test)",
+		`go test -run "^(TestA|TestB)$" ./...`:            `go test -run "^(TestA|TestB)$" ./...`,
+		"npx eslint src/**/*.{ts,tsx} | tail -20":         "npx eslint src/**/*.{ts,tsx}",
+		`pytest "${DIR}/unit" | tail -20`:                 `pytest "${DIR}/unit"`,
+		`npm test | grep -E "(fail|pass)$"`:               "npm test",
+		"npm test -- -t 'adds (a) | b!' | tail -5":        "npm test -- -t 'adds (a) | b!'",
 		"python - <<'E'\nx\nE\npython tools/run_tests.py": "",
 	} {
 		r := set.Classify(cmd, "bash")
@@ -145,9 +173,17 @@ func TestChecksAreNamed(t *testing.T) {
 			t.Errorf("%q: got early %v", cmd, r.Early)
 		}
 	}
-	// PowerShell ends the command early here, and its exit code says nothing.
-	if r := set.Classify("npm test | Select-Object -First 5", "powershell"); r.Reuse || r.Check != "" {
-		t.Errorf("got %+v", r)
+	// PowerShell ends the first command early, and gives the exit code of the last
+	// program, so these say nothing about the tests.
+	for _, cmd := range []string{"npm test | Select-Object -First 5", "npm test | tail -5", "npm test | grep ok", "(npm test | Select-Object -Last 5)", "(npm test) -and (npm run lint)"} {
+		if r := set.Classify(cmd, "powershell"); r.Reuse || r.Check != "" {
+			t.Errorf("%q: got %+v", cmd, r)
+		}
+	}
+	for _, cmd := range []string{"npm test", "npm test | Select-Object -Last 5", "npm test 2>&1 | Select-String fail"} {
+		if r := set.Classify(cmd, "powershell"); !r.Reuse || r.Check != "npm test" {
+			t.Errorf("%q: got %+v", cmd, r)
+		}
 	}
 }
 

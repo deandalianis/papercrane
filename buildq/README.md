@@ -90,7 +90,8 @@ If a test, lint or type check passed in the last two hours and nothing changed,
 buildq shows that result instead of running it again. It compares the commit,
 edited and new files, ignored files such as `.env`, installed packages, the
 command and the environment. A failure always runs again, also when a pipe such
-as `| tail` hides it. Builds, end-to-end and integration tests are never skipped.
+as `| tail` hides it. Builds, end-to-end and integration tests are never skipped, and
+neither are commands with both brackets and a pipe, such as `(npm test | tail -5)`.
 
 It can't see changes outside the project, such as a database. To force a run, put
 `BUILDQ_FRESH=1` in front. To turn it off, set `reuse_minutes` to 0.

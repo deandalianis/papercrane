@@ -250,6 +250,30 @@ var (
 	notChecks = regexp.MustCompile(`(?i)(\s-u\b|--?update|--fix|--write|:fix|:write|e2e|integration|smoke|playwright|cypress|bench|--lf\b|--last-failed|rerun|retry|no-cache|-count\b|--refresh)`)
 )
 
+// PowerShell keeps the exit code of the last program, so only its own filters
+// leave that of the check alone.
+var cmdlets = regexp.MustCompile(`(?i)^(select-object|select|select-string|sls|out-string|out-host)(\s|$)`)
+
+// What can stand in front of a command and change how its result comes out.
+var lead = regexp.MustCompile(`^(?:[({!\s]|time\s)+`)
+
+// hidden reports whether a check may end in another way than the command does: a
+// ! turns it around, and brackets can hide it behind a pipe, as in
+// (tests | tail). Which brackets do is hard to tell, so a pipe and brackets
+// together always count. The check then simply runs again.
+func hidden(segs []Segment, shell string) bool {
+	pipe, brackets := shell != "bash", false
+	for _, seg := range segs {
+		front := lead.FindString(seg.Text)
+		if strings.Contains(front, "!") || strings.Contains(seg.Text, "$'") {
+			return true
+		}
+		pipe = pipe || seg.Op == "|"
+		brackets = brackets || strings.ContainsAny(front, "({")
+	}
+	return pipe && brackets
+}
+
 // onlyChecks returns the checks a command runs, without filters after them, or
 // nothing if it does anything else. reuse says whether a pass may be repeated.
 func (s *Set) onlyChecks(cmd, shell string) (check string, reuse bool) {
@@ -257,14 +281,18 @@ func (s *Set) onlyChecks(cmd, shell string) (check string, reuse bool) {
 	if strings.ContainsAny(plain, "<>`") || strings.Contains(plain, "$(") {
 		return "", false
 	}
+	segs := Split(plain, shell)
+	if hidden(segs, shell) {
+		return "", false
+	}
 	reuse = true
 	var names []string
 	prev := "&&"
-	for _, seg := range Split(plain, shell) {
+	for _, seg := range segs {
 		n := Normalize(seg.Text)
 		switch prev {
 		case "|":
-			if shell == "powershell" && hasty.MatchString(n) || seg.Op != "|" && seg.Op != "" {
+			if shell == "powershell" && (hasty.MatchString(n) || !cmdlets.MatchString(n)) || seg.Op != "|" && seg.Op != "" {
 				return "", false // how the check ended can't be known
 			}
 			if !filters.MatchString(strings.ToLower(n)) {

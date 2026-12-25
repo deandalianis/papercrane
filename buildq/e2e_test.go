@@ -742,6 +742,14 @@ func TestPassedChecksAreNotRepeated(t *testing.T) {
 	step("a failure always runs again", "pytest", true, 1, "checked broken")
 	step("a failure hidden by a pipe", "pytest | tail -5", true, 0, "checked broken")
 	step("still not reused", "pytest | tail -5", true, 0, "checked broken")
+	for _, cmd := range []string{"(pytest | tail -5)", "(pytest -q && pytest | tail -5)", "(! pytest)", "! pytest", `(pytest "$HOME" | grep "broken")`} {
+		code := 0
+		if strings.Contains(cmd, "&&") {
+			code = 1
+		}
+		step("a failure that the shell hides", cmd, true, code, "checked broken")
+		step("and that is not reused", cmd, true, code, "checked broken")
+	}
 	write("code.txt", "one")
 	step("back to the first state", "pytest", false, 0, "checked one")
 	step("piped pass", "pytest 2>&1 | tail -5", true, 0, "checked one")
