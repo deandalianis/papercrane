@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/deandalianis/buildq/internal/client"
 	"github.com/deandalianis/buildq/internal/config"
 	"github.com/deandalianis/buildq/internal/server"
 )
@@ -58,6 +59,9 @@ func fake(a []string) {
 		hold[i] = byte(i)
 	}
 	fmt.Println("start", a[0])
+	if b, err := os.ReadFile(os.Getenv("FAKE_LOG")); err == nil {
+		os.Stdout.Write(b)
+	}
 	end := time.Now().Add(time.Duration(sec * float64(time.Second)))
 	for time.Now().Before(end) {
 		if h := os.Getenv("HEARTBEAT"); h != "" {
@@ -571,6 +575,12 @@ func TestHookToResultInPowerShell(t *testing.T) {
 	if out, code = ask(tool + "pytest 4"); code != 4 {
 		t.Fatalf("exit %d, want 4\n%s", code, out)
 	}
+	os.WriteFile(filepath.Join(e.dir, "bad.txt"), []byte(longLog(true)), 0o644)
+	const cat = "function pytest { Get-Content bad.txt; $global:LASTEXITCODE = 3 }; "
+	out, code = ask(cat + "pytest | Select-Object -Last 1")
+	if code != 3 || !strings.HasPrefix(out, "Cleaning up part 199") || !strings.Contains(out, "2 tests failed") || !strings.Contains(out, "Full log: & ") {
+		t.Fatalf("piped: exit %d\n%s", code, out)
+	}
 }
 
 func copyExe(t *testing.T, name string) string {
@@ -1048,4 +1058,51 @@ exit "$(cat '`+result+`')"
 	step("other variables", "CI=1 bash run_tests.sh", "0", 0, clean)
 	step("a filter's exit code", "bash run_tests.sh | grep nonsense", "0", 1, clean)
 	step("the same again", "bash run_tests.sh", "0", 0, flaky)
+}
+
+// The same without bash, so that it also runs on Windows alone.
+func TestReportsAndFlakyChecksWithoutAShell(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("needs git")
+	}
+	e := setup(t, nil)
+	if b, err := exec.Command("git", "init", "-q", e.dir).CombinedOutput(); err != nil {
+		t.Fatalf("%s", b)
+	}
+	os.WriteFile(filepath.Join(e.dir, "a.txt"), []byte("x"), 0o644)
+	for _, a := range [][]string{{"checkout", "-q", "-b", "eshop-7-pay"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"}} {
+		if b, err := exec.Command("git", append([]string{"-C", e.dir}, a...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", a, b)
+		}
+	}
+	log := filepath.Join(t.TempDir(), "log.txt")
+	os.WriteFile(log, []byte(strings.ReplaceAll(longLog(true), "\n", "\r\n")), 0o644)
+	e.vars = append(e.vars, "FAKE_LOG="+log)
+	do := func(code string) (string, int) {
+		id := "0123456789a" + code
+		if err := client.SaveTicket(id, client.Ticket{Command: "fake " + code, Argv: []string{os.Args[0], "fake", "0", "1", code}, Shell: "argv",
+			Rule: "manual", Title: "fake tests", Check: "fake", CPU: 1, RAMGB: 1, HoldSecond: 570}); err != nil {
+			t.Fatal(err)
+		}
+		b, err := e.cmd("", "run", "--ticket", id).CombinedOutput()
+		if x, ok := err.(*exec.ExitError); ok {
+			return string(b), x.ExitCode()
+		}
+		return string(b), 0
+	}
+	out, code := do("5")
+	m := regexp.MustCompile(`(?m)^Full log: "(.*)" log (\d+)$`).FindStringSubmatch(out)
+	if code != 5 || m == nil || !strings.Contains(out, "2 tests failed") || !strings.Contains(out, "expected 3, got 4") || strings.Contains(out, "Compiling part 7 ") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if full := e.must("log", m[2]); strings.Count(full, "\r\n") != strings.Count(longLog(true), "\n") {
+		t.Errorf("the full log isn't complete, %d bytes", len(full))
+	}
+	if out, code = do("0"); code != 0 || !strings.Contains(out, "Compiling part 7 ") || !strings.Contains(out, "it failed as job 1 on the same code, so CartTest > adds(), CartTest > names() may be flaky") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	st := e.state()
+	if len(st.Flaky) != 1 || st.Flaky[0].Check != "fake tests" || st.History[0].Name() != "ESHOP-7: fake tests" {
+		t.Errorf("got %+v and %q", st.Flaky, st.History[0].Name())
+	}
 }
