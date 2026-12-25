@@ -379,26 +379,13 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) log(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.Atoi(r.PathValue("id"))
-	b, err := Tail(id, 512<<10)
+	b, err := Everything(id, 512<<10)
 	if err != nil {
 		http.Error(w, "This job has no log.", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Write(b)
-}
-
-// Tail reads the last n bytes of a job's log.
-func Tail(id int, n int64) ([]byte, error) {
-	f, err := os.Open(logPath(id))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	if st, err := f.Stat(); err == nil && st.Size() > n {
-		f.Seek(-n, io.SeekEnd)
-	}
-	return io.ReadAll(f)
 }
 
 // stream follows a job until it ends. With output=0 it only reports states.

@@ -1,0 +1,7 @@
+[ 50%] Building C object CMakeFiles/t.dir/t.c.o
+/work/cpp/t.c:4:9: error: 'y' undeclared here (not in a function)
+    4 | int x = y;
+      |         ^
+gmake[2]: *** [CMakeFiles/t.dir/build.make:76: CMakeFiles/t.dir/t.c.o] Error 1
+gmake[1]: *** [CMakeFiles/Makefile2:83: CMakeFiles/t.dir/all] Error 2
+gmake: *** [Makefile:101: all] Error 2

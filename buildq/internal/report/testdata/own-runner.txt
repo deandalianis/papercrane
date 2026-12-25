@@ -1,0 +1,9 @@
+Running 4 suites
+[PASS] test/map_test.gd (1.2 s)
+[FAIL] test/still_test.gd (3.4 s)
+    barrel count: expected 3, got 4
+test/economy_test.gd ... FAILED
+[PASS] test/walk_test.gd (8.0 s)
+
+2 of 4 suites FAILED
+Tests FAILED

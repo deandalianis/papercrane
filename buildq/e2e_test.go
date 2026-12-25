@@ -772,3 +772,171 @@ func TestUpdateWaitsForRunningBuilds(t *testing.T) {
 		t.Fatalf("got %+v", s)
 	}
 }
+
+// shell runs commands the way Claude Code does: through the hook, then in bash.
+type shell struct {
+	*env
+	bash string
+}
+
+func newShell(t *testing.T) *shell {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil || os.Getenv("BUILDQ_EMULATED") != "" {
+		t.Skip("needs bash and git")
+	}
+	e := setup(t, nil)
+	e.must("enable", e.dir)
+	return &shell{e, bash}
+}
+
+func (s *shell) raw(cmd string) (string, int) {
+	x := exec.Command(s.bash, "-c", cmd)
+	x.Dir, x.Env = s.dir, s.vars
+	b, err := x.CombinedOutput()
+	if ee, ok := err.(*exec.ExitError); ok {
+		return string(b), ee.ExitCode()
+	}
+	return string(b), 0
+}
+
+// hooked returns the command that the hook puts in place of cmd.
+func (s *shell) hooked(cmd string, input map[string]any) string {
+	s.t.Helper()
+	if input == nil {
+		input = map[string]any{}
+	}
+	input["command"] = cmd
+	h := hook1(s.t, s.env, map[string]any{"tool_name": "Bash", "cwd": s.dir, "tool_input": input})
+	if h == nil {
+		s.t.Fatalf("not queued: %s", cmd)
+	}
+	return h["updatedInput"].(map[string]any)["command"].(string)
+}
+
+func (s *shell) run(cmd string) (string, int) {
+	s.t.Helper()
+	return s.raw(s.hooked(cmd, nil))
+}
+
+func (s *shell) write(name, text string) {
+	s.t.Helper()
+	if err := os.WriteFile(filepath.Join(s.dir, name), []byte(text), 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+var logCommand = regexp.MustCompile(`(?m)^Full log: (".*" log \d+)$`)
+
+func longLog(failing bool) string {
+	var b strings.Builder
+	for i := 0; i < 400; i++ {
+		fmt.Fprintf(&b, "Compiling part %d of the program\n", i)
+	}
+	if failing {
+		b.WriteString("CartTest > adds() FAILED\n    java.lang.AssertionError: expected 3, got 4\n\nCartTest > names() FAILED\n    java.lang.IllegalStateException: no name\n\n")
+	}
+	for i := 0; i < 200; i++ {
+		fmt.Fprintf(&b, "Cleaning up part %d\n", i)
+	}
+	return b.String()
+}
+
+const tool = `make() { cat "$1"; return "$2"; }; `
+
+func TestFailuresAreExplainedBriefly(t *testing.T) {
+	s := newShell(t)
+	s.write("bad.txt", longLog(true))
+	s.write("good.txt", longLog(false))
+	s.write("brief.txt", "CartTest > adds() FAILED\n    java.lang.AssertionError\n")
+
+	out, code := s.run(tool + "make bad.txt 3")
+	for _, want := range []string{"failed with exit code 3", "2 tests failed", "CartTest > names()", "expected 3, got 4", "Cleaning up part 199"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q is missing", want)
+		}
+	}
+	m := logCommand.FindStringSubmatch(out)
+	if code != 3 || m == nil || strings.Contains(out, "Compiling part 7 ") || strings.Count(out, "\n") > 50 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if full, _ := s.raw(m[1]); full != longLog(true) {
+		t.Errorf("the full log isn't complete: %d of %d bytes", len(full), len(longLog(true)))
+	}
+
+	// Success and short output come through untouched.
+	if out, code := s.run(tool + "make good.txt 0"); code != 0 || out != longLog(false) {
+		t.Errorf("a passing build was changed: exit %d, %d of %d bytes", code, len(out), len(longLog(false)))
+	}
+	if out, code := s.run(tool + "make brief.txt 1"); code != 1 || out != "CartTest > adds() FAILED\n    java.lang.AssertionError\n" {
+		t.Errorf("a short log was changed: exit %d\n%s", code, out)
+	}
+}
+
+func TestPipesDontHideFailures(t *testing.T) {
+	s := newShell(t)
+	s.write("bad.txt", longLog(true))
+	s.write("good.txt", longLog(false))
+
+	out, code := s.run(tool + "make bad.txt 3 2>&1 | tail -3")
+	if code != 0 {
+		t.Errorf("the exit code changed to %d", code)
+	}
+	if !strings.HasPrefix(out, "Cleaning up part 197\nCleaning up part 198\nCleaning up part 199\n") || !strings.Contains(out, "failed with exit code 3") ||
+		!strings.Contains(out, "CartTest > adds()") || strings.Contains(out, "part 150") {
+		t.Fatalf("got\n%s", out)
+	}
+	m := logCommand.FindStringSubmatch(out)
+	if m == nil {
+		t.Fatal("no command for the full log")
+	}
+	if full, _ := s.raw(m[1]); full != longLog(true) {
+		t.Errorf("the full log isn't complete: %d of %d bytes", len(full), len(longLog(true)))
+	}
+	if h := s.state().History[0]; h.Exit != 0 || h.Hidden != 3 {
+		t.Errorf("got exit %d, hidden %d", h.Exit, h.Hidden)
+	}
+	// Errors that go around the pipe are part of the full log too.
+	out, _ = s.run(`make() { echo "it broke badly" >&2; cat bad.txt; return 1; }; make | tail -1`)
+	if full, _ := s.raw(logCommand.FindStringSubmatch(out)[1]); !strings.Contains(full, "it broke badly") || !strings.Contains(full, "part 7 ") {
+		t.Errorf("the full log misses the errors, %d bytes", len(full))
+	}
+
+	if out, code := s.run(tool + "make good.txt 0 | tail -2"); code != 0 || out != "Cleaning up part 198\nCleaning up part 199\n" {
+		t.Errorf("a passing build was changed: exit %d\n%s", code, out)
+	}
+	// Here only the filter fails: it found nothing.
+	if out, code := s.run(tool + "make good.txt 0 | grep nonsense"); code != 1 || out != "" {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	if out, code := s.run("set -o pipefail; " + tool + "make bad.txt 3 | tail -1"); code != 3 || !strings.Contains(out, "2 tests failed") {
+		t.Errorf("pipefail: exit %d\n%s", code, out)
+	}
+}
+
+func TestLiveOutputEndsWithTheFailures(t *testing.T) {
+	s := newShell(t)
+	s.write("bad.txt", longLog(true))
+	out, code := s.raw(s.hooked(tool+"make bad.txt 1", map[string]any{"run_in_background": true}))
+	rest, ok := strings.CutPrefix(out, longLog(true))
+	if !ok || code != 1 || !strings.Contains(rest, "2 tests failed") || !strings.Contains(rest, "expected 3, got 4") || strings.Contains(rest, "Cleaning up") {
+		t.Fatalf("exit %d, whole log first: %v\n%s", code, ok, rest)
+	}
+}
+
+func TestWaitExplainsAFailure(t *testing.T) {
+	s := newShell(t)
+	s.write("bad.txt", longLog(true))
+	cmd := s.hooked(tool+"make bad.txt 4; sleep 3; make /dev/null 4", nil)
+	file := config.Path("tickets", regexp.MustCompile(`--ticket (\w+)`).FindStringSubmatch(cmd)[1]+".json")
+	b, _ := os.ReadFile(file)
+	os.WriteFile(file, bytes.Replace(b, []byte(`"hold_seconds": 570`), []byte(`"hold_seconds": 2`), 1), 0o600)
+	out, code := s.raw(cmd)
+	m := regexp.MustCompile(`(?m)^  (".*" wait \d+)$`).FindStringSubmatch(out)
+	if code != 75 || m == nil || !strings.Contains(out, "Cleaning up part 199") || strings.Contains(out, "Cleaning up part 1\n") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if out, code = s.raw(m[1]); code != 4 || !strings.Contains(out, "2 tests failed") || !logCommand.MatchString(out) || strings.Contains(out, "Compiling part 7 ") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}

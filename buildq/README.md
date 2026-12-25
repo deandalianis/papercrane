@@ -64,6 +64,26 @@ programs. It never opens or changes the program itself.
 
 `buildq budget` and the sliders change whichever budget applies at that moment.
 
+## When a build fails
+
+The agent gets the failed tests, their errors and the end of the log instead of
+the whole output, and the command that prints the full log. A log of up to 120
+lines is shown as it is, and so is the output of a build that passes. The exit
+code never changes.
+
+buildq reads the output of Gradle with JUnit, pytest, unittest, Jest, Vitest,
+`node --test`, Cargo, .NET, Go, CTest, Godot and gdUnit4, common compilers, and
+scripts that print lines such as `FAILED name`. For anything else it shows the end of
+the log.
+
+When a command ends in a filter such as `| tail -20`, buildq also keeps the full
+output, and says so if the filter hides a failure. Filters that stop early, such as
+`head`, are left alone.
+
+A command in the background shows its output as it comes, and the failures again at the
+end. A job that takes longer than 9.5 minutes shows its last lines so far; `wait` then
+prints the last 200 lines if it passed, or what matters if it failed.
+
 ## Checks that already passed
 
 If a test, lint or type check passed in the last two hours and nothing changed,

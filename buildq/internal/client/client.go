@@ -147,6 +147,8 @@ type Ticket struct {
 	HoldSecond int               `json:"hold_seconds"` // 0 waits until the end
 	Session    string            `json:"session,omitempty"`
 	Agent      string            `json:"agent,omitempty"`
+	Taps       []int             `json:"taps,omitempty"`
+	Piped      bool              `json:"piped,omitempty"`
 }
 
 var ticketID = regexp.MustCompile(`^[0-9a-f]{12}$`)
@@ -258,7 +260,8 @@ func Run(t Ticket) int {
 		return direct(t, path)
 	}
 	q := server.Submit{Command: t.Command, Shell: t.Shell, ShellPath: path, Argv: t.Argv, Cwd: cwd, Env: os.Environ(),
-		RuleEnv: t.Env, Rule: t.Rule, CPU: t.CPU, RAMGB: t.RAMGB, Limit: t.Limit, First: t.First, Session: t.Session, Agent: t.Agent}
+		RuleEnv: t.Env, Rule: t.Rule, CPU: t.CPU, RAMGB: t.RAMGB, Limit: t.Limit, First: t.First, Session: t.Session, Agent: t.Agent,
+		Taps: t.Taps, Piped: t.Piped}
 	if t.Share {
 		q.ShareKey = shareKey(cwd)
 	}
@@ -281,11 +284,9 @@ func (c *Client) repeat(key string) bool {
 	if c.Call("POST", "/api/repeat", map[string]string{"key": key}, &a) != nil || !a.Found {
 		return false
 	}
-	var text string
-	if c.Call("GET", fmt.Sprintf("/api/jobs/%d/log", a.Job), nil, &text) != nil {
+	if server.CopyLog(os.Stdout, a.Job, false) != nil {
 		return false
 	}
-	fmt.Print(text)
 	fmt.Printf("\nbuildq: this passed %d min ago as job %d and no code has changed since, so it wasn't run again.\nTo run it anyway, put BUILDQ_FRESH=1 in front of the command (PowerShell: $env:BUILDQ_FRESH=1; first).\n", a.Minutes, a.Job)
 	return true
 }
@@ -302,7 +303,10 @@ func (c *Client) submit(t Ticket, q server.Submit, path string, tries int) int {
 	if a.Joined {
 		say("the same command is already queued as job %d, sharing its result", a.ID)
 	}
-	code, last := c.follow(a.ID, t.HoldSecond, true)
+	// Whoever waits gets the output at the end, so that a failure can be cut
+	// down to what matters. In the background it is shown as it comes.
+	live := t.HoldSecond == 0
+	code, last := c.follow(a.ID, t.HoldSecond, live)
 	if last != nil && last.State == server.Lost && last.Started.IsZero() && tries > 0 {
 		// The service restarted before this job began, so nothing has run yet.
 		time.Sleep(3 * time.Second)
@@ -312,14 +316,72 @@ func (c *Client) submit(t Ticket, q server.Submit, path string, tries int) int {
 		say("the queue isn't available, running without it")
 		return direct(t, path)
 	}
-	if code == StillGoing && last != nil && (last.State == server.Queued || last.State == server.Running) {
-		again := fmt.Sprintf(`"%s" wait %d`, filepath.ToSlash(Exe()), a.ID)
-		if t.Shell == "powershell" {
-			again = "& " + again
-		}
-		stillGoing(last, again)
+	self := `"` + filepath.ToSlash(Exe()) + `"`
+	if t.Shell == "powershell" {
+		self = "& " + self
 	}
+	if last == nil { // lost contact
+		if !live {
+			soFar(a.ID, 50)
+		}
+		return code
+	}
+	if last.State == server.Queued || last.State == server.Running {
+		if !live && last.State == server.Running {
+			soFar(a.ID, 10)
+		}
+		stillGoing(last, fmt.Sprintf("%s wait %d", self, a.ID))
+		return code
+	}
+	explain(last, self, live, 0)
 	return code
+}
+
+// soFar shows the last lines of a job that hasn't finished.
+func soFar(id, n int) {
+	b, _ := server.Tail(id, 16<<10)
+	lines := strings.Split(strings.TrimRight(string(b), "\r\n"), "\n")
+	if text := strings.Join(lines[max(0, len(lines)-n):], "\n"); text != "" {
+		fmt.Printf("%s\n", text)
+	}
+}
+
+// explain prints a finished job: all of its output if it passed or is short,
+// and otherwise what matters of it. seen means the output was shown before,
+// and most, if set, is the most lines of a passing job to print. The answer
+// says whether it already told how the job ended.
+func explain(j *server.Job, self string, seen bool, most int) (told bool) {
+	whole, text := server.Explain(j, fmt.Sprintf("%s log %d", self, j.ID), seen)
+	switch {
+	case whole && most > 0:
+		b, _ := server.Tail(j.ID, 4<<20)
+		lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+		if n := len(lines); n > most {
+			fmt.Printf("[%d earlier lines left out; see: %s log %d]\n", n-most, self, j.ID)
+			lines = lines[n-most:]
+		}
+		fmt.Println(strings.Join(lines, "\n"))
+	case whole:
+		server.CopyLog(os.Stdout, j.ID, false)
+	}
+	if text != "" {
+		what := fmt.Sprintf("job %d failed with exit code %d.", j.ID, j.Exit)
+		if j.Hidden != 0 {
+			what = fmt.Sprintf("the build in job %d failed with exit code %d, although the pipe after it returned 0.", j.ID, j.Hidden)
+		} else if j.State == server.Cancelled {
+			what = fmt.Sprintf("job %d was stopped before it finished.", j.ID)
+		}
+		if !strings.HasPrefix(text, "Full log: ") {
+			what += " What matters of its output:"
+		}
+		fmt.Printf("\nbuildq: %s\n\n%s", what, text)
+	}
+	if j.State != server.Passed && j.State != server.Failed {
+		say("job %d was %s: %s", j.ID, j.State, j.Note)
+	} else if j.Note != "" {
+		say("%s", j.Note)
+	}
+	return text != ""
 }
 
 func stillGoing(j *server.Job, again string) {
@@ -414,11 +476,6 @@ func (c *Client) follow(id, hold int, output bool) (int, *server.Job) {
 				}
 			case server.Running:
 			default:
-				if last.State != server.Passed && last.State != server.Failed {
-					say("job %d was %s: %s", id, last.State, last.Note)
-				} else if last.Note != "" {
-					say("%s", last.Note)
-				}
 				return last.Exit, last
 			}
 		}
@@ -430,7 +487,8 @@ func (c *Client) follow(id, hold int, output bool) (int, *server.Job) {
 	return StillGoing, last
 }
 
-// Wait blocks until a job ends, then prints the end of its log.
+// Wait blocks until a job ends, then prints the end of its log, or what
+// matters of it if it failed.
 func Wait(id, hold int) int {
 	c, err := Connect(false)
 	if err != nil {
@@ -445,18 +503,9 @@ func Wait(id, hold int) int {
 		stillGoing(last, "the same wait command again")
 		return code
 	}
-	if last.State != server.Lost {
-		var text string
-		if c.Call("GET", fmt.Sprintf("/api/jobs/%d/log", id), nil, &text) == nil {
-			lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-			if n := len(lines); n > 200 {
-				fmt.Printf("[%d earlier lines left out; see: buildq log %d]\n", n-200, id)
-				lines = lines[n-200:]
-			}
-			fmt.Println(strings.Join(lines, "\n"))
-		}
+	if !explain(last, `"`+filepath.ToSlash(Exe())+`"`, false, 200) {
+		fmt.Printf("buildq: job %d %s with exit code %d\n", id, last.State, last.Exit)
 	}
-	fmt.Printf("buildq: job %d %s with exit code %d\n", id, last.State, last.Exit)
 	return code
 }
 

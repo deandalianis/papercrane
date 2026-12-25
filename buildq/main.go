@@ -452,11 +452,9 @@ func control(name string, args []string) int {
 			return fail(fmt.Errorf("%q isn't a job number", args[0]))
 		}
 		if name == "log" {
-			var text string
-			if err := c.Call("GET", fmt.Sprintf("/api/jobs/%d/log", id), nil, &text); err != nil {
-				return fail(err)
+			if err := server.CopyLog(os.Stdout, id, true); err != nil {
+				return fail(fmt.Errorf("job %d has no log", id))
 			}
-			fmt.Print(text)
 			return 0
 		}
 		if err := c.Call("POST", fmt.Sprintf("/api/jobs/%d/%s", id, name), nil, nil); err != nil {

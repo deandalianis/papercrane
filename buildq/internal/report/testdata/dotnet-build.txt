@@ -1,0 +1,13 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+/work/net/Program.cs(1,14): error CS0103: The name 'Foo' does not exist in the current context [/work/net/net.csproj]
+/work/net/Program.cs(1,9): error CS0029: Cannot implicitly convert type 'string' to 'int' [/work/net/net.csproj]
+
+Build FAILED.
+
+/work/net/Program.cs(1,14): error CS0103: The name 'Foo' does not exist in the current context [/work/net/net.csproj]
+/work/net/Program.cs(1,9): error CS0029: Cannot implicitly convert type 'string' to 'int' [/work/net/net.csproj]
+    0 Warning(s)
+    2 Error(s)
+
+Time Elapsed 00:00:01.15

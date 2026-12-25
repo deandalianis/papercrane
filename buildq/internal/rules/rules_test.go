@@ -138,3 +138,46 @@ func TestProjectTestCommand(t *testing.T) {
 		t.Errorf("a known command must keep its own rule: %+v", r)
 	}
 }
+
+// The full output is copied where a pipe would shorten it.
+func TestTaps(t *testing.T) {
+	set, _ := Compile(nil, nil)
+	for _, c := range []struct {
+		shell, cmd, want string // | marks each tap
+		last             bool
+	}{
+		{"bash", "npm test 2>&1 | tail -20", "npm test 2>&1 |# tail -20", true},
+		{"bash", "npm test |& tail -20", "npm test |&# tail -20", true},
+		{"bash", "rm -rf out; npm test | grep -E 'fail|pass' | tail -5", "rm -rf out; npm test |# grep -E 'fail|pass' | tail -5", true},
+		{"bash", "npm run lint | tail -5 && npm test | tail -9", "npm run lint |# tail -5 && npm test |# tail -9", true},
+		{"bash", "npm test | tail -5; echo done", "npm test |# tail -5; echo done", false},
+		{"bash", "npm test", "npm test", false},
+		{"bash", "npm test && git log | tail -5", "npm test && git log | tail -5", false},
+		// These stop reading early, so the tool may fail just because of them.
+		{"bash", "npm test | head -20", "npm test | head -20", false},
+		{"bash", "npm test | grep -q ok", "npm test | grep -q ok", false},
+		{"bash", "npm test | grep -m1 ok", "npm test | grep -m1 ok", false},
+		{"bash", "npm test | sed '/x/q'", "npm test | sed '/x/q'", false},
+		{"bash", `npm test | grep -E "a\.b|c/d"`, `npm test |# grep -E "a\.b|c/d"`, true},
+		{"bash", "npm test | ./own-tool", "npm test | ./own-tool", false},
+		// A copy would move the places these look at.
+		{"bash", "npm test | tail -5; echo ${PIPESTATUS[1]}", "npm test | tail -5; echo ${PIPESTATUS[1]}", false},
+		{"bash", "npm test | tail -5; echo ${PIPESTATUS[0]}", "npm test |# tail -5; echo ${PIPESTATUS[0]}", false},
+		{"powershell", "npm test 2>&1 | Select-Object -Last 20", "npm test 2>&1 |# Select-Object -Last 20", true},
+		{"powershell", "npm test | Select-Object -First 20", "npm test | Select-Object -First 20", false},
+		{"powershell", "npm test | sls fail", "npm test |# sls fail", true},
+	} {
+		r := set.Classify(c.cmd, c.shell)
+		got := r.Rest
+		for i := len(r.Taps) - 1; i >= 0; i-- {
+			got = got[:r.Taps[i]] + "#" + got[r.Taps[i]:]
+		}
+		if got != c.want || r.Piped != c.last {
+			t.Errorf("%q: got %q, last %v", c.cmd, got, r.Piped)
+		}
+	}
+	// Places count from the start of the queued part.
+	if r := set.Classify("cd web && npm test | tail -5", "bash"); len(r.Taps) != 1 || r.Rest[:r.Taps[0]] != "npm test |" {
+		t.Errorf("got %+v", r)
+	}
+}

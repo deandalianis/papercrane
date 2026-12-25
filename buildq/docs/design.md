@@ -41,7 +41,7 @@ Claude Code --command--> buildq hook --rewritten--> buildq run --> service
    `buildq run --ticket ID # original`. A leading `cd` or `export` stays outside,
    so it still affects the agent's shell.
 2. `buildq run` sends the command, folder and environment to the service, then
-   prints the output live and returns the build's exit code.
+   prints the output and returns the build's exit code.
 3. The service starts jobs that fit. Each runs in its own Windows job object,
    inside one that holds all builds and carries the CPU limit.
 4. After 9.5 minutes `buildq run` returns exit code 75 and a `wait` command,
@@ -94,3 +94,18 @@ the last five successful measurements.
 - **Docker.** The growth of its machine since the job started is added to the
   job. Memory estimates only go up, because the machine rarely gives memory back.
 - **Restarts.** Jobs that haven't started put themselves back in the queue.
+
+## Added in 1.3
+
+- **Failure reports.** `internal/report` has one list of patterns, one entry per kind
+  of failure in a tool's output. The first match on a line names the failure and an end
+  pattern closes its detail. General patterns come last and count as guesses, which
+  are never mixed with sure finds. If a report would not save at least a quarter of the log,
+  the log is shown whole.
+- **Holding output back.** `buildq run` prints a foreground job when it ends, because
+  what was printed can't be taken back. Claude Code only shows the output to the agent at
+  that point anyway. Background jobs still stream.
+- **Pipes.** `build | tail` throws away what explains a failure and returns 0. The
+  script gets a `tee` right after the first pipe, which writes `N.full.log`, and
+  bash's `PIPESTATUS` tells how the build itself ended. The caller still gets
+  the exit code of its own command. Commands that read `PIPESTATUS` by place aren't touched.

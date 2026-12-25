@@ -1,0 +1,31 @@
+E.FF
+======================================================================
+ERROR: test_err (__main__.CartTest.test_err)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/work/py/ut.py", line 6, in test_err
+    raise ValueError("boom")
+ValueError: boom
+
+======================================================================
+FAIL: test_sub (__main__.CartTest.test_sub) (i=2)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/work/py/ut.py", line 10, in test_sub
+    with self.subTest(i=i): self.assertEqual(i, 1)
+                            ~~~~~~~~~~~~~~~~^^^^^^
+AssertionError: 2 != 1
+
+======================================================================
+FAIL: test_total (__main__.CartTest.test_total)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/work/py/ut.py", line 4, in test_total
+    self.assertEqual(1, 2, "wrong total")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 2 : wrong total
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+FAILED (failures=2, errors=1)

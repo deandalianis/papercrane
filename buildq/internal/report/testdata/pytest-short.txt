@@ -1,0 +1,32 @@
+FF.F.E                                                                   [100%]
+==================================== ERRORS ====================================
+__________________________ ERROR at setup of test_fix __________________________
+tests/test_cart.py:14: in broken
+    def broken(): raise RuntimeError("fixture broke")
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   RuntimeError: fixture broke
+=================================== FAILURES ===================================
+__________________________________ test_total __________________________________
+tests/test_cart.py:5: in test_total
+    assert sum(cart.values()) == 2, "wrong total"
+E   AssertionError: wrong total
+E   assert 1 == 2
+E    +  where 1 = sum(dict_values([1]))
+E    +    where dict_values([1]) = <built-in method values of dict object at 0x7f59c539ed40>()
+E    +      where <built-in method values of dict object at 0x7f59c539ed40> = {'a': 1}.values
+----------------------------- Captured stdout call -----------------------------
+some captured output
+______________________________ TestShop.test_name ______________________________
+tests/test_cart.py:8: in test_name
+    raise ValueError("no name")
+E   ValueError: no name
+____________________________ TestShop.test_param[2] ____________________________
+tests/test_cart.py:11: in test_param
+    assert n == 1
+E   assert 2 == 1
+=========================== short test summary info ============================
+FAILED tests/test_cart.py::test_total - AssertionError: wrong total
+FAILED tests/test_cart.py::TestShop::test_name - ValueError: no name
+FAILED tests/test_cart.py::TestShop::test_param[2] - assert 2 == 1
+ERROR tests/test_cart.py::test_fix - RuntimeError: fixture broke
+3 failed, 2 passed, 1 error in 0.02s

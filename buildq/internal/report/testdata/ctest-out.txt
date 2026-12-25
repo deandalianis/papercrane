@@ -1,0 +1,20 @@
+Internal ctest changing into directory: /work/cpp/build
+Test project /work/cpp/build
+    Start 1: adds
+1/3 Test #1: adds .............................***Failed    0.00 sec
+expected 3, got 4
+
+    Start 2: ok
+2/3 Test #2: ok ...............................   Passed    0.00 sec
+    Start 3: crashes
+3/3 Test #3: crashes ..........................Subprocess aborted***Exception:   0.00 sec
+
+
+33% tests passed, 2 tests failed out of 3
+
+Total Test time (real) =   0.01 sec
+
+The following tests FAILED:
+	  1 - adds (Failed)
+	  3 - crashes (Subprocess aborted)
+Errors while running CTest

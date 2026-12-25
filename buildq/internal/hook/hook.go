@@ -118,7 +118,7 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 	t := client.Ticket{Command: r.Rest, Shell: shell, Rule: r.Rule, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share,
 		Limit: r.Limit, First: first,
 		Reuse:      r.Reuse && !fresh && cfg.ReuseMinutes > 0,
-		HoldSecond: holdSeconds, Session: ev.Session, Agent: ev.Agent}
+		HoldSecond: holdSeconds, Session: ev.Session, Agent: ev.Agent, Taps: r.Taps, Piped: r.Piped}
 	if bg, _ := ev.Input["run_in_background"].(bool); bg {
 		t.HoldSecond = 0
 	} else {

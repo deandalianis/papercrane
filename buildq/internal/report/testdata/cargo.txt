@@ -1,0 +1,33 @@
+   Compiling rs v0.1.0 (/work/rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.21s
+     Running unittests src/lib.rs (target/debug/build/rs/b8185c6aa1906e49/out/rs-b8185c6aa1906e49)
+
+running 3 tests
+test tests::names ... FAILED
+test tests::adds ... FAILED
+test tests::ok ... ok
+
+failures:
+
+---- tests::names stdout ----
+
+thread 'tests::names' (15515) panicked at src/lib.rs:6:26:
+no name
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::adds stdout ----
+noise
+
+thread 'tests::adds' (15514) panicked at src/lib.rs:5:44:
+assertion `left == right` failed: sum
+  left: 4
+ right: 3
+
+
+failures:
+    tests::adds
+    tests::names
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

@@ -1,0 +1,58 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+rootdir: /work/py
+plugins: platformdirs-4.13.5, anyio-4.15.1
+collected 6 items
+
+tests/test_cart.py FF.F.E                                                [100%]
+
+==================================== ERRORS ====================================
+__________________________ ERROR at setup of test_fix __________________________
+
+    @pytest.fixture
+>   def broken(): raise RuntimeError("fixture broke")
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   RuntimeError: fixture broke
+
+tests/test_cart.py:14: RuntimeError
+=================================== FAILURES ===================================
+__________________________________ test_total __________________________________
+
+    def test_total():
+        print("some captured output")
+        cart = {"a": 1}
+>       assert sum(cart.values()) == 2, "wrong total"
+E       AssertionError: wrong total
+E       assert 1 == 2
+E        +  where 1 = sum(dict_values([1]))
+E        +    where dict_values([1]) = <built-in method values of dict object at 0x7f6c30d1f500>()
+E        +      where <built-in method values of dict object at 0x7f6c30d1f500> = {'a': 1}.values
+
+tests/test_cart.py:5: AssertionError
+----------------------------- Captured stdout call -----------------------------
+some captured output
+______________________________ TestShop.test_name ______________________________
+
+self = <test_cart.TestShop object at 0x7f6c30efc910>
+
+    def test_name(self):
+>       raise ValueError("no name")
+E       ValueError: no name
+
+tests/test_cart.py:8: ValueError
+____________________________ TestShop.test_param[2] ____________________________
+
+self = <test_cart.TestShop object at 0x7f6c30ff2fd0>, n = 2
+
+    @pytest.mark.parametrize("n", [1, 2])
+    def test_param(self, n):
+>       assert n == 1
+E       assert 2 == 1
+
+tests/test_cart.py:11: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_cart.py::test_total - AssertionError: wrong total
+FAILED tests/test_cart.py::TestShop::test_name - ValueError: no name
+FAILED tests/test_cart.py::TestShop::test_param[2] - assert 2 == 1
+ERROR tests/test_cart.py::test_fix - RuntimeError: fixture broke
+===================== 3 failed, 2 passed, 1 error in 0.03s =====================

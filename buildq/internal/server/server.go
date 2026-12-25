@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +52,8 @@ type Submit struct {
 	Agent     string            `json:"agent,omitempty"`
 	ShareKey  string            `json:"share_key,omitempty"`
 	ReuseKey  string            `json:"reuse_key,omitempty"` // everything but the code; empty if a pass can't be reused
+	Taps      []int             `json:"taps,omitempty"`      // places in Command, after a pipe, to copy the output
+	Piped     bool              `json:"piped,omitempty"`     // Command ends with a build piped into filters
 }
 
 // Job is one queued command. Its exported fields are safe to store and show.
@@ -82,7 +85,9 @@ type Job struct {
 	Why      string    `json:"why,omitempty"`
 	Waiters  int       `json:"waiters"`
 	Docker   bool      `json:"docker,omitempty"`
-	Slowed   bool      `json:"slowed,omitempty"` // ran while builds were kept quiet
+	Slowed   bool      `json:"slowed,omitempty"`   // ran while builds were kept quiet
+	Hidden   int       `json:"hidden,omitempty"`   // the build's own exit code, when a pipe turned it into 0
+	Filtered bool      `json:"filtered,omitempty"` // the build passed, and a filter after it returned the exit code
 
 	req        Submit
 	group      *proc.Group
@@ -341,7 +346,7 @@ func (s *Server) trim() {
 		return
 	}
 	for _, j := range s.history[:len(s.history)-keep] {
-		os.Remove(logPath(j.ID))
+		removeLogs(j.ID)
 	}
 	s.history = append([]*Job(nil), s.history[len(s.history)-keep:]...)
 	var b strings.Builder
@@ -365,8 +370,6 @@ func (s *Server) sorted() []*Job {
 	sort.Slice(list, func(a, b int) bool { return list[a].ID < list[b].ID })
 	return list
 }
-
-func logPath(id int) string { return config.Path("logs", fmt.Sprintf("%d.log", id)) }
 
 func learnKey(main, rule, command string) string {
 	if runtime.GOOS == "windows" {
@@ -501,7 +504,7 @@ func (s *Server) sample() {
 		}
 		if l := time.Duration(limit) * time.Minute; l > 0 && now.Sub(j.Started)-j.slow > l {
 			s.cancel(j, fmt.Sprintf("it ran longer than the %d minute limit", limit))
-		} else if st, err := os.Stat(logPath(j.ID)); err == nil && st.Size() > s.cfg.MaxLogMB<<20 {
+		} else if logSize(j.ID) > s.cfg.MaxLogMB<<20 {
 			s.cancel(j, fmt.Sprintf("its log grew past %d MB", s.cfg.MaxLogMB))
 		}
 	}
@@ -567,6 +570,7 @@ func (s *Server) start(j *Job) {
 	fail := func(err error) {
 		s.finish(j, 126, "buildq couldn't start it: "+err.Error())
 	}
+	os.Remove(fullPath(j.ID))
 	log, err := os.OpenFile(logPath(j.ID), os.O_CREATE|os.O_TRUNC|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		fail(err)
@@ -622,11 +626,19 @@ func (s *Server) start(j *Job) {
 		if script != "" {
 			os.Remove(script)
 		}
+		pipe := pipeline(j.ID)
 		tree := ""
 		if j.statusFile != "" {
-			tree = CleanPass(j.statusFile, j.req.Shell == "bash")
+			tree = cleanPass(j.statusFile, pipe, j.req.Shell == "bash")
 		}
 		s.mu.Lock()
+		if j.req.Piped && len(pipe) > 1 {
+			// 141 means the filter stopped reading, which says nothing.
+			if code == 0 && pipe[1] != 0 && pipe[1] != 141 {
+				j.Hidden = pipe[1]
+			}
+			j.Filtered = code != 0 && pipe[1] == 0
+		}
 		s.finish(j, code, "")
 		if tree != "" && j.State == Passed {
 			s.passes[snap.Join(j.req.ReuseKey, tree)] = pass{Job: j.ID, At: j.Ended, Took: j.Ended.Sub(j.Started)}
@@ -642,24 +654,40 @@ type Status struct {
 	After  string `json:"after"`
 }
 
-// CleanPass returns the fingerprint of the code a check ran on. It is empty if
+func pipePath(id int) string { return config.Path("tmp", fmt.Sprintf("%d.pipe", id)) }
+
+// pipeline reads the exit codes that a bash script left: its own, then one for
+// each command of its last pipeline. It is empty if the script ended early.
+func pipeline(id int) []int {
+	defer os.Remove(pipePath(id))
+	b, err := os.ReadFile(pipePath(id))
+	if err != nil {
+		return nil
+	}
+	var codes []int
+	for _, f := range strings.Fields(string(b)) {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			return nil
+		}
+		codes = append(codes, n)
+	}
+	return codes
+}
+
+// cleanPass returns the fingerprint of the code a check ran on. It is empty if
 // the code changed during the run, or if a pipe hid a failure.
-func CleanPass(file string, bash bool) string {
+func cleanPass(file string, pipe []int, bash bool) string {
 	defer os.Remove(file)
-	defer os.Remove(file + ".pipe")
 	var st Status
 	b, err := os.ReadFile(file)
 	if err != nil || json.Unmarshal(b, &st) != nil || st.Before == "" || st.Before != st.After {
 		return ""
 	}
-	// Bash leaves the exit codes of the last pipeline. The first one is the
-	// check itself; the rest are filters such as tail.
-	if b, err := os.ReadFile(file + ".pipe"); err == nil {
-		if f := strings.Fields(string(b)); len(f) < 2 || f[0] != "0" || f[1] != "0" {
-			return ""
-		}
-	} else if bash {
-		return "" // the script ended early
+	// The first command of the pipeline is the check itself; the rest are
+	// filters such as tail.
+	if bash && (len(pipe) < 2 || pipe[0] != 0 || pipe[1] != 0) {
+		return ""
 	}
 	return st.Before
 }
@@ -707,20 +735,38 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 		return r.Argv, "", nil
 	case "bash":
 		script = config.Path("tmp", fmt.Sprintf("%d.sh", j.ID))
-		tail := ""
-		if j.statusFile != "" {
-			tail = fmt.Sprintf("buildq_s=(\"$?\" \"${PIPESTATUS[@]}\")\nprintf '%%s ' \"${buildq_s[@]}\" > '%s.pipe'\nexit \"${buildq_s[0]}\"\n", strings.ReplaceAll(filepath.ToSlash(j.statusFile), "'", `'\''`))
+		// If tee is missing or can't write, the output still goes on.
+		text := tapped(r, "{ tee -a "+shellQuote(fullPath(j.ID))+" 2>/dev/null || cat; } |") + "\n"
+		if !strings.HasSuffix(strings.TrimRight(r.Command, "\n"), "\\") {
+			text += "buildq_s=(\"$?\" \"${PIPESTATUS[@]}\")\n" +
+				"printf '%s ' \"${buildq_s[@]}\" 2>/dev/null > " + shellQuote(pipePath(j.ID)) + " || :\n" +
+				"exit \"${buildq_s[0]}\"\n"
 		}
-		err = os.WriteFile(script, []byte(r.Command+"\n"+tail), 0o600)
+		err = os.WriteFile(script, []byte(text), 0o600)
 		return []string{r.ShellPath, filepath.ToSlash(script)}, script, err
 	case "powershell":
 		script = config.Path("tmp", fmt.Sprintf("%d.ps1", j.ID))
 		// The byte order mark makes Windows PowerShell read the file as UTF-8.
-		body := "\ufeff" + r.Command + "\n$buildqOk = $?\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }\nif (-not $buildqOk) { exit 1 }\n"
+		body := "\ufeff" + tapped(r, "Tee-Object -Append -FilePath '"+strings.ReplaceAll(fullPath(j.ID), "'", "''")+"' |") + "\n$buildqOk = $?\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }\nif (-not $buildqOk) { exit 1 }\n"
 		err = os.WriteFile(script, []byte(body), 0o600)
 		return []string{r.ShellPath, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script}, script, err
 	}
 	return nil, "", fmt.Errorf("unknown shell %q", r.Shell)
+}
+
+func shellQuote(path string) string {
+	return "'" + strings.ReplaceAll(filepath.ToSlash(path), "'", `'\''`) + "'"
+}
+
+// tapped adds a command that copies its input at each tap.
+func tapped(r Submit, copier string) string {
+	cmd := r.Command
+	for i := len(r.Taps) - 1; i >= 0; i-- {
+		if at := r.Taps[i]; at > 0 && at <= len(cmd) {
+			cmd = cmd[:at] + " " + copier + cmd[at:]
+		}
+	}
+	return cmd
 }
 
 func (s *Server) finish(j *Job, code int, note string) {

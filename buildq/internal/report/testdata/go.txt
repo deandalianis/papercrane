@@ -1,0 +1,9 @@
+--- FAIL: TestAdd (0.00s)
+    a_test.go:3: hi
+    a_test.go:3: got 4, want 3
+--- FAIL: TestSub (0.00s)
+    --- FAIL: TestSub/one (0.00s)
+        a_test.go:4: no name
+FAIL
+FAIL	x/a	0.002s
+FAIL

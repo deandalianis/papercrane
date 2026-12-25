@@ -1,0 +1,47 @@
+
+ RUN  v5.1.2 /work/js
+
+ ❯ src/cart.test.js (3 tests | 2 failed) 11ms
+   ❯ cart (3)
+     × adds numbers 7ms
+     × has a name 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/cart.test.js > cart > adds numbers
+AssertionError: expected 4 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 4
+
+ ❯ src/cart.test.js:3:48
+      1| const add = (a, b) => a + b + 1;
+      2| describe('cart', () => {
+      3|   it('adds numbers', () => { expect(add(1, 2)).toBe(3); });
+       |                                                ^
+      4|   it('has a name', () => { throw new Error('no name'); });
+      5|   it('works', () => { expect(1).toBe(1); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/cart.test.js > cart > has a name
+Error: no name
+ ❯ src/cart.test.js:4:34
+      2| describe('cart', () => {
+      3|   it('adds numbers', () => { expect(add(1, 2)).toBe(3); });
+      4|   it('has a name', () => { throw new Error('no name'); });
+       |                                  ^
+      5|   it('works', () => { expect(1).toBe(1); });
+      6| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  02:09:43
+   Duration  183ms (transform 60%, tests 18%, import 13%, worker 9%)
+

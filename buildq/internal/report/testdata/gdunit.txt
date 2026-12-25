@@ -1,0 +1,71 @@
+Godot Engine v4.5.stable.official.876b29033 - https://godotengine.org
+
+[2J[H[38;2;233;150;122m
+--------------------------------------------------------------------------------------------------
+GdUnit4 Comandline Tool
+--------------------------------------------------------------------------------------------------[0m
+[38;2;218;165;32m
+Headless mode is ignored by option '--ignoreHeadlessMode'"
+
+Please note that tests that use UI interaction do not work correctly in headless mode.
+Godot 'InputEvents' are not transported by the Godot engine in headless mode and therefore
+have no effect in the test!
+[0m
+Scanning for test suites in: res://test
+[38;2;100;149;237mInstalling GdUnit4 session system hooks.[0m
+[38;2;100;149;237mSession hook 'GdUnitHtmlTestReporter' installed.[0m
+[38;2;100;149;237mSession hook 'GdUnitXMLTestReporter' installed.[0m
+[38;2;0;206;209mRun Test Suite: [0m[38;2;250;235;215mres://test/cart_test.gd[0m
+  [38;2;250;235;215mres://test/cart_test.gd[0m[38;2;250;235;215m > [0m[38;2;250;235;215mtest_adds[0m[38;2;34;139;34m STARTED[0m[38;2;250;235;215m[0m
+  [38;2;250;235;215mres://test/cart_test.gd[0m[38;2;250;235;215m > [0m[38;2;250;235;215mtest_adds[0m[38;2;178;34;34m[1m FAILED[0m[38;2;100;149;237m 21ms[0m
+  [38;2;0;206;209m[1m[4mReport:[0m
+    [38;2;0;206;209m[38;2;0;255;0mline [0m[38;2;0;255;255m4:[0m [38;2;205;92;92mExpecting:[0m[0m
+    [38;2;0;206;209m '[38;2;30;144;255m3[0m'[0m
+    [38;2;0;206;209m but was[0m
+    [38;2;0;206;209m '[38;2;30;144;255m4[0m'[0m
+[38;2;250;235;215m[0m
+[38;2;250;235;215m[0m
+  [38;2;250;235;215mres://test/cart_test.gd[0m[38;2;250;235;215m > [0m[38;2;250;235;215mtest_name[0m[38;2;34;139;34m STARTED[0m[38;2;250;235;215m[0m
+SCRIPT ERROR: Invalid call. Nonexistent function 'foo' in base 'Nil'.
+          at: CartTest.test_name (res://test/cart_test.gd:8)
+          GDScript backtrace (most recent call first):
+              [0] test_name (res://test/cart_test.gd:8)
+              [1] _execute_test_case (res://addons/gdUnit4/src/core/_TestCase.gd:93)
+              [2] execute (res://addons/gdUnit4/src/core/_TestCase.gd:38)
+              [3] _execute (res://addons/gdUnit4/src/core/execution/stages/single/GdUnitTestCaseSingleTestStage.gd:10)
+              [4] execute (res://addons/gdUnit4/src/core/execution/stages/IGdUnitExecutionStage.gd:19)
+              [5] _execute (res://addons/gdUnit4/src/core/execution/stages/single/GdUnitTestCaseSingleExecutionStage.gd:17)
+              [6] execute (res://addons/gdUnit4/src/core/execution/stages/IGdUnitExecutionStage.gd:19)
+              [7] _execute (res://addons/gdUnit4/src/core/execution/stages/GdUnitTestCaseExecutionStage.gd:24)
+              [8] execute (res://addons/gdUnit4/src/core/execution/stages/IGdUnitExecutionStage.gd:19)
+              [9] _execute (res://addons/gdUnit4/src/core/execution/stages/GdUnitTestSuiteExecutionStage.gd:31)
+              [10] execute (res://addons/gdUnit4/src/core/execution/stages/IGdUnitExecutionStage.gd:19)
+              [11] _execute (res://addons/gdUnit4/src/core/execution/stages/GdUnitTestCaseExecutionStage.gd:31)
+              [12] error_monitor_stop (res://addons/gdUnit4/src/core/execution/GdUnitExecutionContext.gd:128)
+              [13] scan (res://addons/gdUnit4/src/monitor/GodotGdErrorMonitor.gd:48)
+  [38;2;250;235;215mres://test/cart_test.gd[0m[38;2;250;235;215m > [0m[38;2;250;235;215mtest_name[0m[38;2;178;34;34m[1m FAILED[0m[38;2;100;149;237m 21ms[0m
+  [38;2;0;206;209m[1m[4mReport:[0m
+    [38;2;0;206;209m[38;2;0;255;0mline [0m[38;2;0;255;255m8:[0m [38;2;205;92;92mGodot Runtime Error ![0m[0m
+    [38;2;0;206;209m	'[38;2;30;144;255mat: CartTest.test_name (res://test/cart_test.gd:8)[0m'[0m
+    [38;2;0;206;209m[38;2;205;92;92mError:[0m '[38;2;30;144;255mInvalid call. Nonexistent function 'foo' in base 'Nil'.[0m'[0m
+  [38;2;0;206;209m[1m[4mReport:[0m
+    [38;2;0;206;209m[38;2;0;255;0mline [0m[38;2;0;255;255m6:[0m [38;2;205;92;92mExpecting:[0m[0m
+    [38;2;0;206;209m '[38;2;30;144;255mb[0m'[0m
+    [38;2;0;206;209m but was[0m
+    [38;2;0;206;209m '[38;2;30;144;255m[48;2;77;0;0m[38;2;255;255;255mb[0m[38;2;30;144;255m[48;2;77;0;0m[0m[38;2;30;144;255m[48;2;0;77;0m[38;2;255;255;255ma[0m[38;2;30;144;255m[48;2;0;77;0m[0m[38;2;30;144;255m[0m'[0m
+[38;2;250;235;215m[0m
+[38;2;250;235;215m[0m
+  [38;2;250;235;215mres://test/cart_test.gd[0m[38;2;250;235;215m > [0m[38;2;250;235;215mtest_ok[0m[38;2;34;139;34m STARTED[0m[38;2;250;235;215m[0m
+  [38;2;250;235;215mres://test/cart_test.gd[0m[38;2;250;235;215m > [0m[38;2;250;235;215mtest_ok[0m[38;2;34;139;34m PASSED[0m[38;2;100;149;237m 20ms[0m
+[38;2;250;235;215m[0m
+[38;2;30;144;255mStatistics:[0m[38;2;250;235;215m 3 test cases | 1 errors | 2 failures | 0 flaky | 0 skipped | 0 orphans |[0m[38;2;34;139;34m PASSED[0m[38;2;100;149;237m 111ms[0m
+[38;2;250;235;215m[0m
+[38;2;250;235;215m[0m
+[38;2;30;144;255mOverall Summary:[0m[38;2;255;255;255m 3 test cases | 1 errors | 2 failures | 0 flaky | 0 skipped | 0 orphans |[0m
+[38;2;233;150;122mExecuted test suites: (1/1)[0m
+[38;2;233;150;122mExecuted test cases : (3/3)[0m
+[38;2;233;150;122mTotal execution time: 111ms[0m
+[38;2;255;255;255m [0m[38;2;100;149;237mOpen XML Report at: file:///work/gd/reports/report_1/results.xml[0m
+[38;2;100;149;237mOpen HTML Report at: file:///work/gd/reports/report_1/index.html[0m
+[38;2;178;34;34mExit code: 100[0m
+Finallize .. done

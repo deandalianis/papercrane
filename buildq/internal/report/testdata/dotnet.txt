@@ -1,0 +1,22 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Shop -> /work/Shop/bin/Debug/net8.0/Shop.dll
+Test run for /work/Shop.Tests/bin/Debug/net8.0/Shop.Tests.dll (.NETCoreApp,Version=v8.0)
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.42]     Shop.Tests.CartTest.AddsNumbers [FAIL]
+  Failed Shop.Tests.CartTest.AddsNumbers [4 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 3
+Actual:   4
+  Stack Trace:
+     at Shop.Tests.CartTest.AddsNumbers() in /work/Shop.Tests/CartTest.cs:line 10
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+  Failed Shop.Tests.CartTest.Prices(name: "tea [hot]", price: 2) [< 1 ms]
+  Error Message:
+   System.InvalidOperationException : no price
+  Stack Trace:
+     at Shop.Tests.CartTest.Prices(String name, Int32 price) in /work/Shop.Tests/CartTest.cs:line 17
+
+Failed!  - Failed:     2, Passed:     7, Skipped:     0, Total:     9, Duration: 12 ms - Shop.Tests.dll (net8.0)

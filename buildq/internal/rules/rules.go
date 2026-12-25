@@ -150,6 +150,8 @@ type Result struct {
 	Prefix string // leading cd/export commands that must stay in the caller's shell
 	Rest   string // what the queue runs
 	Reason string
+	Taps   []int // places in Rest, just after a pipe, where the full output can be copied
+	Piped  bool  // the last thing Rest runs is a heavy command piped into filters
 }
 
 var keepOutside = regexp.MustCompile(`(?i)^(cd|pushd|export|source|\.|set-location|sl|chdir)\s|^\$env:\w+\s*=`)
@@ -169,7 +171,47 @@ func (s *Set) Classify(cmd, shell string) Result {
 	}
 	r.Prefix, r.Rest = cmd[:cut], strings.TrimSpace(cmd[cut:])
 	r.Reuse = s.onlyChecks(r.Rest, shell)
+	r.Taps, r.Piped = s.taps(r.Rest, shell)
 	return r
+}
+
+var (
+	// Filters that read everything they are given.
+	readers = regexp.MustCompile(`(?i)^(tail|grep|egrep|rg|wc|cat|tee|sort|uniq|cut|tr|sed|awk|select-object|select|select-string|sls|findstr|out-string|out-host)(\s|$)`)
+	// Uses of them that stop early, which can end the command before them.
+	hasty      = regexp.MustCompile(`(?i)^(?:(?:e?grep|rg)\b.*\s(?:-[a-z]*[qlm]|--(?:quiet|silent|max-count|files))|sed\b.*q|awk\b.*exit|tail\b.*\s(?:-[a-z]*f|--follow)|se?l\S*\b.*\s-(?:f|i|q|li|w))`)
+	pipePlaces = regexp.MustCompile(`PIPESTATUS\[[^0]|PIPESTATUS\}`)
+)
+
+// taps finds where the output of a heavy command goes into filters, so that a
+// failure can be explained from all of it.
+func (s *Set) taps(cmd, shell string) (at []int, last bool) {
+	if pipePlaces.MatchString(cmd) {
+		return nil, false
+	}
+	segs := Split(cmd, shell)
+	for i := 0; i < len(segs); i++ {
+		if segs[i].Op != "|" {
+			continue
+		}
+		first, end := i, i+1
+		for end < len(segs)-1 && segs[end].Op == "|" {
+			end++
+		}
+		i = end
+		if end >= len(segs) || !s.one(Normalize(segs[first].Text)).Heavy {
+			continue
+		}
+		ok := true
+		for _, f := range segs[first+1 : end+1] {
+			n := strings.TrimRight(f.Text, ") \t")
+			ok = ok && readers.MatchString(n) && !hasty.MatchString(n)
+		}
+		if ok {
+			at, last = append(at, segs[first].End), end == len(segs)-1
+		}
+	}
+	return at, last
 }
 
 var (

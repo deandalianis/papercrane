@@ -1,0 +1,4 @@
+# x/b
+vet: b/b.go:2:23: undefined: y
+# x/b
+b/b.go:2:23: undefined: y

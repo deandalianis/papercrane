@@ -284,7 +284,7 @@ function drawTables() {
     const b = el('button', { className: 'plain', textContent: 'Log' });
     b.onclick = () => openLog(j);
     const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
-    const r = cell(result, j.state); r.title = j.note || '';
+    const r = j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : cell(result, j.state); r.title = j.note || '';
     const ran = j.started && j.ended;
     return el('tr', {}, cell(String(j.id)), cell(j.project), cell(j.command, 'cmd'), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : ''),
       cell(span(new Date(j.started || j.ended) - new Date(j.queued))), cell(ran ? n1(j.peak_gb) + ' GB' : ''), el('td', {}, ...(ran ? [b] : [])));

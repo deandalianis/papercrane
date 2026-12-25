@@ -1,0 +1,6 @@
+Godot Engine v4.5.stable.official.876b29033 - https://godotengine.org
+
+SCRIPT ERROR: Parse Error: Function "foo_bar()" not found in base self.
+          at: GDScript::reload (res://bad.gd:3)
+ERROR: Failed to load script "res://bad.gd" with error "Parse error".
+   at: load (modules/gdscript/gdscript.cpp:3041)
