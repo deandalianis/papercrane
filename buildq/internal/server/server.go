@@ -455,6 +455,8 @@ func (s *Server) Add(r Submit) (id int, joined bool, err error) {
 		for _, c := range past {
 			j.CPU, j.RAMGB = max(j.CPU, c.CPU), max(j.RAMGB, c.RAM)
 		}
+	} else {
+		j.CPU = usualCPU(s.history, p.Main, r.Rule, r.CPU)
 	}
 	s.nextID++
 	s.jobs[j.ID] = j
@@ -809,8 +811,7 @@ func (s *Server) finish(j *Job, code int, note string) {
 		}
 		// Only successful runs show what the whole build needs.
 		k := learnKey(j.Main, j.Rule, j.Command)
-		half := func(f float64) float64 { return float64(int(f*2+0.999)) / 2 }
-		c := cost{CPU: max(0.5, half(j.AvgCPU)), RAM: max(0.25, j.PeakGB*1.15)}
+		c := cost{CPU: max(0.5, halfUp(j.AvgCPU)), RAM: max(0.25, j.PeakGB*1.15)}
 		if j.Docker {
 			// Docker's machine keeps memory it once took, so growth can only
 			// show that the guess was too low.

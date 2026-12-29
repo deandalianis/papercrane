@@ -145,7 +145,9 @@ other scripts, add `.buildq.json` to the project:
 ```
 
 Patterns see the command without its path, `.exe`, `.bat`, `.cmd` or `.ps1`, or
-variables in front. `cpu` and `ram_gb` are only used until a run is measured. Add
+variables in front. `cpu` and `ram_gb` are only used until runs are measured: `cpu`
+until three commands with this rule passed in the project, `ram_gb` until the same
+command passed once. Add
 `"check": true` to a rule for tests, to spot flaky ones, or `"reuse": true` if a pass
 may also be shown again while nothing changed.
 

@@ -270,6 +270,27 @@ func TestLearnsRealUse(t *testing.T) {
 	}
 }
 
+func TestNewCommandsAskForWhatTheirToolTook(t *testing.T) {
+	if os.Getenv("BUILDQ_EMULATED") != "" {
+		t.Skip("this system doesn't report usage per job")
+	}
+	e := setup(t, func(c *config.Config) { c.CPU = 8 })
+	for i := 1; i <= 4; i++ {
+		id := fmt.Sprintf("0123456789b%d", i)
+		if err := client.SaveTicket(id, client.Ticket{Command: fmt.Sprintf("gradlew part%d", i), Argv: []string{os.Args[0], "fake", "1.5", "50", "0"},
+			Shell: "argv", Rule: "gradle", CPU: 8, RAMGB: 1, HoldSecond: 570}); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := e.cmd("", "run", "--ticket", id).CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, b)
+		}
+	}
+	h := e.state().History
+	if h[1].CPU != 8 || h[0].CPU != 4 || h[0].Measured || h[0].RAMGB != 1 {
+		t.Fatalf("third %+v\nfourth %+v", h[1], h[0])
+	}
+}
+
 func TestIdenticalWaitingJobsShareARun(t *testing.T) {
 	e := setup(t, nil)
 	e.must("pause")

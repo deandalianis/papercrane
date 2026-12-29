@@ -61,8 +61,12 @@ Smaller jobs may overtake one that doesn't fit, for at most 5 minutes. A job
 larger than the budget runs alone. If the PC stays low on RAM for 10 minutes and
 nothing is running, one job starts anyway.
 
-The first run of a command uses its rule's guess. Later runs use the largest of
-the last five successful measurements.
+A command that ran before uses the largest of its last five successful
+measurements. A new command uses its rule's guess for RAM. For CPU it goes by the
+project's last 20 successful runs of the same tool: enough for three in four of
+them, but at least half the guess, because builds that share a full PC each get
+less and would teach it ever smaller numbers. With fewer than three such runs, or
+for commands queued by hand, it uses the guess.
 
 ## Decisions worth knowing
 
