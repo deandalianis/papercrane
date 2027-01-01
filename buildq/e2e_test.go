@@ -905,6 +905,88 @@ func TestWaitingJobsSurviveARestart(t *testing.T) {
 	}
 }
 
+// The chat of a job isn't always waiting for it when the service restarts.
+func TestWaitingJobsSurviveWithoutTheirCommand(t *testing.T) {
+	e := setup(t, nil)
+	e.must("pause")
+	for _, sub := range []string{"a", "b"} {
+		c := e.build(sub, "1", "1", "0.2", "1", "4")
+		c.Start()
+		e.until("waiting", func(s server.State) bool {
+			return slices.ContainsFunc(s.Active, func(j server.Job) bool { return filepath.Base(j.Cwd) == sub })
+		})
+		c.Process.Kill()
+		c.Wait()
+	}
+	before := e.state().Active
+	e.must("bump", fmt.Sprint(before[1].ID))
+	e.must("hold", fmt.Sprint(before[0].ID))
+	// Somebody asks for a result while the service is away.
+	e.must("stop", "--force")
+	w := e.cmd("", "wait", fmt.Sprint(before[1].ID))
+	var out bytes.Buffer
+	w.Stdout, w.Stderr = &out, &out
+	w.Start()
+	time.Sleep(1500 * time.Millisecond)
+	e.must("start")
+	s := e.state()
+	if len(s.Active) != 2 || len(s.History) != 0 {
+		t.Fatalf("got %+v\n%+v", s.Active, s.History)
+	}
+	for i, j := range s.Active {
+		if b := before[i]; j.ID != b.ID || !j.Queued.Equal(b.Queued) || j.Held != (i == 0) || j.Priority != i {
+			t.Fatalf("got %+v, want %+v", j, b)
+		}
+	}
+	if _, err := os.Stat(config.Path("waiting.json")); err == nil {
+		t.Fatal("the environment of the jobs is still on disk")
+	}
+	e.must("resume")
+	if x, ok := w.Wait().(*exec.ExitError); !ok || x.ExitCode() != 4 {
+		t.Fatalf("got %v\n%s", x, out.String())
+	}
+	e.must("release", fmt.Sprint(before[0].ID))
+	e.until("both done", func(s server.State) bool { return len(s.History) == 2 })
+	if h := e.state().History; h[0].State != server.Failed || h[1].State != server.Failed {
+		t.Fatalf("got %+v", h)
+	}
+}
+
+func TestPauseOneProject(t *testing.T) {
+	e := setup(t, nil)
+	for _, p := range []string{"one", "two"} {
+		os.MkdirAll(filepath.Join(e.dir, p, ".git"), 0o755)
+	}
+	if b, err := e.cmd("one", "pause", "--project").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, b)
+	}
+	a, b := e.build("one", "1", "1", "0.1", "1", "0"), e.build("two", "1", "1", "0.1", "1", "0")
+	a.Start()
+	e.until("one waits", func(s server.State) bool { return count(s, server.Queued) == 1 })
+	if out, err := b.CombinedOutput(); err != nil {
+		t.Fatalf("the other project waits too: %v\n%s", err, out)
+	}
+	s := e.until("the reason", func(s server.State) bool { return len(s.Active) == 1 && s.Active[0].Why != "" })
+	if j := s.Active[0]; !strings.Contains(j.Why, "project is paused") || !j.Parked || j.Held {
+		t.Fatalf("got %+v", j)
+	}
+	if out := e.must("status"); !strings.Contains(out, "Paused project: one") {
+		t.Fatal(out)
+	}
+	e.must("bump", fmt.Sprint(s.Active[0].ID)) // doesn't lift the pause
+	time.Sleep(1500 * time.Millisecond)
+	if count(e.state(), server.Queued) != 1 {
+		t.Fatal("it started in a paused project")
+	}
+	e.must("resume", "--project", filepath.Join(e.dir, "one"))
+	if err := a.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if out := e.must("week"); !strings.Contains(out, "2 jobs, 0 failed") || !strings.Contains(out, "one") {
+		t.Fatal(out)
+	}
+}
+
 func TestUpdateWaitsForRunningBuilds(t *testing.T) {
 	e := setup(t, nil)
 	e.must("install")

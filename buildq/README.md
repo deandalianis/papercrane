@@ -50,6 +50,8 @@ shortcut in the Startup folder, so Task Manager lists it too, under Startup apps
 | Fix the budget yourself | `buildq mode manual`, then `buildq mode auto` |
 | Stop new builds for an hour | `buildq pause 1h` |
 | Stop them until you say so | `buildq pause`, then `buildq resume` |
+| Stop new builds of one project | `buildq pause --project`, then `buildq resume --project` in its folder |
+| See where the time went | `buildq week` |
 | Find out what is wrong | `buildq doctor` |
 | Run a job next, or stop it | `buildq bump 12`, `buildq cancel 12` |
 | Queue something yourself | `buildq run -- gradlew build` |
@@ -82,6 +84,9 @@ with a rough estimate of when a job starts if past runs allow one.
 - Every job names the chat that started it. One that used no CPU and printed nothing for 5
   minutes, or runs much longer than it used to, gets a hint. Nothing is stopped for that.
 - **Pause** stops new builds for a while or until you resume. Running ones carry on.
+  It can also pause a single project.
+- **Week** sums up the last seven days: time by day and project, the builds that took the most
+  time, and what failed most.
 - The log of a failed job opens at its first error, with its failed tests on top. Next and
   Previous go through the errors, or through what you search for.
 - Finished jobs can be searched by project, item, title, chat and command, and filtered by result

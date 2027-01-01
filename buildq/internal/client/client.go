@@ -460,30 +460,70 @@ func ExitCode(err error) int {
 	return 0
 }
 
-// follow streams a job until it ends or hold seconds pass.
+// reconnect finds the service after it went away. An update starts the new one
+// by itself, so only a longer silence starts it from here.
+func reconnect() (*Client, error) {
+	for i := 0; i < 12; i++ {
+		time.Sleep(500 * time.Millisecond)
+		if c, err := Connect(false); err == nil {
+			return c, nil
+		}
+	}
+	return Connect(true)
+}
+
+// follow streams a job until it ends or hold seconds pass. If the service
+// restarts, it goes on with the new one, which keeps waiting jobs.
 func (c *Client) follow(id, hold int, output bool) (int, *server.Job) {
 	ctx, stop := context.WithCancel(context.Background())
 	if hold > 0 {
 		ctx, stop = context.WithTimeout(context.Background(), time.Duration(hold)*time.Second)
 	}
 	defer stop()
+	var last *server.Job
+	told := false
+	for tries := 0; ; tries++ {
+		before := last
+		code, done := c.stream(ctx, id, output && (last == nil || last.State == server.Queued), &last, &told)
+		if done {
+			return code, last
+		}
+		if ctx.Err() != nil {
+			return StillGoing, last
+		}
+		if last != before {
+			tries = 0
+		}
+		n, err := c, error(nil)
+		if tries < 3 {
+			n, err = reconnect()
+		}
+		if tries >= 3 || err != nil {
+			say("lost contact with the queue while job %d was active, so it may not have finished. Run the command again.", id)
+			return StillGoing, nil
+		}
+		c = n
+	}
+}
+
+// stream reads the events of a job into last. done is false if it lost contact.
+func (c *Client) stream(ctx context.Context, id int, output bool, last **server.Job, told *bool) (code int, done bool) {
 	url := fmt.Sprintf("%s/api/jobs/%d/stream", c.base, id)
 	if !output {
 		url += "?output=0"
 	}
 	q, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 	q.Header.Set("Authorization", "Bearer "+c.token)
-	var last *server.Job
 	r, err := c.http.Do(q)
 	if err == nil {
 		defer r.Body.Close()
 		if r.StatusCode != http.StatusOK {
 			b, _ := io.ReadAll(r.Body)
 			say("%s", strings.TrimSpace(string(b)))
-			return 1, nil
+			*last = nil
+			return 1, true
 		}
 		dec := json.NewDecoder(r.Body)
-		told := false
 		for {
 			var e server.Event
 			if err = dec.Decode(&e); err != nil {
@@ -495,34 +535,33 @@ func (c *Client) follow(id, hold int, output bool) (int, *server.Job) {
 			if e.Job == nil {
 				continue
 			}
-			last = e.Job
-			switch last.State {
+			*last = e.Job
+			switch e.Job.State {
 			case server.Queued:
-				if !told && last.Why != "" {
-					told = true
+				if !*told && e.Job.Why != "" {
+					*told = true
 					if e.Position > 0 {
-						say("job %d is number %d in the queue: %s", id, e.Position, last.Why)
+						say("job %d is number %d in the queue: %s", id, e.Position, e.Job.Why)
 					} else {
-						say("job %d is waiting: %s", id, last.Why)
+						say("job %d is waiting: %s", id, e.Job.Why)
 					}
 				}
 			case server.Running:
 			default:
-				return last.Exit, last
+				return e.Job.Exit, true
 			}
 		}
 	}
-	if ctx.Err() == nil {
-		say("lost contact with the queue while job %d was active, so it may not have finished. Run the command again.", id)
-		return StillGoing, nil
-	}
-	return StillGoing, last
+	return StillGoing, false
 }
 
 // Wait blocks until a job ends, then prints the end of its log, or what
 // matters of it if it failed.
 func Wait(id, hold int) int {
 	c, err := Connect(false)
+	if err != nil { // perhaps it is just being updated
+		c, err = reconnect()
+	}
 	if err != nil {
 		say("the service isn't running (%v)", err)
 		return 1

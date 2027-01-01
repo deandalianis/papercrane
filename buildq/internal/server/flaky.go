@@ -188,6 +188,7 @@ func (s *Server) Repeat(key string) (pass, bool) {
 	}
 	s.saved.Count++
 	s.saved.Time += p.Took
+	s.remember(ran{At: time.Now(), State: reused, Took: p.Took.Seconds()})
 	config.WriteJSON(config.Path("saved.json"), s.saved)
 	return p, true
 }

@@ -90,6 +90,7 @@ type Job struct {
 	PeakGB    float64   `json:"peak_gb"`
 	AvgCPU    float64   `json:"avg_cpu"`
 	Held      bool      `json:"held"`
+	Parked    bool      `json:"parked,omitempty"` // its project is paused
 	Priority  int       `json:"priority"`
 	Why       string    `json:"why,omitempty"`
 	Place     int       `json:"place,omitempty"`     // in the order jobs are considered, from 1
@@ -148,6 +149,8 @@ func (j *Job) done() bool { return j.State != Queued && j.State != Running }
 
 const restarting = "buildq is restarting"
 
+const projectPaused = "this project is paused"
+
 type cost struct {
 	CPU float64 `json:"cpu"`
 	RAM float64 `json:"ram_gb"`
@@ -167,6 +170,8 @@ type Server struct {
 	codes    map[string]time.Time
 	jobs     map[int]*Job
 	history  []*Job
+	leaving  []*Job // waiting jobs that the next service takes over
+	week     []ran
 	nextID   int
 	last     map[string]time.Time
 	learned  map[string][]cost
@@ -405,16 +410,21 @@ func (s *Server) loadHistory() {
 		f.Close()
 	}
 	s.trim()
+	s.loadWeek()
+	s.takeBack()
 	// Jobs that were active when the service died are gone.
 	var active []*Job
 	readJSON("active.json", &active)
 	for _, j := range active {
+		if s.jobs[j.ID] != nil {
+			continue // it was kept
+		}
 		s.nextID = max(s.nextID, j.ID+1)
 		j.State, j.Exit, j.Ended, j.Waiters, j.Why, j.Place = Lost, 75, time.Now(), 0, "", 0
 		j.Note = "buildq stopped before this job finished"
 		s.record(j)
 	}
-	os.Remove(config.Path("active.json"))
+	s.saveActive()
 	old, _ := os.ReadDir(config.Path("tmp"))
 	for _, e := range old {
 		os.Remove(config.Path("tmp", e.Name()))
@@ -428,6 +438,9 @@ func readJSON(name string, v any) {
 }
 
 func (s *Server) record(j *Job) {
+	if r, ok := ranOf(j); ok {
+		s.remember(r)
+	}
 	s.history = append(s.history, j)
 	if f, err := os.OpenFile(config.Path("history.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 		json.NewEncoder(f).Encode(j)
@@ -636,11 +649,14 @@ func (s *Server) measure(j *Job, now time.Time) {
 	}
 }
 
+// held reports whether a job may not start for now, by itself or with its project.
+func (s *Server) held(j *Job) bool { return j.Held || s.cfg.ProjectPaused(j.Main) }
+
 // view is what the scheduler needs to know. The lock must be held.
 func (s *Server) view() (lim sched.Limits, running, queued []sched.Job) {
 	for _, j := range s.sorted() {
 		v := sched.Job{ID: j.ID, Project: j.Main, Dir: j.Dir, Rule: j.Rule, CPU: j.CPU, RAM: j.RAMGB, UsedRAM: j.NowRAMGB,
-			UsedCPU: j.recent.peak(), Priority: j.Priority, Held: j.Held, Quiet: j.Quiet, Docker: j.Docker, Queued: j.Queued, Started: j.Started}
+			UsedCPU: j.recent.peak(), Priority: j.Priority, Held: s.held(j), Quiet: j.Quiet, Docker: j.Docker, Queued: j.Queued, Started: j.Started}
 		if j.State == Running {
 			running = append(running, v)
 		} else if j.State == Queued {
@@ -676,6 +692,9 @@ func (s *Server) schedule() {
 		s.settle(why, now)
 		for _, j := range s.jobs {
 			j.Why, j.Place = why[j.ID], 0
+			if j.State == Queued && !j.Held && s.held(j) {
+				j.Why = projectPaused
+			}
 		}
 		if id == 0 {
 			place := 0
@@ -973,6 +992,11 @@ func (s *Server) find(id int) *Job {
 			return s.history[i]
 		}
 	}
+	for _, j := range s.leaving {
+		if j.ID == id {
+			return j
+		}
+	}
 	return nil
 }
 
@@ -983,10 +1007,11 @@ func (s *Server) Stop(force bool) error {
 	if n := len(s.jobs); n > 0 && !force {
 		return fmt.Errorf("%d jobs are still active; use --force to end them", n)
 	}
+	// The next service takes over the waiting jobs, and their commands find them there.
+	err := s.keep()
 	for _, j := range s.sorted() {
-		if j.State == Queued {
-			// The waiting command puts itself back in the queue.
-			s.finish(j, 75, restarting)
+		if j.State == Queued && err != nil {
+			s.finish(j, 75, restarting) // the waiting command puts itself back in the queue
 			continue
 		}
 		s.cancel(j, "buildq was stopped")

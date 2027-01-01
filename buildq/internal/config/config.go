@@ -42,7 +42,8 @@ type Config struct {
 	NotGames        []string     `json:"not_games,omitempty"` // found by mistake
 	ReuseMinutes    int          `json:"reuse_minutes"`       // 0 always runs checks again
 	Paused          bool         `json:"paused"`
-	PausedUntil     time.Time    `json:"paused_until,omitzero"` // without it, until somebody resumes
+	PausedUntil     time.Time    `json:"paused_until,omitzero"`     // without it, until somebody resumes
+	PausedProjects  []string     `json:"paused_projects,omitempty"` // start nothing new
 	AllProjects     bool         `json:"all_projects"`
 	Projects        []string     `json:"projects"`
 	ExtraSettings   []string     `json:"extra_settings,omitempty"`
@@ -355,6 +356,11 @@ func (c Config) Enabled(p Project) bool {
 		}
 	}
 	return false
+}
+
+// ProjectPaused reports whether nothing new may start in a repository.
+func (c Config) ProjectPaused(main string) bool {
+	return slices.ContainsFunc(c.PausedProjects, func(p string) bool { return Same(p, main) })
 }
 
 type projectFile struct {

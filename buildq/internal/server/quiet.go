@@ -63,7 +63,7 @@ func (s *Server) quietLimits(lim *sched.Limits, now time.Time) {
 	}
 	if now.Before(s.quiet.rest) {
 		for _, j := range s.jobs {
-			if j.State == Queued && !j.Quiet && !j.Held {
+			if j.State == Queued && !j.Quiet && !s.held(j) {
 				lim.Quiet = "other jobs have their turn until " + s.quiet.rest.Format("15:04")
 				return
 			}

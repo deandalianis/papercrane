@@ -28,7 +28,7 @@ import (
 var page []byte
 
 // Version is shown by the command line and the status page.
-const Version = "1.6.0"
+const Version = "1.7.0"
 
 // Event is one line of a job's output stream.
 type Event struct {
@@ -165,6 +165,7 @@ func (s *Server) Handler() http.Handler {
 	}))
 	m.HandleFunc("POST /api/jobs/{id}/{action}", s.guard(false, s.action))
 	m.HandleFunc("GET /api/state", s.guard(false, func(w http.ResponseWriter, r *http.Request) { reply(w, s.State(), nil) }))
+	m.HandleFunc("GET /api/week", s.guard(false, func(w http.ResponseWriter, r *http.Request) { reply(w, s.Week(), nil) }))
 	m.HandleFunc("POST /api/settings", s.guard(false, s.settings))
 	m.HandleFunc("POST /api/startup", s.guard(false, s.startup))
 	m.HandleFunc("POST /api/shutdown", s.guard(true, func(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +213,7 @@ func (s *Server) State() State {
 	in := s.startsIn()
 	for _, j := range s.sorted() {
 		v := *j
+		v.Parked = s.cfg.ProjectPaused(j.Main)
 		v.StartsIn, v.EndsIn, v.Hint = in[j.ID], s.endsIn(j), s.hint(j, time.Now())
 		st.Active = append(st.Active, v)
 	}
@@ -238,6 +240,8 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		Normal       *config.Amount `json:"normal"`
 		Gaming       *config.Amount `json:"gaming"`
 		ReuseMinutes *int           `json:"reuse_minutes"`
+		PauseOne     string         `json:"pause_project"`  // its main folder
+		ResumeOne    string         `json:"resume_project"` // the same
 		Enable       string         `json:"enable"`
 		Disable      string         `json:"disable"`
 	}
@@ -323,6 +327,15 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	if q.AllProjects != nil {
 		s.cfg.AllProjects = *q.AllProjects
+	}
+	for _, p := range []string{q.PauseOne, q.ResumeOne} {
+		if p == "" {
+			continue
+		}
+		s.cfg.PausedProjects = slices.DeleteFunc(slices.Clone(s.cfg.PausedProjects), func(e string) bool { return config.Same(e, p) })
+		if p == q.PauseOne {
+			s.cfg.PausedProjects = append(s.cfg.PausedProjects, p)
+		}
 	}
 	for _, p := range []string{q.Enable, q.Disable} {
 		if p == "" {

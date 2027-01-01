@@ -25,13 +25,13 @@ nav { display: flex; gap: 4px; } nav a { color: var(--ink); padding: 3px 12px; t
 header { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
 @media (min-width: 801px) and (min-height: 600px) { header { position: sticky; top: 0; z-index: 7; margin: -12px 0 4px; padding: 12px 0; background: var(--ground); } html { scroll-padding-top: 90px; } }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.menu { position: relative; } .menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 8; display: grid; min-width: 170px; padding: 6px; background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; } .menu > div[hidden] { display: none; } .menu > div button { border: 0; padding: 7px 10px; text-align: left; }
+.menu { position: relative; } .menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 8; display: grid; min-width: 170px; padding: 6px; background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; } .menu > div[hidden] { display: none; } .menu > div > div { display: grid; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; } .menu > div > div:empty { display: none; } .menu > div button { border: 0; padding: 7px 10px; text-align: left; }
 h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
 h1 { font-size: 30px; }
 h2 { font-size: 20px; margin: 36px 0 8px; }
 #summary { font-size: 17px; flex: 1 1 190px; } #summary small { color: var(--soft); font-size: 14px; margin-left: 10px; }
 button { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--soft); border-radius: 3px; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
-button:hover { background: var(--ink); color: var(--sheet); }
+button:hover:enabled { background: var(--ink); color: var(--sheet); }
 button.plain { border-color: transparent; text-decoration: underline; padding: 3px 6px; }
 :focus-visible { outline: 3px solid var(--frame); outline-offset: 2px; }
 #problem { border-left: 5px solid var(--bad); background: var(--sheet); padding: 10px 14px; margin-bottom: 16px; }
@@ -50,6 +50,9 @@ svg .axis { fill: var(--soft); }
 .reserved { border: 1.5px solid currentColor; background: color-mix(in srgb, currentColor 28%, transparent); } .used { background: currentColor; } .over { width: 3px; margin-left: -3px; background: var(--sheet); }
 .load { display: grid; grid-template-columns: 90px 190px; gap: 2px 10px; align-items: center; color: var(--soft); font-size: 13.5px; font-variant-numeric: tabular-nums; } .load .bar { height: 10px; }
 .turn { width: 190px; font-size: 13.5px; color: var(--soft); } .turn b { display: block; color: var(--ink); font: 600 17px/1.3 var(--head); font-variant-numeric: tabular-nums; }
+h3 button { font: 14px var(--text); margin-left: 8px; } #parked { margin-top: 24px; } #parked p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 8px; }
+.days { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 8px 14px; align-items: center; background: var(--sheet); padding: 14px 22px; color: #2f7f93; font-variant-numeric: tabular-nums; } .days span { color: var(--ink); } .days small { font-size: inherit; }
+.sum { background: var(--sheet); padding: 14px 22px; margin-bottom: 3px; } .sum p { margin: 4px 0 0; color: var(--soft); font-size: 14px; }
 h3 { font: 600 17px/1.3 var(--head); margin: 16px 0 6px; } h3 small { color: var(--soft); font: 13.5px var(--text); margin-left: 8px; }
 .controls b { font: 600 26px/1.2 var(--head); font-variant-numeric: tabular-nums; }
 .controls .row label { color: var(--soft); }
@@ -93,7 +96,7 @@ td.cmd { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-spac
 /* Its own arrow, because the browser's sits against the border. */
 select { appearance: none; padding-right: 30px !important; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%) !important; background-position: right 15px center, right 10px center !important; background-size: 5px 5px !important; background-repeat: no-repeat !important; }
 .set { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0; }
-.offline #jobsPage, .offline #settingsPage { opacity: .45; } button:disabled, select:disabled { opacity: .5; cursor: default; }
+.offline #jobsPage, .offline #weekPage, .offline #settingsPage { opacity: .45; } button:disabled, select:disabled { opacity: .5; cursor: default; }
 .chart { position: relative; min-width: 0; } .chart .row { display: flex; align-items: center; gap: 8px; padding: 0 0 8px 10px; } .chart strong { font: 600 17px/1.3 var(--head); }
 #mapTip { position: absolute; z-index: 4; pointer-events: none; max-width: 320px; padding: 9px 13px; border-radius: 3px; background: var(--ink); color: var(--sheet); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 #first { background: var(--sheet); padding: 16px 22px; margin-top: 24px; } #first h2 { margin: 0 0 6px; } #first p { margin: 0 0 8px; max-width: 70ch; } #first code, #first pre { font: 14px Consolas, monospace; }
@@ -113,7 +116,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   .job { grid-template-columns: 8px 40px minmax(0, 1fr); } .job > i { grid-row: 1 / 4; } .load, .turn { grid-column: 3; margin-top: 4px; } .load { grid-template-columns: minmax(0, 90px) auto; justify-content: start; } .turn { width: auto; } .turn b { display: inline; margin-right: 8px; } .acts { grid-column: 3; margin-top: 6px; flex-wrap: wrap; } }
 /* On a phone every finished job is a card. */
 @media (max-width: 600px) {
-  .menu > div { right: auto; left: 0; }
+  .menu > div { right: auto; left: 0; } .days { padding: 14px 12px; gap: 8px 10px; } .days small { display: none; }
   #finished thead { display: none; } #finished table, #finished tbody { display: block; }
   #finished tr { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: center; background: var(--sheet); margin-bottom: 3px; padding: 10px 12px; }
   #finished td { border: 0; padding: 0; height: auto; max-width: none; } #finished td:empty { display: none; }
@@ -124,7 +127,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
 </head>
 <body>
 <main>
-  <header><h1>buildq</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-controls="pauseMenu" aria-expanded="false">Pause</button><div id="pauseMenu" hidden><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button></div></div></header>
+  <header><h1>buildq</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#week">Week</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-controls="pauseMenu" aria-expanded="false">Pause</button><div id="pauseMenu" hidden><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button><div id="pauseOne"></div></div></div></header>
   <div id="problem" hidden></div>
   <div id="jobsPage">
   <section id="totals" class="totals" aria-label="Reserved and used by running jobs">
@@ -144,6 +147,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
     </div>
   </section>
   <section id="first" hidden></section>
+  <div id="parked" hidden></div>
   <div class="head"><h2>Running</h2><label class="tick"><input id="groupRunning" type="checkbox"> Group by project</label></div><div id="running"></div>
   <div class="head"><h2>Waiting</h2><span class="help" id="orderHelp" data-about="the order">.</span><label class="tick"><input id="groupWaiting" type="checkbox"> Group by project</label></div><p id="common" class="lead" hidden></p><div id="waiting"></div>
   <div class="head"><h2>Finished</h2><span class="help" id="finishedHelp" data-about="finished jobs">.</span></div>
@@ -155,6 +159,14 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <p id="found" class="lead" role="status"></p><div id="finished" class="wide"></div>
   <button id="more" type="button" hidden></button>
   <section id="flakySection" hidden><div class="head"><h2>Flaky checks</h2><span class="help" data-about="flaky checks">These failed and then passed on the same code. A failure still counts and always runs again.</span></div><div id="flaky" class="wide"></div></section>
+  </div>
+  <div id="weekPage" hidden>
+  <div class="head"><h2>The last 7 days</h2><span class="help" data-about="this summary">Today and the six days before. Jobs that never started don't count.</span></div>
+  <div id="weekSum" class="sum"></div><div id="weekDays" class="days"></div>
+  <h2>Time by project</h2><div id="weekProjects" class="wide"></div>
+  <div class="head"><h2>Builds that took the most time</h2><span class="help" data-about="these builds">The same build counts as one, whatever options or tests it was given.</span></div><div id="weekBuilds" class="wide"></div>
+  <h2>What failed most</h2><div id="weekFailing" class="wide"></div>
+  <div id="weekTestsBox"><h2>Tests that failed more than once</h2><div id="weekTests" class="wide"></div></div>
   </div>
   <div id="settingsPage" hidden>
   <div class="head"><h2>Budgets in auto mode</h2><span class="help" data-about="being away">You're away once the PC is locked or nobody has touched it for a while. A full-screen film or a game in front counts as you being here. The first key press or mouse movement ends being away.</span></div>
@@ -409,7 +421,7 @@ function about(s) {
 }
 function turn(j, first) {
   const e = el('div', { className: 'turn' });
-  if (j.held) e.append(el('b', { textContent: 'On hold' }));
+  if (j.held || j.parked) e.append(el('b', { textContent: j.held ? 'On hold' : 'Project paused' }));
   else if (j.place) e.append(el('b', { textContent: first ? 'Goes first' : 'Place ' + j.place }), Number.isFinite(j.starts_in) ? `starts in about ${about(j.starts_in)}` : '');
   return e;
 }
@@ -424,6 +436,7 @@ function jobRow(j, shared, grouped) {
     detail = `${where}${j.quiet ? 'measures performance, so it runs alone, ' : ''}running for ${span(now - new Date(j.started))}${j.ends_in ? `, about ${about(j.ends_in)} left` : ''}`;
   } else {
     add('Run next', 'bump');
+    if (j.parked) { acts.lastChild.disabled = true; acts.lastChild.title = 'Resume the project first'; }
     add(j.held ? 'Release' : 'Hold', j.held ? 'release' : 'hold', 'hold');
     detail = `${where}waiting ${span(now - new Date(j.queued))}${j.why && j.why === shared ? '' : ': ' + (j.why || 'starting')}`;
   }
@@ -447,6 +460,21 @@ function refocus(id, row, key) {
   if (!next) $(id).tabIndex = -1;
   (next || $(id)).focus({ preventScroll: true });
 }
+function headOf(id, ...kids) { const h = el('h3', {}, ...kids); h.dataset.id = id; return h; }
+const samePath = (a, b) => a.replaceAll('\\', '/').toLowerCase() === b.replaceAll('\\', '/').toLowerCase();
+const isParked = (main) => (state.config.paused_projects || []).some((p) => samePath(p, main));
+const projectName = (main) => [...state.active, ...state.history].find((j) => j.main === main)?.project || main.split(/[\\/]/).pop();
+function pauseButton(main) {
+  const on = isParked(main), b = el('button', { type: 'button', className: 'plain', textContent: on ? 'Resume project' : 'Pause project', ariaLabel: (on ? 'Resume ' : 'Pause ') + projectName(main) });
+  b.dataset.key = 'park'; b.onclick = () => act('/api/settings', { [on ? 'resume_project' : 'pause_project']: main });
+  return b;
+}
+function drawParked() {
+  const list = state.config.paused_projects || [];
+  $('parked').hidden = !list.length;
+  if (pressed('parked')) return;
+  redraw('parked', list.map((main) => { const p = el('p', {}, el('span', { textContent: `${projectName(main)} is paused. Its running jobs carry on, and new ones wait.` }), pauseButton(main)); p.dataset.id = main; return p; }));
+}
 const none = (text) => el('p', { className: 'empty', textContent: text });
 // A button that is being pressed must not be replaced, or the click is lost.
 const pressed = (id) => $(id).matches(':active') || $(id).querySelector(':active') !== null;
@@ -454,12 +482,12 @@ function rowsOf(jobs, box, word, shared) {
   if (!$(box).checked) return jobs.map((j) => jobRow(j, shared));
   const by = new Map();
   for (const j of jobs) by.set(j.main, [...(by.get(j.main) || []), j]);
-  return [...by.values()].flatMap((g) => [el('h3', {}, g[0].project, el('small', { textContent: `${g.length} ${word}` })), ...g.map((j) => jobRow(j, shared, true))]);
+  return [...by.values()].flatMap((g) => [headOf(g[0].main, g[0].project, el('small', { textContent: `${g.length} ${word}` }), pauseButton(g[0].main)), ...g.map((j) => jobRow(j, shared, true))]);
 }
 // The reason that most waiting jobs share is shown once, above the list.
 function commonReason(wait) {
   const n = new Map();
-  for (const j of wait) if (j.why && !j.held) n.set(j.why, (n.get(j.why) || 0) + 1);
+  for (const j of wait) if (j.why && !j.held && !j.parked) n.set(j.why, (n.get(j.why) || 0) + 1);
   const [why, times] = [...n].sort((a, b) => b[1] - a[1])[0] || ['', 0];
   return times > 1 && times > wait.length / 2 ? why : '';
 }
@@ -519,7 +547,7 @@ const historyKey = () => [state.history[0]?.id, state.history.length];
 function line(id, ...cells) { const r = el('tr', {}, ...cells); r.dataset.id = id; return r; }
 let slowKey = '';
 function drawTables() {
-  const key = JSON.stringify([state.config.projects, state.config.all_projects, historyKey(), state.flaky]);
+  const key = JSON.stringify([state.config.projects, state.config.all_projects, state.config.paused_projects, historyKey(), state.flaky]);
   if (key === slowKey) return;
   slowKey = key;
   const by = new Map(state.config.projects.map((p) => [p, { main: p, on: true, jobs: [] }]));
@@ -533,9 +561,9 @@ function drawTables() {
     const b = el('button', { className: 'plain', textContent: listed ? 'Stop managing' : 'Manage' });
     b.dataset.key = 'manage'; b.onclick = () => act('/api/settings', listed ? { disable: p.main } : { enable: p.main });
     return line(p.main, el('td', { className: 'path' }, ...p.main.split(/(?<=[\\/])/).flatMap((part) => [part, el('wbr')])), cell(String(p.jobs.length)), cell(span(sum((j) => new Date(j.ended) - new Date(j.started))), 'num'),
-      cell(span(sum((j) => new Date(j.started) - new Date(j.queued))), 'num'), ...(state.config.all_projects ? [] : [el('td', {}, b)]));
+      cell(span(sum((j) => new Date(j.started) - new Date(j.queued))), 'num'), el('td', {}, pauseButton(p.main), ...(state.config.all_projects ? [] : [b])));
   });
-  redraw('projects', [rows.length ? table(['Folder', 'Recent jobs', 'Time building', 'Time waiting', ...(state.config.all_projects ? [] : [''])], rows)
+  redraw('projects', [rows.length ? table(['Folder', 'Recent jobs', 'Time building', 'Time waiting', ''], rows)
     : none(state.config.all_projects ? 'Projects show up here after their first build.' : 'No project is managed yet. In a terminal, run: buildq enable <project folder>')]);
   $('flakySection').hidden = !state.flaky.length;
   redraw('flaky', [table(['Project', 'Check', 'Tests that failed', 'Times', 'Last seen', ''], state.flaky.map((f) => {
@@ -751,8 +779,13 @@ for (const [id, from] of [['copyLog', 'logText'], ['copyCommand', 'logCommand']]
 $('log').addEventListener('close', () => { logJob = 0; if (logFrom) refocus(...logFrom); });
 $('startup').onchange = async () => { startupBusy = true; await act('/api/startup', { on: $('startup').checked }); startupBusy = false; };
 function pauseMenu(open) { $('pauseMenu').hidden = !open; $('pause').ariaExpanded = String(open); }
-$('pause').onclick = () => { if (state.config.paused) act('/api/settings', { paused: false }); else { pauseMenu($('pauseMenu').hidden); if (!$('pauseMenu').hidden) $('pauseMenu').firstElementChild.focus(); } };
-for (const b of $('pauseMenu').children) b.onclick = () => { pauseMenu(false); $('pause').focus(); act('/api/settings', { paused: true, pause_minutes: Number(b.dataset.minutes) }); };
+$('pause').onclick = () => { if (state.config.paused) act('/api/settings', { paused: false }); else { drawPauseOne(); pauseMenu($('pauseMenu').hidden); if (!$('pauseMenu').hidden) $('pauseMenu').firstElementChild.focus(); } };
+for (const b of $('pauseMenu').querySelectorAll('[data-minutes]')) b.onclick = () => { pauseMenu(false); $('pause').focus(); act('/api/settings', { paused: true, pause_minutes: Number(b.dataset.minutes) }); };
+// One project at a time, for those that have jobs now.
+function drawPauseOne() {
+  const mains = [...new Set(state.active.map((j) => j.main))].filter((m) => !isParked(m)).slice(0, 8);
+  $('pauseOne').replaceChildren(...(mains.length ? mains.map((m) => { const b = el('button', { type: 'button', textContent: `Only ${projectName(m)}` }); b.onclick = () => { pauseMenu(false); $('pause').focus(); act('/api/settings', { pause_project: m }); }; return b; }) : []));
+}
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.menu')) pauseMenu(false); });
 $('pauseMenu').parentNode.addEventListener('focusout', (e) => { if (e.relatedTarget && !e.relatedTarget.closest('.menu')) pauseMenu(false); });
 document.addEventListener('keydown', (e) => {
@@ -760,7 +793,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input:not([type=range], [type=checkbox]), select, textarea') || $('ask').open || document.body.classList.contains('offline')) return;
   e.preventDefault();
   if ($('log').open) { $('find').focus(); return; }
-  if (location.hash === '#settings') { history.pushState(null, '', '#jobs'); openPage(); }
+  if (location.hash === '#settings' || location.hash === '#week') { history.pushState(null, '', '#jobs'); openPage(); }
   $('search').focus(); $('search').scrollIntoView({ block: 'center' });
 });
 
@@ -783,10 +816,35 @@ function tell() {
   else for (const j of fresh) { const one = new Notification(`Failed: ${jobName(j)}`.slice(0, 120), { body: `Job ${j.id}, ${j.project}`, tag: 'buildq' + j.id }); one.onclick = () => { focus(); one.close(); openLog(j); }; }
 }
 
+let weekAt = 0;
 function openPage() {
-  const on = location.hash === '#settings';
-  $('settingsPage').hidden = !on; $('jobsPage').hidden = on;
-  for (const a of document.querySelectorAll('nav a')) a.ariaCurrent = (a.hash === '#settings') === on ? 'page' : null;
+  const at = ['#settings', '#week'].includes(location.hash) ? location.hash : '#jobs';
+  for (const id of ['jobs', 'week', 'settings']) $(id + 'Page').hidden = at !== '#' + id;
+  for (const a of document.querySelectorAll('nav a')) a.ariaCurrent = a.hash === at ? 'page' : null;
+  weekAt = 0; if (state) drawWeek().catch(() => {});
+}
+// The summary changes slowly, so it is fetched once a minute while it shows.
+async function drawWeek() {
+  if ($('weekPage').hidden || Date.now() - weekAt < 60000) return;
+  weekAt = Date.now();
+  const r = await fetch('/api/week');
+  if (!r.ok) { weekAt = 0; return; }
+  const w = await r.json(), t = w.total, big = (v, text) => el('div', {}, el('b', { textContent: v }), text), share = (a, b) => b ? Math.round(a / b * 100) + '%' : '0%';
+  const time = (s) => s < 3600 ? about(s) : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+  const notes = [];
+  if (new Date(w.since) > new Date(w.from)) notes.push(`buildq has kept this record since ${new Date(w.since).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`);
+  if (w.before) notes.push(`The 7 days before: ${w.before.jobs} jobs, ${time(w.before.took)} building, ${share(w.before.failed, w.before.jobs)} failed.`);
+  if (w.reused.jobs) notes.push(`${w.reused.jobs} checks weren't run again because they had passed on the same code, which saved ${time(w.reused.took)}.`);
+  $('weekSum').replaceChildren(el('div', { className: 'figures' }, big(String(t.jobs), 'jobs'), big(time(t.took), 'building'), big(t.jobs ? time(t.waited / t.jobs) : '0 s', 'average wait'), big(share(t.failed, t.jobs), `failed (${t.failed})`)), ...notes.map((text) => el('p', { textContent: text })));
+  const most = Math.max(...w.days.map((d) => d.took), 1);
+  $('weekDays').replaceChildren(...w.days.flatMap((d) => [el('span', { textContent: new Date(d.day + 'T12:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) }),
+    el('div', { className: 'bar' }, el('i', { className: 'used', style: { width: d.took / most * 100 + '%' } })), el('span', {}, d.jobs ? time(d.took) : new Date(d.day + 'T23:59:59') < new Date(w.since) ? 'not recorded' : 'nothing', ...(d.jobs ? [el('small', { textContent: `, ${d.jobs} ${d.jobs === 1 ? 'job' : 'jobs'}` })] : []))]));
+  const fill = (id, heads, list, row, empty) => $(id).replaceChildren(list.length ? table(heads, list.map((o) => el('tr', {}, ...row(o)))) : none(empty));
+  fill('weekProjects', ['Project', 'Jobs', 'Time building', 'Time waiting', 'Failed'], w.projects, (p) => [cell(p.project, '', p.main), cell(String(p.jobs)), cell(time(p.took), 'num'), cell(time(p.waited), 'num'), cell(share(p.failed, p.jobs))], 'Nothing was built.');
+  fill('weekBuilds', ['Build', 'Project', 'Total', 'Runs', 'Average', 'Longest'], w.builds, (b) => [cell(b.what, 'cmd'), cell(b.project), cell(time(b.took), 'num'), cell(String(b.jobs)), cell(time(b.took / b.jobs), 'num'), cell(time(b.longest), 'num')], 'Nothing was built.');
+  fill('weekFailing', ['Build', 'Project', 'Failed', 'Runs', 'Share'], w.failing, (b) => [cell(b.what, 'cmd'), cell(b.project), cell(String(b.failed)), cell(String(b.jobs)), cell(share(b.failed, b.jobs))], 'Nothing failed.');
+  $('weekTestsBox').hidden = !w.tests.length;
+  fill('weekTests', ['Test', 'Project', 'Times'], w.tests, (b) => [cell(b.what, 'cmd'), cell(b.project), cell(String(b.failed))], '');
 }
 addEventListener('hashchange', () => { openPage(); scrollTo(0, 0); });
 openPage();
@@ -808,6 +866,8 @@ async function load() {
   }
   if (asked && !run.some((j) => j.id === asked.id)) $('ask').close(); // it ended by itself
   drawFirst();
+  drawParked();
+  drawWeek().catch(() => {});
   drawRunning();
   drawWaiting();
   drawSettings();
@@ -821,7 +881,7 @@ async function load() {
 let lastSeen = null;
 function connected(on) {
   document.body.classList.toggle('offline', !on);
-  for (const id of ['jobsPage', 'settingsPage']) $(id).inert = !on;
+  for (const id of ['jobsPage', 'weekPage', 'settingsPage']) $(id).inert = !on;
   for (const id of ['mode', 'pause']) $(id).disabled = !on;
   if (on) lastSeen = new Date();
   else { endUndo(); pauseMenu(false); over = 0; $('mapTip').hidden = true; if ($('ask').open) $('ask').close(); }

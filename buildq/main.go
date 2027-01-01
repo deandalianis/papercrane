@@ -47,6 +47,10 @@ Use
                           RAM to always leave free
   mode [auto|manual]      auto gives builds less during games and more while you are away
   pause [1h] | resume     stop starting jobs, for a while or until you resume
+  pause --project [folder]
+  resume --project [folder]
+                          the same for one project (default: this folder)
+  week                    what builds did in the last seven days
   bump N                  run job N next
   hold N | release N      keep a waiting job from starting, or let it go
   cancel N                stop job N and everything it started
@@ -383,7 +387,7 @@ func addToPath(dir string) error {
 }
 
 func control(name string, args []string) int {
-	known := map[string]bool{"start": true, "ui": true, "status": true, "budget": true, "mode": true, "pause": true, "resume": true, "enable": true,
+	known := map[string]bool{"start": true, "ui": true, "week": true, "status": true, "budget": true, "mode": true, "pause": true, "resume": true, "enable": true,
 		"disable": true, "bump": true, "hold": true, "release": true, "cancel": true, "log": true}
 	if !known[name] {
 		return fail(fmt.Errorf("unknown command %q; see: buildq help", name))
@@ -460,7 +464,32 @@ func control(name string, args []string) int {
 			fmt.Printf("          %g cores and %g GB when it is locked or unused for %d minutes\n", g.Away.CPU, g.Away.RAMGB, g.AwayMinutes)
 		}
 		fmt.Printf("  manual  %g cores and %g GB, always\n", g.Manual.CPU, g.Manual.RAMGB)
+	case "week":
+		var w server.Week
+		if err := c.Call("GET", "/api/week", nil, &w); err != nil {
+			return fail(err)
+		}
+		week(w)
 	case "pause", "resume":
+		if len(args) > 0 && args[0] == "--project" {
+			dir, err := filepath.Abs(strings.Join(args[1:], " "))
+			if err != nil {
+				return fail(err)
+			}
+			if st, err := os.Stat(dir); name == "pause" && (err != nil || !st.IsDir()) {
+				return fail(fmt.Errorf("there is no folder %s", dir))
+			}
+			p := config.FindProject(dir)
+			if err := set(map[string]any{name + "_project": p.Main}); err != nil {
+				return fail(err)
+			}
+			if name == "resume" {
+				fmt.Println("Resumed", p.Name+".")
+			} else {
+				fmt.Printf("Paused %s. Its running jobs carry on, new ones wait.\n", p.Name)
+			}
+			return 0
+		}
 		v := map[string]any{"paused": name == "pause"}
 		if name == "pause" && len(args) > 0 {
 			d, err := pauseTime(args[0])
@@ -545,6 +574,9 @@ func status(s server.State, full bool) {
 	fmt.Println(describe(s))
 	if s.Error != "" {
 		fmt.Println("Problem:", s.Error)
+	}
+	for _, p := range s.Config.PausedProjects {
+		fmt.Printf("Paused project: %s. To go on, run: buildq resume --project \"%s\"\n", filepath.Base(p), p)
 	}
 	defer func() {
 		if len(s.Flaky) > 0 {
