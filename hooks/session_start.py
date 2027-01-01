@@ -34,24 +34,24 @@ delegate-to-strata skill. Its runner:
 """
 
 
-BUILDQ_RULE = """
-This computer has buildq, the queue for builds and tests. Put these in front of a test
-command when a skill says so (in PowerShell: $env:BUILDQ_FRESH=1; first):
-  BUILDQ_FRESH=1   run it even if it already passed on the same code
-  BUILDQ_FIRST=1   go ahead of the jobs that wait ({first} only)
+DEANERY_RULE = """
+This computer has deanery, the queue for builds and tests. Put these in front of a test
+command when a skill says so (in PowerShell: $env:DEANERY_FRESH=1; first):
+  DEANERY_FRESH=1   run it even if it already passed on the same code
+  DEANERY_FIRST=1   go ahead of the jobs that wait ({first} only)
 Put this in front of any command that measures speed, such as a benchmark or frame times:
-  BUILDQ_QUIET=1   run it alone, while nobody uses the PC. It may wait for hours, so run it
+  DEANERY_QUIET=1   run it alone, while nobody uses the PC. It may wait for hours, so run it
                    in the background, and check at the end whether the PC was quiet enough
 See what runs and waits:
-  "{buildq}" status
+  "{deanery}" status
 """
 
 
-def buildq_notice(first="merge-branch"):
-    """How to use buildq, or "" on a computer without it."""
-    installed = os.path.join(os.environ.get("LOCALAPPDATA") or "", "buildq", "bin", "buildq.exe")
-    path = installed if os.path.isfile(installed) else shutil.which("buildq")
-    return BUILDQ_RULE.format(buildq=path.replace("\\", "/"), first=first) if path else ""
+def deanery_notice(first="merge-branch"):
+    """How to use deanery, or "" on a computer without it."""
+    installed = os.path.join(os.environ.get("LOCALAPPDATA") or "", "deanery", "bin", "deanery.exe")
+    path = installed if os.path.isfile(installed) else shutil.which("deanery")
+    return DEANERY_RULE.format(deanery=path.replace("\\", "/"), first=first) if path else ""
 
 
 def strata_notice(settings):
@@ -71,7 +71,7 @@ def strata_notice(settings):
     return ""
 
 RULES = """\
-This project uses the dean-agent-workflow plugin (its AGENTS.md has a "Workflow
+This project uses the deanery plugin (its AGENTS.md has a "Workflow
 settings" section). Where AGENTS.md differs from these rules, follow AGENTS.md.
 
 Owner: {owner}. When a rule says to ask, ask the owner.
@@ -120,7 +120,7 @@ Core rules:
 - When the owner says pause or resume (the whole project or one item, here or in a
   coordinator), use pause-work. Its state is kept by:
   python "{pause_tool}" status | pause | stopped | resume
-- To install a new buildq, or to pause every chat for a restart of the Claude app or the PC
+- To install a new deanery, or to pause every chat for a restart of the Claude app or the PC
   and resume them afterwards, use update-workflow.
 """
 
@@ -140,7 +140,7 @@ def main():
     try:
         settings, _root = load_settings(event.get("cwd"))
     except RuntimeError as error:
-        sys.stdout.write("dean-agent-workflow: AGENTS.md can't be read now, so its rules are missing here. Read "
+        sys.stdout.write("deanery: AGENTS.md can't be read now, so its rules are missing here. Read "
                          "it before you start. (%s)\n" % error)
         return 0
     if settings is None:
@@ -159,7 +159,7 @@ def main():
     train = merge_train(settings)
     if train:
         text += TRAIN_RULE.format(integration=integration, train_tool=TRAIN_TOOL)
-    text += buildq_notice("merge-train" if train else "merge-branch")
+    text += deanery_notice("merge-train" if train else "merge-branch")
     text += strata_notice(settings)
     missing = missing_settings(settings)
     if missing:

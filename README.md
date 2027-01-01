@@ -1,4 +1,4 @@
-# dean-agent-workflow
+# deanery
 
 A Claude Code plugin for working on a project with several AI agents at once:
 
@@ -23,13 +23,13 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `finish-item` skill | Moves the item to Done, removes the worktree, hands over the session. |
 | `archive-session` skill | Checks a finished session, archives it and removes what it left. |
 | `coordinate-items` skill | Runs several items at once, each in its own session; reads their statuses, archives finished ones at once, sweeps for leftovers and, when told to keep going, keeps starting ready items. |
-| `pause-work` skill | Pauses the whole project or one item at a safe point, or lets running items finish and starts nothing new, and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/dean-agent-workflow/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
-| `update-workflow` skill | Asks before a new buildq is installed. Pauses the running chats in all projects for that, or for a restart of the Claude app or the PC, and resumes them afterwards. Its state is kept by `hooks/update_flow.py`. |
+| `pause-work` skill | Pauses the whole project or one item at a safe point, or lets running items finish and starts nothing new, and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/deanery/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
+| `update-workflow` skill | Asks before a new deanery is installed. Pauses the running chats in all projects for that, or for a restart of the Claude app or the PC, and resumes them afterwards. Its state is kept by `hooks/update_flow.py`. |
 | `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
 | `delegate-to-strata` skill | When the project turns it on, sends coding pieces of an item to the local Strata model through `hooks/strata_run.py`; Claude keeps the item, checks the result and reviews it. |
 | `strata-skills/` | Not part of the plugin: skills and rules for everyday chatting with Strata in its own app (explain, rewrite, web search, deep research and more). See its README. |
-| `buildq/` | Not part of the plugin: the source of buildq, the queue for builds and tests on one PC. It is built and installed on its own. See [its README](buildq/README.md). |
-| `setup.ps1` | Sets up the plugin and buildq on Windows. |
+| `deanery/` | Not part of the plugin: the source of deanery, the queue for builds and tests on one PC. It is built and installed on its own. See [its README](deanery/README.md). |
+| `setup.ps1` | Sets up the plugin and deanery on Windows. |
 | `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
 | `adopt-workflow` skill | Sets up a project for the workflow. |
 | SessionStart hook | Shows the core rules at the start of every session in a project that uses the workflow. |
@@ -46,18 +46,18 @@ The hooks do nothing in a project that has not switched the workflow on.
 
 ## Install
 
-On Windows, one script sets up both parts, the plugin and [buildq](buildq/README.md). In
+On Windows, one script sets up both parts, the plugin and [deanery](deanery/README.md). In
 PowerShell:
 
 ```powershell
-git clone https://github.com/deandalianis/dean-agent-workflow
-cd dean-agent-workflow
+git clone https://github.com/deandalianis/deanery
+cd deanery
 powershell -ExecutionPolicy Bypass -File setup.ps1
 ```
 
 It first looks for Git, Python and Go, and names the command that installs what is missing.
-`-Check` stops after that and changes nothing. `-Only plugin` and `-Only buildq` set up one part.
-buildq asks two questions before it installs itself; `-Yes` accepts what it suggests. Running
+`-Check` stops after that and changes nothing. `-Only plugin` and `-Only queue` set up one part.
+deanery asks two questions before it installs itself; `-Yes` accepts what it suggests. Running
 the script again is safe.
 
 The repository is private, so Git on the computer must be signed in to GitHub.
@@ -65,26 +65,26 @@ The repository is private, so Git on the computer must be signed in to GitHub.
 To install only the plugin by hand, type this in a Claude Code session:
 
 ```
-/plugin marketplace add deandalianis/dean-agent-workflow
-/plugin install dean-agent-workflow@dean-agent-workflow
+/plugin marketplace add deandalianis/deanery
+/plugin install deanery@deanery
 ```
 
 Or add this to `~/.claude/settings.json`:
 
 ```json
 "extraKnownMarketplaces": {
-  "dean-agent-workflow": {
-    "source": { "source": "github", "repo": "deandalianis/dean-agent-workflow" },
+  "deanery": {
+    "source": { "source": "github", "repo": "deandalianis/deanery" },
     "autoUpdate": true
   }
 },
-"enabledPlugins": { "dean-agent-workflow@dean-agent-workflow": true }
+"enabledPlugins": { "deanery@deanery": true }
 ```
 
 With `autoUpdate` on, the app installs new versions by itself. Running chats follow: their
 hooks go through `hooks/run_hook.py`, which uses the newest installed copy, and
 `hooks/update_notice.py` tells them to read the new rules and skills. A restart is needed
-only when `hooks.json` itself changes, and the notice says so. A new buildq is installed only
+only when `hooks.json` itself changes, and the notice says so. A new deanery is installed only
 after asking, because that waits for running builds and needs Go
 ([design](docs/superpowers/specs/2027-01-01-update-flow-design.md)).
 
@@ -149,18 +149,18 @@ for a train instead:
 - Each item arrives as a merge commit, `[KEY-12] Merge <branch>`, so the history is no
   longer a straight line.
 
-Who is ready is kept in `.git/dean-agent-workflow/train.json`; what is merged is read
+Who is ready is kept in `.git/deanery/train.json`; what is merged is read
 from Git. The tool does the push itself and refuses it while work is paused, or when the
 stack differs from the commit that was tested. It is off unless a project sets it, and rules in a project's own `AGENTS.md`
 still win. See the [design](docs/superpowers/specs/2026-12-25-merge-train-design.md).
 
 ## Build queue
 
-On a computer with [buildq](buildq/README.md), builds and tests from every session go through one queue. The
+On a computer with [deanery](deanery/README.md), builds and tests from every session go through one queue. The
 session-start rules then say so, and the skills use it: reviews and merges always run the
 tests for real, a merge goes ahead of other jobs, and a coordinator starts only items that
-need few builds while five or more jobs wait. buildq reads the "Test command" setting to
-know a project's own test script. Without buildq nothing changes.
+need few builds while five or more jobs wait. deanery reads the "Test command" setting to
+know a project's own test script. Without deanery nothing changes.
 
 Strata's own test runs don't go through the queue, because `strata_run.py` refuses
 settings that contain hooks.

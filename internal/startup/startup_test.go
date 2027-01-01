@@ -1,0 +1,84 @@
+package startup
+
+import (
+	"bytes"
+	"encoding/binary"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"unicode/utf16"
+
+	"github.com/deandalianis/deanery/internal/config"
+)
+
+// try prepares a home and a Start menu whose folders have this name.
+func try(t *testing.T, name string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows only")
+	}
+	t.Setenv("DEANERY_HOME", filepath.Join(t.TempDir(), name))
+	t.Setenv("DEANERY_START_MENU", filepath.Join(t.TempDir(), name))
+}
+
+func install(t *testing.T) {
+	t.Helper()
+	if err := config.WriteFile(config.Program(), []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestShortcuts(t *testing.T) {
+	try(t, "O'Neil & co")
+	if Set(true) == nil || State() != "off" {
+		t.Fatal("made a shortcut to a program that isn't there")
+	}
+	install(t)
+	for range 2 { // again is fine
+		if err := Set(true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := AddPage(); err != nil || State() != "on" || !config.Chosen("startup") {
+		t.Fatal(State(), err)
+	}
+	cmd := exec.Command("powershell", "-NoProfile", "-Command", `$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:L); "$($s.TargetPath)|$($s.Arguments)|$($s.WindowStyle)|$($s.WorkingDirectory)"`)
+	cmd.Env = append(os.Environ(), "L="+startLink())
+	out, err := cmd.Output()
+	if want := config.Program() + "|start|7|" + filepath.Dir(config.Program()); err != nil || strings.TrimSpace(string(out)) != want {
+		t.Fatalf("got %s %v, want %s", out, err, want)
+	}
+	if err := Set(false); err != nil || State() != "off" {
+		t.Fatal("still on", err)
+	}
+	if _, err := os.Stat(pageLink()); err != nil {
+		t.Fatal("turning it off also removed the page's entry")
+	}
+	for range 2 {
+		if err := Remove(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(pageLink()); err == nil {
+		t.Fatal("the entry is still there")
+	}
+}
+
+func TestShortcutsInAnyLanguage(t *testing.T) {
+	try(t, "Γιώργος 王小明 Łukasz")
+	install(t)
+	if err := Set(true); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(startLink())
+	var want []byte
+	for _, u := range utf16.Encode([]rune("Γιώργος 王小明 Łukasz")) {
+		want = binary.LittleEndian.AppendUint16(want, u)
+	}
+	if err != nil || !bytes.Contains(b, want) {
+		t.Fatal("the shortcut lost the folder's name", err)
+	}
+}

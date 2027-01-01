@@ -1,7 +1,7 @@
 """The workflow's pause state: which work is paused, since when, and where it stopped.
 
 The state lives in one file in the repository's shared Git folder (the "common dir"),
-<common dir>/dean-agent-workflow/pause.json, so the repository folder and every item
+<common dir>/deanery/pause.json, so the repository folder and every item
 worktree read and write the same file, and nothing in it is ever committed:
 
     {
@@ -46,7 +46,7 @@ from workflow_settings import (  # noqa: E402
     find_repository_root, load_settings, patiently, plane_key, read_text,
 )
 
-FOLDER = "dean-agent-workflow"
+FOLDER = "deanery"
 FILE = "pause.json"
 
 
@@ -311,7 +311,7 @@ def notice_for(cwd, tool_path=None):
     key = plane_key(settings)
     item = item_of(current_branch(cwd), key)
     tool = 'python "%s"' % (tool_path or os.path.abspath(__file__))
-    text = ["dean-agent-workflow: work is %s (pause-work skill)." % (
+    text = ["deanery: work is %s (pause-work skill)." % (
         "being finished before a pause" if finishing(state) else "paused"), describe(state)]
     scope, _entry = paused_entry(state, item)
     if item and scope:

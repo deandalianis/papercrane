@@ -1,10 +1,10 @@
 {
-  "name": "dean-agent-workflow",
+  "name": "deanery",
   "description": "Dean's agent workflow for Claude Code.",
   "owner": { "name": "Dean Dalianis" },
   "plugins": [
     {
-      "name": "dean-agent-workflow",
+      "name": "deanery",
       "source": "./",
       "description": "Plane work items, one worktree per item, fresh-agent reviews, rebase-and-push merges and a coordinator for parallel sessions."
     }

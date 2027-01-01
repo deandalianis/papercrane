@@ -1,6 +1,6 @@
 ## Workflow settings
 
-This project uses the dean-agent-workflow plugin for Plane work items, worktrees,
+This project uses the deanery plugin for Plane work items, worktrees,
 reviews and merges. Its rules are shown at the start of every session; its skills
 (`pick-up-item`, `review-work`, `merge-branch`, `merge-train`, `finish-item`, `archive-session`,
 `coordinate-items`, `plan-in-plane`, `delegate-to-strata`) give the steps. Where this file differs from the

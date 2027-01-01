@@ -133,7 +133,6 @@ class SkillsTest(unittest.TestCase):
         candidates = {n for n in named if n.endswith(("-item", "-items", "-session",
                                                        "-branch", "-work", "-plane",
                                                        "-workflow"))}
-        candidates -= {"dean-agent-workflow"}
         for name in sorted(candidates):
             with self.subTest(skill=name):
                 self.assertIn(name, self.skills)

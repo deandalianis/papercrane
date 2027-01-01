@@ -1,20 +1,20 @@
 <#
-Sets up dean-agent-workflow on Windows: the Claude Code plugin, and buildq, the queue
+Sets up deanery on Windows: the Claude Code plugin, and deanery, the queue
 for builds and tests. Run it again at any time: it adds what is missing, and replaces
-buildq with the version in this folder, so run git pull first.
+deanery with the version in this folder, so run git pull first.
 
   powershell -ExecutionPolicy Bypass -File setup.ps1
-  powershell -ExecutionPolicy Bypass -File setup.ps1 -Only buildq
+  powershell -ExecutionPolicy Bypass -File setup.ps1 -Only queue
   powershell -ExecutionPolicy Bypass -File setup.ps1 -Check
 #>
 param(
-    [ValidateSet('all', 'plugin', 'buildq')] [string] $Only = 'all',
+    [ValidateSet('all', 'plugin', 'queue')] [string] $Only = 'all',
     [switch] $Check,  # only look at what is there and change nothing
-    [switch] $Yes     # take every suggestion of buildq's setup without asking
+    [switch] $Yes     # take every suggestion of deanery's setup without asking
 )
 $ErrorActionPreference = 'Stop'
-$repo = 'deandalianis/dean-agent-workflow'
-$plugin = 'dean-agent-workflow@dean-agent-workflow'
+$repo = 'deandalianis/deanery'
+$plugin = 'deanery@deanery'
 $missing = @()
 
 function Say($text, $color = 'Gray') { Write-Host $text -ForegroundColor $color }
@@ -37,18 +37,18 @@ function Need($title, $found, $wanted, $package) {
 
 Say 'Looking at what is installed' 'Cyan'
 Need 'Git' (Ask-Program 'git' @('--version')) 'worktrees and updates' 'Git.Git'
-if ($Only -ne 'buildq') {
+if ($Only -ne 'queue') {
     $python = Ask-Program 'python' @('-c', 'import sys; print(sys.version.split()[0] if sys.version_info[0] == 3 else exit(1))')
     Need 'Python 3' $python 'the hooks of the plugin' 'Python.Python.3.14'
 }
 if ($Only -ne 'plugin') {
     $go = Ask-Program 'go' @('env', 'GOVERSION')
     if ($go -match '^go(\d+)\.(\d+)' -and ([int] $Matches[1] -lt 1 -or ([int] $Matches[1] -eq 1 -and [int] $Matches[2] -lt 26))) { $go = $null }
-    Need 'Go 1.26 or newer' $go 'building buildq' 'GoLang.Go'
+    Need 'Go 1.26 or newer' $go 'building deanery' 'GoLang.Go'
 }
 $claude = Ask-Program 'claude' @('--version')
-$buildq = Join-Path $env:LOCALAPPDATA 'buildq\bin\buildq.exe'
-if (Test-Path $buildq) { Say "  ok       $(& $buildq version), already installed" }
+$deanery = Join-Path $env:LOCALAPPDATA 'deanery\bin\deanery.exe'
+if (Test-Path $deanery) { Say "  ok       $(& $deanery version), already installed" }
 
 if ($missing) {
     Say "`nInstall what is missing, open a new terminal and run this again." 'Yellow'
@@ -57,27 +57,27 @@ if ($missing) {
 if ($Check) { Say "`nEverything that is needed is there." 'Green'; exit 0 }
 
 if ($Only -ne 'plugin') {
-    Say "`nBuilding buildq" 'Cyan'
-    $dir = Join-Path ([IO.Path]::GetTempPath()) ('buildq-setup-' + [guid]::NewGuid().ToString('N'))
+    Say "`nBuilding deanery" 'Cyan'
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('deanery-setup-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory $dir | Out-Null
     $failed = $null
     try {
-        Push-Location (Join-Path $PSScriptRoot 'buildq')
+        Push-Location $PSScriptRoot
         try {
-            & go build -trimpath -ldflags '-s -w' -o (Join-Path $dir 'buildq.exe') .
-            if ($LASTEXITCODE -ne 0) { $failed = 'buildq could not be built.' }
+            & go build -trimpath -ldflags '-s -w' -o (Join-Path $dir 'deanery.exe') ./cmd/deanery
+            if ($LASTEXITCODE -ne 0) { $failed = 'deanery could not be built.' }
         } finally { Pop-Location }
         if (-not $failed) {
             $options = @('setup')
             if ($Yes) { $options += '--yes' }
-            & (Join-Path $dir 'buildq.exe') @options
-            if ($LASTEXITCODE -ne 0) { $failed = 'The setup of buildq did not finish. The reason is above.' }
+            & (Join-Path $dir 'deanery.exe') @options
+            if ($LASTEXITCODE -ne 0) { $failed = 'The setup of deanery did not finish. The reason is above.' }
         }
     } finally { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
     if ($failed) { Say $failed 'Red'; exit 1 }
 }
 
-if ($Only -ne 'buildq') {
+if ($Only -ne 'queue') {
     Say "`nThe Claude Code plugin" 'Cyan'
     $done = $false
     if ($claude) {

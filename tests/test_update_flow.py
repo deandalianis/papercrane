@@ -77,7 +77,7 @@ class PauseAndResumeTest(Case):
         self.addCleanup(patch.stop)
 
     def begin(self, chats=None, mode="now", **more):
-        return flow.begin(self.chats if chats is None else chats, mode, "me", "Pause now", **(more or {"buildq": True}))
+        return flow.begin(self.chats if chats is None else chats, mode, "me", "Pause now", **(more or {"deanery": True}))
 
     def states(self):
         return {c["id"]: c["state"] for c in flow.load()["run"]["chats"]}
@@ -89,7 +89,7 @@ class PauseAndResumeTest(Case):
         run = self.begin()
         self.assertIn('"Pause now"', flow.stop_text(run))
         self.assertEqual(self.states(), {"a": "asked", "b": "asked", "c": "asked", "boss": "stopped"})
-        self.assertIn("buildq 1.5.0", pause_state.load(self.dry)["all"]["reason"])
+        self.assertIn("deanery 1.5.0", pause_state.load(self.dry)["all"]["reason"])
         self.assertTrue(pause_state.load(self.wet)["all"])
         flow.stopped("a", "tests next")  # the title names the item
         flow.stopped("b", "all done", finished=True)
@@ -230,13 +230,13 @@ class PauseAndResumeTest(Case):
         flow.touch()
         self.assertEqual(flow.offer(self.dry), "")
 
-    def test_a_restart_needs_no_new_buildq(self):
+    def test_a_restart_needs_no_new_deanery(self):
         with mock.patch.object(flow, "check", return_value=None):
             with self.assertRaises(flow.Refused):
                 self.begin()
         with self.assertRaises(flow.Refused):
             self.begin(restart=False)
-        # A new buildq that the owner wasn't asked about is left alone.
+        # A new deanery that the owner wasn't asked about is left alone.
         self.assertEqual(self.begin(restart=True)["why"], "a restart")
         self.assertEqual(flow.restarted(), "early")
         self.assertEqual(flow.install(), "")
@@ -244,7 +244,7 @@ class PauseAndResumeTest(Case):
             self.begin(restart=True)
 
     def test_command_line(self):
-        code, out, _err = self.run_tool("begin", "--chats", "-", "--said", "yes", "--buildq", stdin=json.dumps(
+        code, out, _err = self.run_tool("begin", "--chats", "-", "--said", "yes", "--queue", stdin=json.dumps(
             [{"sessionId": "me", "cwd": self.dry}, {"sessionId": "a", "cwd": self.dry, "title": "DRY-12"}]))
         self.assertEqual(code, 0)
         self.assertIn('Send this to each chat that is "asked"', out)
@@ -256,10 +256,10 @@ class PauseAndResumeTest(Case):
         self.assertEqual(self.run_tool("end")[0], 1)
         self.assertEqual(self.run_tool("end", "--anyway")[0], 0)
         self.assertEqual(self.run_tool("status")[1], "No update is going on.\n")
-        self.assertEqual(self.run_tool("begin", "--chats", "-", "--said", "yes", "--buildq", stdin="{oops")[0], 1)
+        self.assertEqual(self.run_tool("begin", "--chats", "-", "--said", "yes", "--queue", stdin="{oops")[0], 1)
 
     def test_a_broken_state_file_is_an_empty_one(self):
-        self.write("[oops", "config", "dean-agent-workflow", "update.json")
+        self.write("[oops", "config", "deanery", "update.json")
         self.assertIsNone(flow.load()["run"])
 
     def test_restart(self):
@@ -272,19 +272,19 @@ class PauseAndResumeTest(Case):
                 self.assertEqual(flow.restarted(), told)
 
 
-class BuildqTest(Case):
+class DeaneryTest(Case):
     def setUp(self):
         super().setUp()
         self.repo = self.project("dry", "DRY")
         local = mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.base, "local")})
         local.start()
         self.addCleanup(local.stop)
-        self.exe = self.write("1.4.0", "local", "buildq", "bin", "buildq.exe")
+        self.exe = self.write("1.4.0", "local", "deanery", "bin", "deanery.exe")
         self.source("1.5.0")
         self.queue(False)
         # These stand in for programs: a copy's version is the text in it.
         self.ran, self.broken = [], ()
-        for name, stand_in in (("buildq_version", lambda exe: flow._read(exe) if os.path.exists(exe) else None),
+        for name, stand_in in (("deanery_version", lambda exe: flow._read(exe) if os.path.exists(exe) else None),
                                ("call", self.call), ("install_program", self.install_program)):
             patch = mock.patch.object(flow, name, side_effect=stand_in)
             patch.start()
@@ -294,11 +294,11 @@ class BuildqTest(Case):
         self.addCleanup(which.stop)
 
     def source(self, version):
-        self.write('const Version = "%s"\n' % version, "config", "plugins", "marketplaces", "dean-agent-workflow",
-                   "buildq", "internal", "server", "http.go")
+        self.write('const Version = "%s"\n' % version, "config", "plugins", "marketplaces", "deanery",
+                   "internal", "server", "http.go")
 
     def queue(self, paused):
-        self.write(json.dumps({"paused": paused}), "local", "buildq", "config.json")
+        self.write(json.dumps({"paused": paused}), "local", "deanery", "config.json")
 
     def call(self, args, **_more):
         self.ran.append(args[1])
@@ -319,11 +319,11 @@ class BuildqTest(Case):
         shutil.copy(exe, self.exe)
 
     def begin(self):
-        flow.begin([], said="yes", buildq=True)
+        flow.begin([], said="yes", deanery=True)
 
     def test_offers_until_someone_asks(self):
         text = flow.offer(self.repo)
-        self.assertIn("buildq 1.5.0 is ready (installed: 1.4.0)", text)
+        self.assertIn("deanery 1.5.0 is ready (installed: 1.4.0)", text)
         self.assertEqual(flow.offer(self.project("plain")), "")
         self.assertTrue(flow.answer("asked"))
         self.assertFalse(flow.answer("asked"))
@@ -334,11 +334,11 @@ class BuildqTest(Case):
         flow.answer("skip")
         self.assertEqual(flow.offer(self.repo), "")
         self.source("1.6.0")
-        self.assertIn("buildq 1.6.0", flow.offer(self.repo))
+        self.assertIn("deanery 1.6.0", flow.offer(self.repo))
         self.source("1.3.0")
         self.assertEqual(flow.offer(self.repo), "")
 
-    def test_no_buildq_or_no_source(self):
+    def test_no_deanery_or_no_source(self):
         shutil.rmtree(flow.source())
         self.assertIsNone(flow.check())
         self.source("1.5.0")
@@ -356,8 +356,8 @@ class BuildqTest(Case):
     def test_a_newer_source_since_the_question(self):
         self.begin()
         self.source("1.6.0")
-        self.assertIn("The new buildq says it is 1.5.0, not 1.6.0", flow.install())  # the stand-in builds 1.5.0
-        self.assertEqual(flow.load()["run"]["buildq"], {"from": "1.4.0", "to": "1.6.0"})
+        self.assertIn("The new deanery says it is 1.5.0, not 1.6.0", flow.install())  # the stand-in builds 1.5.0
+        self.assertEqual(flow.load()["run"]["deanery"], {"from": "1.4.0", "to": "1.6.0"})
 
     def test_no_end_while_it_installs(self):
         self.begin()
@@ -375,7 +375,7 @@ class BuildqTest(Case):
     def test_the_old_one_is_put_back_and_the_queue_goes_on(self):
         self.begin()
         self.broken = ("1.5.0",)
-        self.assertIn("cut off\nThe old buildq was put back.", flow.install())
+        self.assertIn("cut off\nThe old deanery was put back.", flow.install())
         self.assertEqual(flow._read(self.exe), "1.4.0")
         self.assertFalse(flow.queue_paused())
 
@@ -387,7 +387,7 @@ class BuildqTest(Case):
         self.broken = ()
         self.assertEqual(flow.install(), "")
         self.assertEqual(flow._read(self.exe), "1.5.0")
-        self.assertEqual(flow._read(os.path.join(flow.folder(), "buildq-before.exe")), "1.4.0")
+        self.assertEqual(flow._read(os.path.join(flow.folder(), "deanery-before.exe")), "1.4.0")
 
     def test_a_queue_the_owner_paused_stays_paused(self):
         self.queue(True)
@@ -412,7 +412,7 @@ class RunHookTest(Case):
     def setUp(self):
         super().setUp()
         self.newer = os.path.join(self.base, "newer")
-        self.write(json.dumps({"plugins": {"dean-agent-workflow@dean-agent-workflow": [
+        self.write(json.dumps({"plugins": {"deanery@deanery": [
             {"version": "99.0.0", "installPath": self.newer}]}}), "config", "plugins", "installed_plugins.json")
 
     def hook(self, name="guard_git", command="git stash"):
@@ -431,9 +431,9 @@ class RunHookTest(Case):
         self.assertIn("DRY-<number>", self.hook("session_start")[1])
 
     def test_the_newer_copy_decides(self):
-        self.write("import sys\nprint(len(sys.stdin.read()) > 9)\nsys.stderr.write('dean-agent-workflow: new rule')\nsys.exit(2)\n",
+        self.write("import sys\nprint(len(sys.stdin.read()) > 9)\nsys.stderr.write('deanery: new rule')\nsys.exit(2)\n",
                    "newer", "hooks", "guard_git.py")
-        self.assertEqual(self.hook(command="git status"), (2, "True\n", "dean-agent-workflow: new rule"))
+        self.assertEqual(self.hook(command="git status"), (2, "True\n", "deanery: new rule"))
 
     def test_a_broken_newer_copy_is_passed_over(self):
         # No Python, other arguments, and a bug that the guard would otherwise swallow.

@@ -1,14 +1,14 @@
 """Pause all running chats for an update or a restart, and resume them (update-workflow skill).
 
 The Claude app installs new versions of the plugin by itself, and run_hook.py makes running
-chats use them. So this is for what does interrupt work: a new buildq, and a restart of the
+chats use them. So this is for what does interrupt work: a new deanery, and a restart of the
 Claude app or the PC. What must outlast the restart is kept in one file,
-<Claude config>/dean-agent-workflow/update.json:
+<Claude config>/deanery/update.json:
 
     {
-      "answer": {"buildq": "1.5.0", "choice": "asked" | "later" | "skip", "until": <seconds>},
+      "answer": {"deanery": "1.5.0", "choice": "asked" | "later" | "skip", "until": <seconds>},
       "run":    null, or {"id", "since", "touched", "driver", "mode", "why", "said", "restart",
-                 "buildq": {"from", "to"} or null, "projects": [folder, ...], "handled": [...], "problems": [...],
+                 "deanery": {"from", "to"} or null, "projects": [folder, ...], "handled": [...], "problems": [...],
                  "chats": [{"id", "title", "root", "role", "state", "item", "where"}, ...],
                  "installed": bool, "failed": text, "queue_paused": bool or null, "installing": <seconds>, "app": text}
     }
@@ -18,7 +18,7 @@ gone. Chats are given as a JSON list: [{"id", "title", "cwd", "startedBy"}, ...]
 
     python update_flow.py check [--fetch]
     python update_flow.py answer asked | later | skip
-    python update_flow.py begin --chats FILE|- [--mode now|finish] --said TEXT [--buildq] [--restart]
+    python update_flow.py begin --chats FILE|- [--mode now|finish] --said TEXT [--queue] [--restart]
     python update_flow.py add --chats FILE|-
     python update_flow.py mode now | finish
     python update_flow.py stopped --where TEXT [--item KEY-12] [--finished] [--chat ID]
@@ -134,22 +134,22 @@ def call(args, cwd=None, timeout=300, env=None):
 
 
 def source():
-    """The buildq source in the plugin's marketplace clone, which the app keeps up to date."""
-    return os.path.join(config_dir(), "plugins", "marketplaces", PLUGIN_NAME, "buildq")
+    """The deanery source in the plugin's marketplace clone, which the app keeps up to date."""
+    return os.path.join(config_dir(), "plugins", "marketplaces", PLUGIN_NAME)
 
 
-def buildq_home():
+def deanery_home():
     base = os.environ.get("LOCALAPPDATA")
-    return os.path.join(base, "buildq") if base else ""
+    return os.path.join(base, "deanery") if base else ""
 
 
-def buildq_exe():
-    """Where buildq is installed, also while the program is missing; None without buildq."""
-    home = buildq_home()
-    return os.path.join(home, "bin", "buildq.exe") if home and os.path.isdir(home) else shutil.which("buildq")
+def deanery_exe():
+    """Where deanery is installed, also while the program is missing; None without deanery."""
+    home = deanery_home()
+    return os.path.join(home, "bin", "deanery.exe") if home and os.path.isdir(home) else shutil.which("deanery")
 
 
-def buildq_version(exe):
+def deanery_version(exe):
     with contextlib.suppress(Refused):
         match = re.search(r"\d+(\.\d+)+", call([exe, "version"], timeout=10))
         return match.group() if match else None
@@ -163,14 +163,14 @@ def source_version():
 
 
 def check(fetch=False):
-    """Return {"from", "to"} when the source has a newer buildq than the installed one."""
-    exe = buildq_exe()
+    """Return {"from", "to"} when the source has a newer deanery than the installed one."""
+    exe = deanery_exe()
     if not exe:
         return None
     if fetch:
-        call(["git", "-C", os.path.dirname(source()), "pull", "--quiet", "--ff-only"], timeout=60,
+        call(["git", "-C", source(), "pull", "--quiet", "--ff-only"], timeout=60,
              env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
-    new, old = source_version(), buildq_version(exe)
+    new, old = source_version(), deanery_version(exe)
     if version_tuple(new) and version_tuple(new) > (version_tuple(old) or ()):
         return {"from": old or "missing", "to": new}
     return None
@@ -183,10 +183,10 @@ def answer(choice):
     new = (check() or {}).get("to")
     with editing() as state:
         before = state["answer"]
-        if choice == "asked" == before.get("choice") and before.get("buildq") == new and before.get("until", 0) > time.time():
+        if choice == "asked" == before.get("choice") and before.get("deanery") == new and before.get("until", 0) > time.time():
             return False
         quiet = QUIET[choice]
-        state["answer"] = {"buildq": new, "choice": choice, "until": time.time() + quiet if quiet else 0}
+        state["answer"] = {"deanery": new, "choice": choice, "until": time.time() + quiet if quiet else 0}
     return True
 
 
@@ -202,20 +202,20 @@ def offer(cwd):
     if given.get("until", 0) > time.time():
         return ""
     new = check()
-    if not new or given.get("choice") == "skip" and given.get("buildq") == new["to"]:
+    if not new or given.get("choice") == "skip" and given.get("deanery") == new["to"]:
         return ""
     return OFFER.format(tool=TOOL, **{"new": new["to"], "old": new["from"]})
 
 
 OFFER = """\
-dean-agent-workflow: buildq {new} is ready (installed: {old}).
+deanery: deanery {new} is ready (installed: {old}).
 If a coordinator or another chat started you, ignore this. Otherwise, at the end of this
 turn, ask the owner with the update-workflow skill whether to install it. Run this first, and
 don't ask if it fails, because then another chat is asking: python "{tool}" answer asked
 """
 
 FORGOTTEN = """\
-dean-agent-workflow: all work was paused on {since} ({why}), and nothing has happened for a while.
+deanery: all work was paused on {since} ({why}), and nothing has happened for a while.
 Chats may still be stopped. If a coordinator or another chat started you, ignore this.
 Otherwise tell the owner, and offer to go on or to resume everything (update-workflow skill):
   python "{tool}" status
@@ -265,20 +265,20 @@ def entries(chats, known, driver):
     return made
 
 
-def begin(chats, mode="now", driver="", said="", restart=False, buildq=False):
+def begin(chats, mode="now", driver="", said="", restart=False, deanery=False):
     """Pause the projects of these chats and remember the chats. Return the run."""
-    new = check() if buildq else None
-    if buildq and not new:
-        raise Refused("There is no new buildq.")
-    if not buildq and not restart:
-        raise Refused("Say what this is for: --buildq, --restart or both.")
+    new = check() if deanery else None
+    if deanery and not new:
+        raise Refused("There is no new deanery.")
+    if not deanery and not restart:
+        raise Refused("Say what this is for: --queue, --restart or both.")
     with editing() as state:
         if state["run"]:
             raise Refused("An update is already going on, since %s. See: status" % state["run"]["since"])
         state["run"] = {
             "id": "update-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), "since": pause_state.now(),
-            "driver": driver, "mode": mode, "said": said, "restart": restart, "buildq": new,
-            "why": " and ".join((["buildq " + new["to"]] if new else []) + (["a restart"] if restart else [])),
+            "driver": driver, "mode": mode, "said": said, "restart": restart, "deanery": new,
+            "why": " and ".join((["deanery " + new["to"]] if new else []) + (["a restart"] if restart else [])),
             "projects": [], "handled": [], "problems": [], "chats": [], "installed": False, "failed": "", "queue_paused": None,
             "installing": 0, "app": ""}
     return add(chats)
@@ -376,53 +376,53 @@ def wait(minutes, every=5):
         time.sleep(min(every, max(0.1, deadline - time.time())))
 
 
-# --- Installing buildq ------------------------------------------------------------------
+# --- Installing deanery ------------------------------------------------------------------
 
 def queue_paused():
     with contextlib.suppress(ValueError):
-        return bool(json.loads(_read(os.path.join(buildq_home(), "config.json")) or "{}").get("paused"))
+        return bool(json.loads(_read(os.path.join(deanery_home(), "config.json")) or "{}").get("paused"))
     return False
 
 
 def free_queue(run):
-    """An install that was cut off leaves buildq paused. Put that right."""
+    """An install that was cut off leaves deanery paused. Put that right."""
     if run["queue_paused"] is False and queue_paused():
-        call([buildq_exe(), "resume"], timeout=60)
+        call([deanery_exe(), "resume"], timeout=60)
 
 
 def install_program(exe):
-    """Let a copy of buildq install itself. It waits for running builds, so it may take long."""
+    """Let a copy of deanery install itself. It waits for running builds, so it may take long."""
     call([exe, "install"], timeout=4 * 3600)
 
 
-def install_buildq(run):
-    """Build the new buildq and install it; put the old one back if it doesn't work."""
-    exe, version, go = buildq_exe(), run["buildq"]["to"], shutil.which("go")
+def install_deanery(run):
+    """Build the new deanery and install it; put the old one back if it doesn't work."""
+    exe, version, go = deanery_exe(), run["deanery"]["to"], shutil.which("go")
     if not go:
-        raise Refused("Go is needed to build buildq, and is not on the PATH.")
-    old = os.path.join(folder(), "buildq-before.exe")
-    if buildq_version(exe) == run["buildq"]["from"]:
+        raise Refused("Go is needed to build deanery, and is not on the PATH.")
+    old = os.path.join(folder(), "deanery-before.exe")
+    if deanery_version(exe) == run["deanery"]["from"]:
         shutil.copy2(exe, old)  # on a second try, the installed one may be the broken one
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
-        shutil.copytree(source(), os.path.join(temp, "source"))
-        new = os.path.join(temp, "buildq-new.exe")
-        call([go, "build", "-trimpath", "-ldflags", "-s -w", "-o", new, "."], cwd=os.path.join(temp, "source"),
+        shutil.copytree(source(), os.path.join(temp, "source"), ignore=shutil.ignore_patterns(".git"))
+        new = os.path.join(temp, "deanery-new.exe")
+        call([go, "build", "-trimpath", "-ldflags", "-s -w", "-o", new, "./cmd/deanery"], cwd=os.path.join(temp, "source"),
              timeout=900)
-        if buildq_version(new) != version:
-            raise Refused("The new buildq says it is %s, not %s. Nothing was installed." % (buildq_version(new), version))
+        if deanery_version(new) != version:
+            raise Refused("The new deanery says it is %s, not %s. Nothing was installed." % (deanery_version(new), version))
         try:
             install_program(new)
-            if buildq_version(exe) != version:
-                raise Refused("buildq is %s after the install." % buildq_version(exe))
+            if deanery_version(exe) != version:
+                raise Refused("deanery is %s after the install." % deanery_version(exe))
             call([exe, "status"], timeout=60)
         except Refused as error:
-            if buildq_version(old) != run["buildq"]["from"]:
-                raise Refused("%s\nThere is no copy of the old buildq to put back." % error)
+            if deanery_version(old) != run["deanery"]["from"]:
+                raise Refused("%s\nThere is no copy of the old deanery to put back." % error)
             try:
                 install_program(old)
             except Refused as worse:
-                raise Refused("%s\nThe old buildq could not be put back either: %s\nIt is kept at %s" % (error, worse, old))
-            raise Refused("%s\nThe old buildq was put back." % error)
+                raise Refused("%s\nThe old deanery could not be put back either: %s\nIt is kept at %s" % (error, worse, old))
+            raise Refused("%s\nThe old deanery was put back." % error)
 
 
 def installing(run):
@@ -449,28 +449,28 @@ def heartbeat():
 
 
 def install():
-    """Install the new buildq. Return what went wrong, or ""."""
+    """Install the new deanery. Return what went wrong, or ""."""
     with editing() as state:
         run = active(state)
-        if not run["buildq"] or run["installed"]:
+        if not run["deanery"] or run["installed"]:
             return ""
         if installing(run):
             raise Refused("An install is running already. If it was cut off, try again in three minutes.")
         run["installing"] = time.time()
         # The app may have brought an even newer one since the owner was asked.
-        run["buildq"]["to"] = source_version() or run["buildq"]["to"]
+        run["deanery"]["to"] = source_version() or run["deanery"]["to"]
         if run["queue_paused"] is None:
             run["queue_paused"] = queue_paused()
     problem = ""
     try:
         with heartbeat():
-            install_buildq(run)
+            install_deanery(run)
     except (Refused, OSError) as error:
         problem = str(error)
     try:
         free_queue(run)
     except Refused as error:
-        problem = (problem + "\nThe build queue is still paused. Run: buildq resume (%s)" % error).strip()
+        problem = (problem + "\nThe build queue is still paused. Run: deanery resume (%s)" % error).strip()
     with editing() as state:
         active(state).update(installed=not problem, failed=problem, installing=0)
     return problem
@@ -583,7 +583,7 @@ def end(anyway=False):
     """Close the update. Return what the owner should hear."""
     run = active(load())
     if installing(run):
-        raise Refused("buildq is being installed. Wait for that first; it goes back by itself if it fails.")
+        raise Refused("deanery is being installed. Wait for that first; it goes back by itself if it fails.")
     left = [c for c in run["chats"] if c["state"] in ("asked", "stopped")]
     if left and not anyway:
         raise Refused("Not all chats go on yet. Message them (next) and mark them:\n%s" % "\n".join(
@@ -600,7 +600,7 @@ def end(anyway=False):
 def report(run):
     lines = ["%s, since %s, for %s, mode %s" % (run["id"], run["since"], run["why"], run["mode"])]
     if run["installed"]:
-        lines.append("Installed: buildq %s" % run["buildq"]["to"])
+        lines.append("Installed: deanery %s" % run["deanery"]["to"])
     if run["failed"]:
         lines.append("Failed: " + run["failed"])
     lines += run["problems"]
@@ -632,7 +632,7 @@ def main(argv=None):
     p.add_argument("--chats", required=True, help="a JSON file, or - for the standard input")
     p.add_argument("--mode", choices=("now", "finish"), default="now")
     p.add_argument("--said", required=True, help="the owner's answer, word for word")
-    p.add_argument("--buildq", action="store_true", help="the owner agreed to install the new buildq")
+    p.add_argument("--queue", action="store_true", help="the owner agreed to install the new deanery")
     p.add_argument("--restart", action="store_true", help="the Claude app or the PC will be restarted")
     p.add_argument("--driver", default=me)
     sub.add_parser("add").add_argument("--chats", required=True)
@@ -665,13 +665,13 @@ def main(argv=None):
 def run_command(args):
     if args.command == "check":
         new = check(args.fetch)
-        print("buildq %s is ready (installed: %s)." % (new["to"], new["from"]) if new else "buildq is up to date.")
+        print("deanery %s is ready (installed: %s)." % (new["to"], new["from"]) if new else "deanery is up to date.")
     elif args.command == "answer":
         if not answer(args.choice):
             raise Refused("Another chat is asking the owner already.")
     elif args.command in ("begin", "add", "mode"):
         if args.command == "begin":
-            run = begin(read_chats(args.chats), args.mode, args.driver, args.said, args.restart, args.buildq)
+            run = begin(read_chats(args.chats), args.mode, args.driver, args.said, args.restart, args.queue)
         else:
             run = add(read_chats(args.chats)) if args.command == "add" else set_mode(args.mode)
         print("\n".join(report(run)))

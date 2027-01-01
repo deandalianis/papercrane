@@ -41,7 +41,7 @@ To pause all projects at once, for an update or a restart, use `update-workflow`
 ## The pause state
 
 The state is kept in one file in the repository's shared Git folder
-(`<git common dir>/dean-agent-workflow/pause.json`), so the repository folder and every
+(`<git common dir>/deanery/pause.json`), so the repository folder and every
 item worktree see the same state, and it is never committed. Change it only with the
 pause tool, whose full path the rules at session start show. It is `hooks/pause_state.py`
 in the plugin's folder (two folders above this skill's folder). Run it from the

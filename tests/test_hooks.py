@@ -420,19 +420,19 @@ class HookProcessTest(unittest.TestCase):
         self.assertIn("exit code 75", out)
         self.assertIn("Don't start it again", out)
 
-    def test_session_start_explains_buildq_only_where_it_is_installed(self):
+    def test_session_start_explains_deanery_only_where_it_is_installed(self):
         self.write_agents(AGENTS)
         event = {"cwd": self.folder}
         local = tempfile.mkdtemp()
         nowhere = {"LOCALAPPDATA": local, "PATH": ""}
         with mock.patch.dict(os.environ, nowhere):
-            self.assertNotIn("BUILDQ_FRESH", self.run_hook("session_start.py", event).stdout)
-            program = os.path.join(local, "buildq", "bin", "buildq.exe")
+            self.assertNotIn("DEANERY_FRESH", self.run_hook("session_start.py", event).stdout)
+            program = os.path.join(local, "deanery", "bin", "deanery.exe")
             os.makedirs(os.path.dirname(program))
             open(program, "w").close()
             out = self.run_hook("session_start.py", event).stdout
-        self.assertIn("BUILDQ_FRESH=1", out)
-        self.assertIn("BUILDQ_QUIET=1", out)
+        self.assertIn("DEANERY_FRESH=1", out)
+        self.assertIn("DEANERY_QUIET=1", out)
         self.assertIn('"%s" status' % program.replace("\\", "/"), out)
 
     def test_session_start_names_the_integration_branch(self):

@@ -44,7 +44,7 @@ up, start an item that repairs the integration branch, because merge trains wait
    so and ask.
 2. There is no fixed limit on how many run at once. Judge by blockers and by likely
    file overlap, not by a count, and name any files two running items may share. If
-   the session rules say this computer has buildq, also look at its status before you
+   the session rules say this computer has deanery, also look at its status before you
    start an item: while five or more jobs wait, start only items that need few builds
    or tests, such as research, writing or design, and leave the rest for a later wake.
 3. Start a separate session for each item (`mcp__ccd_session__start_session`) with

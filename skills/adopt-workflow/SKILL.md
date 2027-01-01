@@ -1,6 +1,6 @@
 ---
 name: adopt-workflow
-description: Use when asked to set up a project for the dean workflow, dean-agent-workflow, the agent workflow, or the Plane and worktree workflow ("set this up for dean workflow", "use the dean workflow here", "adopt the workflow"), in a new, empty or existing project or repository, to check or refresh the settings of a project that already uses it ("set it up again", "re-adopt", "update the workflow settings"), or to move a project's own copy of the workflow rules over to the plugin.
+description: Use when asked to set up a project for the dean workflow, deanery, the agent workflow, or the Plane and worktree workflow ("set this up for dean workflow", "use the dean workflow here", "adopt the workflow"), in a new, empty or existing project or repository, to check or refresh the settings of a project that already uses it ("set it up again", "re-adopt", "update the workflow settings"), or to move a project's own copy of the workflow rules over to the plugin.
 ---
 
 # Set up a project for the workflow

@@ -17,11 +17,11 @@ import tempfile
 
 from workflow_settings import load_settings
 
-PLUGIN_NAME = "dean-agent-workflow"
+PLUGIN_NAME = "deanery"
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 NOTICE = """\
-dean-agent-workflow was updated from {old} to {new} while this session was running.
+deanery was updated from {old} to {new} while this session was running.
 This session still has {old}'s skills and rules loaded. Before going on, re-read the
 skills you are using (and any you are about to use) from:
   {skills}
@@ -138,7 +138,7 @@ def main():
     try:
         sys.stdout.write(notice_for(event))
     except Exception as error:  # never block a prompt because of this notice
-        sys.stderr.write("dean-agent-workflow: update notice failed: %s\n" % error)
+        sys.stderr.write("deanery: update notice failed: %s\n" % error)
     return 0
 
 

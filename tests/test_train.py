@@ -635,7 +635,7 @@ class TrainTest(unittest.TestCase):
 
     def test_damaged_state(self):
         self.ok(self.item(12), "ready")
-        path = os.path.join(self.repo, ".git", "dean-agent-workflow", "train.json")
+        path = os.path.join(self.repo, ".git", "deanery", "train.json")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("{broken")
         done = self.run_tool(self.repo, "start")
@@ -682,7 +682,7 @@ class TrainTest(unittest.TestCase):
         self.assertIn("Merge train", self.refused(self.repo, "start"))
         self.assertIn("off", self.ok(self.repo, "status"))
         self.assertIn("Merge train", self.refused(self.repo, "ready", "DRY-1"))
-        self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "dean-agent-workflow", "train.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "deanery", "train.json")))
 
     def test_turned_off_while_a_train_runs(self):
         tree = self.item(12)

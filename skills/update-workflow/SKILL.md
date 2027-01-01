@@ -1,12 +1,12 @@
 ---
 name: update-workflow
-description: Use when a notice says that a new buildq is ready or that paused work was forgotten, when the owner asks to update, upgrade or install buildq or this plugin, wants to restart the Claude app or the PC without losing running work, or says to resume everything after a restart, or when a scheduled task resumes the work after one.
+description: Use when a notice says that a new deanery is ready or that paused work was forgotten, when the owner asks to update, upgrade or install deanery or this plugin, wants to restart the Claude app or the PC without losing running work, or says to resume everything after a restart, or when a scheduled task resumes the work after one.
 ---
 
 # Update, or restart, without losing running work
 
 The Claude app installs new versions of this plugin by itself, and running chats follow
-them. Two things do interrupt work: installing a new buildq, and restarting the Claude app
+them. Two things do interrupt work: installing a new deanery, and restarting the Claude app
 or the PC. For those, all running chats in all projects are paused and resumed afterwards.
 
 One chat does this: the one where the owner answered. The tool is `hooks/update_flow.py` in
@@ -16,7 +16,7 @@ restart.
 ```
 python "<plugin>/hooks/update_flow.py" check [--fetch]
 python "<plugin>/hooks/update_flow.py" answer asked | later | skip
-python "<plugin>/hooks/update_flow.py" begin --chats - --said "<the owner's answer>" [--mode now|finish] [--buildq] [--restart]
+python "<plugin>/hooks/update_flow.py" begin --chats - --said "<the owner's answer>" [--mode now|finish] [--queue] [--restart]
 python "<plugin>/hooks/update_flow.py" add --chats -
 python "<plugin>/hooks/update_flow.py" mode now | finish
 python "<plugin>/hooks/update_flow.py" wait [--minutes 15]
@@ -36,7 +36,7 @@ Otherwise another chat drives it: leave it alone.
 1. Run `check --fetch`. If nothing is newer and no restart is wanted, say so and stop.
 2. If the owner brought it up in this chat, skip this step. Otherwise run `answer asked`. If it
    fails, another chat is asking: stop.
-3. Ask with the question tool. For a new buildq, say that running builds are finished first
+3. Ask with the question tool. For a new deanery, say that running builds are finished first
    and waiting ones stay in line. The options:
    - **Install now (Recommended):** nothing is paused. Chats only wait longer for a build.
    - **Pause everything first:** every chat stops at a safe point.
@@ -44,20 +44,20 @@ Otherwise another chat drives it: leave it alone.
    - **Later:** the question comes back tomorrow.
 
    For a restart, ask only "Stop now" or "Finish running items first", unless the owner
-   already said which. If a new buildq is ready too, ask whether to install it on the way.
+   already said which. If a new deanery is ready too, ask whether to install it on the way.
 4. "Later": run `answer later`. If the owner never wants this version: `answer skip`.
 
-"Install now" is `begin --buildq` with an empty list (`[]`), then "Install".
+"Install now" is `begin --queue` with an empty list (`[]`), then "Install".
 
 ## Pause
 
 1. List the chats with `mcp__ccd_session_mgmt__list_sessions`, with a limit of 200. Take those whose
    `state` is "working". The others do nothing until someone writes to them. Leave out yourself.
-2. Give them to the tool on its standard input. Add `--buildq` if the owner agreed to
+2. Give them to the tool on its standard input. Add `--queue` if the owner agreed to
    install it, and `--restart` if the app or the PC will be restarted:
 
    ```
-   python "<plugin>/hooks/update_flow.py" begin --buildq --mode now --said "<answer>" --chats - <<'END'
+   python "<plugin>/hooks/update_flow.py" begin --queue --mode now --said "<answer>" --chats - <<'END'
    [{"id": "local_...", "title": "...", "cwd": "...", "startedBy": "local_..."}]
    END
    ```
@@ -77,7 +77,7 @@ If the owner cancels, do "Resume".
 
 ## Install
 
-Run `install` in the background: it waits for running builds. It builds buildq, installs it,
+Run `install` in the background: it waits for running builds. It builds deanery, installs it,
 checks it, and puts the old one back if it doesn't work. If it fails, tell the owner why in
 one line. You may run it again. Don't end the update while it runs.
 
