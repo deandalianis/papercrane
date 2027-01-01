@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,19 +14,23 @@ import (
 	"github.com/deandalianis/buildq/internal/startup"
 )
 
-// ask puts a yes or no question. Enter and a closed input mean yes.
-func ask(in *bufio.Reader, out io.Writer, question string) bool {
+// ask puts a yes or no question. Enter means yes.
+func ask(in *bufio.Reader, out io.Writer, question string) (bool, error) {
 	for {
 		fmt.Fprintf(out, "%s [Y/n] ", question)
 		line, err := in.ReadString('\n')
 		switch strings.ToLower(strings.TrimSpace(line)) {
-		case "", "y", "yes":
-			return true
+		case "y", "yes":
+			return true, nil
 		case "n", "no":
-			return false
+			return false, nil
+		case "":
+			if err == nil {
+				return true, nil
+			}
 		}
-		if err != nil {
-			return true
+		if err != nil { // nobody is there to answer
+			return false, errors.New("setup asks questions; run it in a terminal, or take every suggestion with: buildq setup --yes")
 		}
 	}
 }
@@ -34,11 +39,17 @@ func ask(in *bufio.Reader, out io.Writer, question string) bool {
 // hasn't been decided before, so it can also be used for an update.
 func guided(args []string) int {
 	in := bufio.NewReader(os.Stdin)
-	yes := func(question string) bool {
-		if slices.Contains(args, "--yes") {
-			return true
+	var unanswered error
+	// decided is for what the user chose before: that stays as it is.
+	yes := func(what string, decided bool, question string) bool {
+		if decided || unanswered != nil || config.Chosen(what) {
+			return false
 		}
-		return ask(in, os.Stdout, question)
+		answer := true
+		if !slices.Contains(args, "--yes") {
+			answer, unanswered = ask(in, os.Stdout, question)
+		}
+		return answer
 	}
 	cfg, err := config.Load(config.Default(16))
 	if err != nil {
@@ -46,8 +57,11 @@ func guided(args []string) int {
 	}
 	fmt.Print("This sets up buildq, one queue for the builds and tests of all your Claude Code sessions.\n\n")
 	managed := cfg.AllProjects || len(cfg.Projects) > 0
-	all := !managed && yes("Queue the builds of all your projects? With no, you turn them on one by one.")
-	auto := startup.State() == "off" && yes("Start buildq when you sign in to Windows?")
+	all := yes("projects", managed, "Queue the builds of all your projects? With no, you turn them on one by one.")
+	auto := yes("startup", startup.State() != "off", "Start buildq when you sign in to Windows?")
+	if unanswered != nil {
+		return fail(unanswered)
+	}
 
 	fmt.Println("\nChecking that limits and measuring work on this PC ...")
 	if code := selftest(); code != 0 {
@@ -61,19 +75,22 @@ func guided(args []string) int {
 	if err != nil {
 		return fail(err)
 	}
+	config.Choose("projects")
 	if all {
 		if err := c.Call("POST", "/api/settings", map[string]any{"all_projects": true}, nil); err != nil {
 			return fail(err)
 		}
 	}
-	if auto {
-		if err := startup.Set(installed(), true); err != nil {
+	// On already: renew the shortcut, in case it points somewhere else.
+	config.Choose("startup")
+	if auto || startup.State() == "on" {
+		if err := startup.Set(true); err != nil {
 			fmt.Println("buildq won't start with Windows:", err)
 		} else {
 			fmt.Println("buildq starts when you sign in. To change that: buildq startup off")
 		}
 	}
-	if err := startup.AddPage(installed()); err != nil {
+	if err := startup.AddPage(); err != nil {
 		fmt.Println("The Start menu has no entry for buildq:", err)
 	} else if startup.State() != "" {
 		fmt.Println("The status page is in the Start menu as buildq.")
@@ -97,11 +114,7 @@ func startupCommand(args []string) int {
 		if args[0] != "on" && args[0] != "off" {
 			return fail(fmt.Errorf("use: buildq startup on, or: buildq startup off"))
 		}
-		exe := installed()
-		if _, err := os.Stat(exe); err != nil && args[0] == "on" {
-			return fail(fmt.Errorf("install buildq first: buildq setup"))
-		}
-		if err := startup.Set(exe, args[0] == "on"); err != nil {
+		if err := startup.Set(args[0] == "on"); err != nil {
 			return fail(err)
 		}
 	}

@@ -1,39 +1,57 @@
 package startup
 
 import (
+	"bytes"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf16"
+
+	"github.com/deandalianis/buildq/internal/config"
 )
 
-func TestShortcuts(t *testing.T) {
+// try prepares a home and a Start menu whose folders have this name.
+func try(t *testing.T, name string) {
+	t.Helper()
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows only")
 	}
-	dir := filepath.Join(t.TempDir(), "Start menu of O'Neil & co")
-	t.Setenv("BUILDQ_START_MENU", dir)
-	exe := filepath.Join(t.TempDir(), "a folder", "buildq.exe")
-	if State() != "off" {
-		t.Fatal("on before it was turned on")
+	t.Setenv("BUILDQ_HOME", filepath.Join(t.TempDir(), name))
+	t.Setenv("BUILDQ_START_MENU", filepath.Join(t.TempDir(), name))
+}
+
+func install(t *testing.T) {
+	t.Helper()
+	if err := config.WriteFile(config.Program(), []byte("x")); err != nil {
+		t.Fatal(err)
 	}
+}
+
+func TestShortcuts(t *testing.T) {
+	try(t, "O'Neil & co")
+	if Set(true) == nil || State() != "off" {
+		t.Fatal("made a shortcut to a program that isn't there")
+	}
+	install(t)
 	for range 2 { // again is fine
-		if err := Set(exe, true); err != nil {
+		if err := Set(true); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := AddPage(exe); err != nil || State() != "on" {
+	if err := AddPage(); err != nil || State() != "on" || !config.Chosen("startup") {
 		t.Fatal(State(), err)
 	}
-	cmd := exec.Command("powershell", "-NoProfile", "-Command", `$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:L); "$($s.TargetPath)|$($s.Arguments)|$($s.WindowStyle)"`)
+	cmd := exec.Command("powershell", "-NoProfile", "-Command", `$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:L); "$($s.TargetPath)|$($s.Arguments)|$($s.WindowStyle)|$($s.WorkingDirectory)"`)
 	cmd.Env = append(os.Environ(), "L="+startLink())
 	out, err := cmd.Output()
-	if want := exe + "|start|7"; err != nil || strings.TrimSpace(string(out)) != want {
+	if want := config.Program() + "|start|7|" + filepath.Dir(config.Program()); err != nil || strings.TrimSpace(string(out)) != want {
 		t.Fatalf("got %s %v, want %s", out, err, want)
 	}
-	if err := Set(exe, false); err != nil || State() != "off" {
+	if err := Set(false); err != nil || State() != "off" {
 		t.Fatal("still on", err)
 	}
 	if _, err := os.Stat(pageLink()); err != nil {
@@ -46,5 +64,21 @@ func TestShortcuts(t *testing.T) {
 	}
 	if _, err := os.Stat(pageLink()); err == nil {
 		t.Fatal("the entry is still there")
+	}
+}
+
+func TestShortcutsInAnyLanguage(t *testing.T) {
+	try(t, "Γιώργος 王小明 Łukasz")
+	install(t)
+	if err := Set(true); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(startLink())
+	var want []byte
+	for _, u := range utf16.Encode([]rune("Γιώργος 王小明 Łukasz")) {
+		want = binary.LittleEndian.AppendUint16(want, u)
+	}
+	if err != nil || !bytes.Contains(b, want) {
+		t.Fatal("the shortcut lost the folder's name", err)
 	}
 }

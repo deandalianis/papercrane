@@ -6,12 +6,17 @@ package startup
 
 import (
 	"errors"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
+	"sync"
+
+	"github.com/deandalianis/buildq/internal/config"
 )
+
+// one keeps two changes from crossing.
+var one sync.Mutex
 
 // menu is the folder of the user's Start menu, or "" if there is none.
 // BUILDQ_START_MENU replaces it in tests.
@@ -34,29 +39,41 @@ func State() string {
 	if runtime.GOOS != "windows" || menu() == "" {
 		return ""
 	}
-	if _, err := os.Stat(startLink()); err == nil {
-		return "on"
+	if _, err := os.Stat(startLink()); err != nil || (os.Getenv("BUILDQ_START_MENU") == "" && turnedOff(filepath.Base(startLink()))) {
+		return "off"
 	}
-	return "off"
+	return "on"
 }
 
-// Set makes the service at exe start when the user signs in, or stops that.
-func Set(exe string, on bool) error {
+// Set makes the installed service start when the user signs in, or stops that.
+func Set(on bool) error {
+	one.Lock()
+	defer one.Unlock()
 	if State() == "" {
 		return errors.New("starting by itself only works on Windows")
 	}
+	config.Choose("startup")
 	if !on {
 		return remove(startLink())
 	}
-	return link(startLink(), exe, "start", "Starts the build queue")
+	if err := link(startLink(), "start", "Starts the build queue"); err != nil {
+		return err
+	}
+	if os.Getenv("BUILDQ_START_MENU") == "" {
+		turnOn(filepath.Base(startLink()))
+		if State() != "on" {
+			return errors.New("Task Manager has buildq turned off under Startup apps; turn it on there")
+		}
+	}
+	return nil
 }
 
 // AddPage puts an entry that opens the status page in the Start menu.
-func AddPage(exe string) error {
+func AddPage() error {
 	if State() == "" {
 		return nil
 	}
-	return link(pageLink(), exe, "ui", "Opens the build queue's status page")
+	return link(pageLink(), "ui", "Opens the build queue's status page")
 }
 
 // Remove deletes both shortcuts.
@@ -74,24 +91,18 @@ func remove(path string) error {
 	return nil
 }
 
-// link writes a shortcut. Its window starts minimized, because buildq is a
-// console program. The values go through the environment, so no quoting is needed.
-func link(path, exe, args, about string) error {
+// link writes a shortcut to the installed program, never to a copy that happens
+// to run from somewhere else.
+func link(path, args, about string) error {
+	exe := config.Program()
+	if _, err := os.Stat(exe); err != nil {
+		return errors.New("buildq isn't installed yet; run: buildq setup")
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop'
-$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:BUILDQ_LINK)
-$s.TargetPath = $env:BUILDQ_EXE; $s.Arguments = $env:BUILDQ_ARGS; $s.Description = $env:BUILDQ_ABOUT
-$s.WorkingDirectory = Split-Path $env:BUILDQ_EXE; $s.WindowStyle = 7; $s.Save()`)
-	cmd.Env = append(os.Environ(), "BUILDQ_LINK="+path, "BUILDQ_EXE="+exe, "BUILDQ_ARGS="+args, "BUILDQ_ABOUT="+about)
-	hide(cmd)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-		return errors.New("Windows didn't accept the shortcut: " + strings.TrimSpace(first))
-	}
-	if _, err := os.Stat(path); err != nil {
-		return err
+	if err := write(path, exe, args, about); err != nil {
+		return fmt.Errorf("Windows didn't accept the shortcut: %w", err)
 	}
 	return nil
 }

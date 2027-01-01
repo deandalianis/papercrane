@@ -38,7 +38,7 @@ Later, turn on more projects, a parent folder, or everything with `buildq enable
 
 The service starts with the first build by itself. To have it running from the moment you
 sign in, use `buildq startup on`, or the switch on the status page under Settings. It is a
-shortcut in the Startup folder, so Task Manager lists it too, under Startup apps.
+shortcut in the Startup folder, so Task Manager lists it too, under Startup apps, and turning it off there works as well.
 `buildq startup off` removes it.
 
 ## Everyday use

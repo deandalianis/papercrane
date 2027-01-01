@@ -207,9 +207,14 @@ type savings struct {
 
 // New prepares a service using the files in config.Home.
 func New(exe, token string) (*Server, error) {
+	// It outlives a restart, so that an open page carries on.
+	session, err := secret("session")
+	if err != nil {
+		return nil, err
+	}
 	sys := proc.ReadSystem()
 	s := &Server{
-		def: config.Default(float64(sys.TotalRAM) / proc.GB), exe: exe, token: token, session: randomHex(),
+		def: config.Default(float64(sys.TotalRAM) / proc.GB), exe: exe, token: token, session: session,
 		codes: map[string]time.Time{}, jobs: map[int]*Job{}, nextID: 1, last: map[string]time.Time{},
 		learned: map[string][]cost{}, sys: sys, present: proc.Present, known: proc.Games, wake: make(chan struct{}, 1), stop: make(chan struct{}),
 		passes: map[string]pass{}, fails: map[string]failure{},

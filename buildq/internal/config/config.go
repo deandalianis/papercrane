@@ -163,6 +163,23 @@ func Home() string {
 // Path returns a file inside Home.
 func Path(parts ...string) string { return filepath.Join(append([]string{Home()}, parts...)...) }
 
+// Program is where the installed program is.
+func Program() string {
+	if runtime.GOOS == "windows" {
+		return Path("bin", "buildq.exe")
+	}
+	return Path("bin", "buildq")
+}
+
+// Choose notes that the user decided something, so that setup doesn't ask again.
+func Choose(what string) { WriteFile(Path("chosen", what), nil) }
+
+// Chosen reports whether the user decided it before.
+func Chosen(what string) bool {
+	_, err := os.Stat(Path("chosen", what))
+	return err == nil
+}
+
 // Load reads config.json, filling gaps from def. A missing file is not an error.
 func Load(def Config) (Config, error) {
 	c := def

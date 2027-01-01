@@ -593,6 +593,16 @@ func TestGuidedSetup(t *testing.T) {
 	if out := e.must("startup", "on"); !there() || !strings.Contains(out, "when you sign in") {
 		t.Fatalf("not on: %s", out)
 	}
+	// What was decided stays, also when setup runs again for an update.
+	e.must("startup", "off")
+	e.must("disable", "--all")
+	if out := e.must("setup", "--no-path", "--no-page"); there() || strings.Contains(out, "[Y/n]") {
+		t.Fatalf("setup asked again or turned it on: %s", out)
+	}
+	if c, _ := config.Load(config.Default(16)); c.AllProjects {
+		t.Fatal("setup turned all projects on again")
+	}
+	e.must("startup", "on")
 	e.must("uninstall")
 	if there() {
 		t.Fatal("uninstall left the shortcut")

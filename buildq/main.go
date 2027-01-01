@@ -246,18 +246,9 @@ func install(args []string) int {
 	return 0
 }
 
-// installed is where the program is kept.
-func installed() string {
-	name := "buildq"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	return config.Path("bin", name)
-}
-
 // place copies the program, adds the hook and starts the service.
 func place(path bool) int {
-	src, dst := client.Exe(), installed()
+	src, dst := client.Exe(), config.Program()
 	resume := func() {}
 	if c, err := client.Connect(false); err == nil {
 		if resume, err = drain(c); err != nil {

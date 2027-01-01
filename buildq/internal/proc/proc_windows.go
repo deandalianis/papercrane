@@ -23,8 +23,13 @@ var (
 )
 
 // OwnWindow reports whether the program was opened on its own, such as from
-// Explorer, so that its window closes when it ends.
+// Explorer, so that its window closes when it ends. Somebody must be able to
+// answer in it, so a hidden start by another program doesn't count.
 func OwnWindow() bool {
+	var mode uint32
+	if syscall.GetConsoleMode(syscall.Stdin, &mode) != nil {
+		return false
+	}
 	var ids [2]uint32
 	n, _, _ := k32.NewProc("GetConsoleProcessList").Call(uintptr(unsafe.Pointer(&ids[0])), 2)
 	return n == 1

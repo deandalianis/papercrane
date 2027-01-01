@@ -1,7 +1,7 @@
 <#
 Sets up dean-agent-workflow on Windows: the Claude Code plugin, and buildq, the queue
-for builds and tests. Run it again at any time: it only adds what is missing and
-updates buildq if this copy is newer.
+for builds and tests. Run it again at any time: it adds what is missing, and replaces
+buildq with the version in this folder, so run git pull first.
 
   powershell -ExecutionPolicy Bypass -File setup.ps1
   powershell -ExecutionPolicy Bypass -File setup.ps1 -Only buildq
@@ -42,7 +42,9 @@ if ($Only -ne 'buildq') {
     Need 'Python 3' $python 'the hooks of the plugin' 'Python.Python.3.14'
 }
 if ($Only -ne 'plugin') {
-    Need 'Go' (Ask-Program 'go' @('version')) 'building buildq' 'GoLang.Go'
+    $go = Ask-Program 'go' @('env', 'GOVERSION')
+    if ($go -match '^go(\d+)\.(\d+)' -and ([int] $Matches[1] -lt 1 -or ([int] $Matches[1] -eq 1 -and [int] $Matches[2] -lt 26))) { $go = $null }
+    Need 'Go 1.26 or newer' $go 'building buildq' 'GoLang.Go'
 }
 $claude = Ask-Program 'claude' @('--version')
 $buildq = Join-Path $env:LOCALAPPDATA 'buildq\bin\buildq.exe'
@@ -69,7 +71,7 @@ if ($Only -ne 'plugin') {
             $options = @('setup')
             if ($Yes) { $options += '--yes' }
             & (Join-Path $dir 'buildq.exe') @options
-            if ($LASTEXITCODE -ne 0) { $failed = 'buildq was not installed. The reason is above.' }
+            if ($LASTEXITCODE -ne 0) { $failed = 'The setup of buildq did not finish. The reason is above.' }
         }
     } finally { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
     if ($failed) { Say $failed 'Red'; exit 1 }

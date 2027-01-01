@@ -64,8 +64,11 @@ func randomHex() string {
 }
 
 // Token returns the secret that lets local commands talk to the service.
-func Token() (string, error) {
-	path := config.Path("token")
+func Token() (string, error) { return secret("token") }
+
+// secret reads a random value from a file, and makes it the first time.
+func secret(name string) (string, error) {
+	path := config.Path(name)
 	b, err := os.ReadFile(path)
 	if err == nil && len(b) >= 32 {
 		return strings.TrimSpace(string(b)), nil
@@ -239,6 +242,9 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		reply(w, nil, errors.New("fix this first, so your edits aren't lost: "+s.cfgError))
 		return
 	}
+	if q.AllProjects != nil || q.Enable != "" || q.Disable != "" {
+		config.Choose("projects")
+	}
 	old := s.cfg
 	// CPU and RAM change whichever budget is in force right now.
 	cpu, ram, free := &s.cfg.CPU, &s.cfg.RAMGB, &s.cfg.MinFreeRAMGB
@@ -333,7 +339,7 @@ func (s *Server) startup(w http.ResponseWriter, r *http.Request) {
 	}
 	err := body(r, &q)
 	if err == nil {
-		err = startup.Set(s.exe, q.On)
+		err = startup.Set(q.On)
 	}
 	reply(w, startup.State(), err)
 }

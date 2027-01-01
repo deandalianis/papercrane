@@ -224,15 +224,18 @@ async function saveBudget() {
 const amounts = (b) => ({ cpu: b.cpu, ram_gb: b.ram_gb, min_free_ram_gb: b.min_free_ram_gb });
 // A slider acts at once, so a slip can be taken back: to before the first of several changes in a row.
 let undo = null, undoTimer = 0;
-function endUndo() { clearTimeout(undoTimer); undo = null; $('undo').hidden = true; }
+function endUndo() { clearTimeout(undoTimer); undo = null; if (document.activeElement === $('undoButton')) $('cpu').focus({ preventScroll: true }); $('undo').hidden = true; }
+const sameBudget = (a, b) => Object.keys(amounts(a)).every((k) => a[k] === b[k]);
 function offerUndo(was, now) {
   undo = undo || was;
-  if (Object.keys(amounts(now)).every((k) => now[k] === undo[k])) { endUndo(); return; }
+  if (sameBudget(now, undo)) { endUndo(); return; }
+  undo.now = amounts(now); undo.seen = false;
   $('undo').hidden = false;
-  $('undoText').textContent = `Budget changed: ${n1(now.cpu)} cores, ${n1(now.ram_gb)} GB RAM, ${n1(now.min_free_ram_gb)} GB left free.`;
+  const text = `Budget changed: ${n1(now.cpu)} cores, ${n1(now.ram_gb)} GB RAM, ${n1(now.min_free_ram_gb)} GB left free.`;
+  setTimeout(() => { $('undoText').textContent = text; }, 50); // once it shows, so that screen readers say it
   clearTimeout(undoTimer); undoTimer = setTimeout(endUndo, 15000);
 }
-$('undoButton').onclick = () => { const back = amounts(undo); endUndo(); $('cpu').focus({ preventScroll: true }); act('/api/settings', back); };
+$('undoButton').onclick = () => { const back = amounts(undo); endUndo(); act('/api/settings', back); };
 const budget = () => draft || { cpu: Math.min(state.budget.cpu, state.cores), ram_gb: state.budget.ram_gb, min_free_ram_gb: state.budget.min_free_ram_gb };
 
 const L = 46, T = 14, W = 736, H = 372;
@@ -517,8 +520,8 @@ const failed = (j) => j.state === 'failed' || Boolean(j.hidden) || Boolean(j.sus
 const resultOf = (j) => failed(j) ? 'failed' : j.state === 'passed' ? 'passed' : 'stopped';
 let projectsKey = '';
 function drawProjects() {
-  const by = new Map(state.history.map((j) => [j.main, j.project])), key = JSON.stringify([...by]), was = $('project').value;
-  if (key === projectsKey) return;
+  const by = new Map(state.history.map((j) => [j.main, j.project])), key = JSON.stringify([...by].sort()), was = $('project').value;
+  if (key === projectsKey || document.activeElement === $('project')) return;
   projectsKey = key;
   if (was && !by.has(was)) by.set(was, was.split(/[\\/]/).pop()); // its jobs just left the list
   $('project').replaceChildren(el('option', { value: '', textContent: 'All' }), ...[...by].sort((a, b) => a[1].localeCompare(b[1])).map(([main, name]) => el('option', { value: main, textContent: name })));
@@ -637,7 +640,10 @@ async function load() {
   $('pause').textContent = state.config.paused ? 'Resume' : 'Pause';
   problem(notice || state.error);
   if (!dragging) { drawMap(); drawTotals(); drawControls(); }
-  if (undo && undo.kind !== state.budget.kind) endUndo(); // it would change another budget
+  if (undo && !draft) { // it must not change another budget, or undo somebody's later change
+    const same = sameBudget(state.budget, undo.now);
+    if (undo.kind !== state.budget.kind || (undo.seen && !same)) endUndo(); else undo.seen ||= same;
+  }
   if (asked && !run.some((j) => j.id === asked.id)) $('ask').close(); // it ended by itself
   drawFirst();
   drawRunning();
