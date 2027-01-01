@@ -55,6 +55,7 @@ func TestQuietRunsTakeTurnsWithTheOthers(t *testing.T) {
 		return l.Quiet
 	}
 	if runtime.GOOS == "windows" {
+		s.away = false // whether or not somebody uses this PC now
 		if !strings.Contains(reason(), "away") {
 			t.Errorf("somebody is here, got %q", reason())
 		}
