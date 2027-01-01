@@ -66,8 +66,8 @@ Agents run as jobs in the queue: one at a time, with a live log and a stop butto
 status page. The program's full path is in the session rules.
 
 ```
-"<deanery>" agent check
-"<deanery>" agent run --worktree <worktree> --brief <file> --test "<test command>" [--allow "<command>"]... [--effort low|medium|high] [--fetch <domain>]...
+"<papercrane>" agent check
+"<papercrane>" agent run --worktree <worktree> --brief <file> --test "<test command>" [--allow "<command>"]... [--effort low|medium|high] [--fetch <domain>]...
 ```
 
 - The agent may run only the test command, `git status`, `git diff` and each `--allow`

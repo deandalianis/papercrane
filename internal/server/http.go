@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/proc"
-	"github.com/deandalianis/deanery/internal/startup"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/proc"
+	"github.com/deandalianis/papercrane/internal/startup"
 )
 
 //go:embed page.html
@@ -90,13 +90,13 @@ func (s *Server) guard(tokenOnly bool, next http.HandlerFunc) http.HandlerFunc {
 			next(w, r)
 			return
 		}
-		c, err := r.Cookie("deanery")
+		c, err := r.Cookie("papercrane")
 		ok := !tokenOnly && err == nil && equal(c.Value, s.session)
 		if r.Method != http.MethodGet && r.Header.Get("Origin") != "http://"+r.Host {
 			ok = false
 		}
 		if !ok {
-			http.Error(w, "Open this page with: deanery ui", http.StatusUnauthorized)
+			http.Error(w, "Open this page with: papercrane ui", http.StatusUnauthorized)
 			return
 		}
 		next(w, r)
@@ -119,7 +119,7 @@ func body(r *http.Request, v any) error {
 // Handler builds the HTTP interface.
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
-	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "deanery "+Version) })
+	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "papercrane "+Version) })
 	m.HandleFunc("GET /login", s.login)
 	m.HandleFunc("GET /{$}", s.guard(false, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -190,16 +190,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	delete(s.codes, code)
 	s.mu.Unlock()
 	if !ok || time.Now().After(until) {
-		http.Error(w, "This link was already used. Run again: deanery ui", http.StatusUnauthorized)
+		http.Error(w, "This link was already used. Run again: papercrane ui", http.StatusUnauthorized)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "deanery", Value: s.session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 30 * 86400})
+	http.SetCookie(w, &http.Cookie{Name: "papercrane", Value: s.session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 30 * 86400})
 	// A page that moves on by itself keeps the SameSite=Strict cookie working.
 	w.Header().Set("Content-Type", "text/html")
-	fmt.Fprint(w, `<!doctype html><meta http-equiv="refresh" content="0;url=/"><title>deanery</title>`)
+	fmt.Fprint(w, `<!doctype html><meta http-equiv="refresh" content="0;url=/"><title>papercrane</title>`)
 }
 
-// State returns a snapshot for the page and `deanery status`.
+// State returns a snapshot for the page and `papercrane status`.
 func (s *Server) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()

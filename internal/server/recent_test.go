@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/sched"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/sched"
 )
 
 var noon = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -199,7 +199,7 @@ func TestAfterAGapAJobCountsInFull(t *testing.T) {
 }
 
 func TestHeldDownRunsDontTeachSmallerNumbers(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	for _, c := range []struct {
 		name string
 		busy int // seconds of the last hundred in which the PC was full
@@ -231,7 +231,7 @@ func TestHeldDownRunsDontTeachSmallerNumbers(t *testing.T) {
 }
 
 func TestALostJobHasNoPlace(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	if err := config.WriteJSON(config.Path("active.json"), []*Job{{ID: 7, State: Queued, Place: 2, Why: "x"}}); err != nil {
 		t.Fatal(err)
 	}

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/snap"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/snap"
 )
 
 // failure is a check that failed on a known state of the code.

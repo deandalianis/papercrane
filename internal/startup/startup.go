@@ -1,4 +1,4 @@
-// Package startup keeps deanery's two shortcuts in the Windows Start menu: one that
+// Package startup keeps papercrane's two shortcuts in the Windows Start menu: one that
 // opens the status page, and one that starts the service when the user signs in.
 // Both are ordinary files, so the user can see them, and Task Manager lists the
 // second one under its startup apps.
@@ -12,16 +12,16 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/deandalianis/deanery/internal/config"
+	"github.com/deandalianis/papercrane/internal/config"
 )
 
 // one keeps two changes from crossing.
 var one sync.Mutex
 
 // menu is the folder of the user's Start menu, or "" if there is none.
-// DEANERY_START_MENU replaces it in tests.
+// PAPERCRANE_START_MENU replaces it in tests.
 func menu() string {
-	if d := os.Getenv("DEANERY_START_MENU"); d != "" {
+	if d := os.Getenv("PAPERCRANE_START_MENU"); d != "" {
 		return d
 	}
 	d := os.Getenv("APPDATA")
@@ -31,15 +31,15 @@ func menu() string {
 	return filepath.Join(d, "Microsoft", "Windows", "Start Menu", "Programs")
 }
 
-func pageLink() string  { return filepath.Join(menu(), "deanery.lnk") }
-func startLink() string { return filepath.Join(menu(), "Startup", "deanery.lnk") }
+func pageLink() string  { return filepath.Join(menu(), "papercrane.lnk") }
+func startLink() string { return filepath.Join(menu(), "Startup", "papercrane.lnk") }
 
-// State is "on" or "off", or "" where deanery can't start by itself.
+// State is "on" or "off", or "" where papercrane can't start by itself.
 func State() string {
 	if runtime.GOOS != "windows" || menu() == "" {
 		return ""
 	}
-	if _, err := os.Stat(startLink()); err != nil || (os.Getenv("DEANERY_START_MENU") == "" && turnedOff(filepath.Base(startLink()))) {
+	if _, err := os.Stat(startLink()); err != nil || (os.Getenv("PAPERCRANE_START_MENU") == "" && turnedOff(filepath.Base(startLink()))) {
 		return "off"
 	}
 	return "on"
@@ -59,10 +59,10 @@ func Set(on bool) error {
 	if err := link(startLink(), "start", "Starts the build queue"); err != nil {
 		return err
 	}
-	if os.Getenv("DEANERY_START_MENU") == "" {
+	if os.Getenv("PAPERCRANE_START_MENU") == "" {
 		turnOn(filepath.Base(startLink()))
 		if State() != "on" {
-			return errors.New("Task Manager has deanery turned off under Startup apps; turn it on there")
+			return errors.New("Task Manager has papercrane turned off under Startup apps; turn it on there")
 		}
 	}
 	return nil
@@ -96,7 +96,7 @@ func remove(path string) error {
 func link(path, args, about string) error {
 	exe := config.Program()
 	if _, err := os.Stat(exe); err != nil {
-		return errors.New("deanery isn't installed yet; run: deanery setup")
+		return errors.New("papercrane isn't installed yet; run: papercrane setup")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

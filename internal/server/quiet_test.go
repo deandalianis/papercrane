@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/proc"
-	"github.com/deandalianis/deanery/internal/sched"
+	"github.com/deandalianis/papercrane/internal/proc"
+	"github.com/deandalianis/papercrane/internal/sched"
 )
 
 func TestVerdictOnAQuietRun(t *testing.T) {
@@ -43,7 +43,7 @@ func TestVerdictOnAQuietRun(t *testing.T) {
 }
 
 func TestQuietRunsTakeTurnsWithTheOthers(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	s, err := New("", "")
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestQuietRunsTakeTurnsWithTheOthers(t *testing.T) {
 }
 
 func TestQuietAndUsualRunsStayApart(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	s, err := New("", "")
 	if err != nil {
 		t.Fatal(err)

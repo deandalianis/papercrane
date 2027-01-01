@@ -6,8 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/sched"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/sched"
 )
 
 const (

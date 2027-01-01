@@ -11,7 +11,7 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"github.com/deandalianis/deanery/internal/config"
+	"github.com/deandalianis/papercrane/internal/config"
 )
 
 // try prepares a home and a Start menu whose folders have this name.
@@ -20,8 +20,8 @@ func try(t *testing.T, name string) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows only")
 	}
-	t.Setenv("DEANERY_HOME", filepath.Join(t.TempDir(), name))
-	t.Setenv("DEANERY_START_MENU", filepath.Join(t.TempDir(), name))
+	t.Setenv("PAPERCRANE_HOME", filepath.Join(t.TempDir(), name))
+	t.Setenv("PAPERCRANE_START_MENU", filepath.Join(t.TempDir(), name))
 }
 
 func install(t *testing.T) {

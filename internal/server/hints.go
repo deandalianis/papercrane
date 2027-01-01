@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
+	"github.com/deandalianis/papercrane/internal/config"
 )
 
 // chatTitle reads the title of a Claude Code chat from its transcript, or

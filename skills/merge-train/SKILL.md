@@ -99,7 +99,7 @@ train's worktree with `-C`. Run them from the repository folder.
    the later branch.
 5. **Test.** Run the "Test command" setting in the train's worktree, in one command with
    the `cd`: `cd ../<repo-folder>-train && <test command>`. If the session rules say this
-   computer has deanery, put `DEANERY_FRESH=1 DEANERY_FIRST=1` in front of the test command,
+   computer has papercrane, put `PAPERCRANE_FRESH=1 PAPERCRANE_FIRST=1` in front of the test command,
    here and in every other full run of the train. If a branch changed which packages are
    needed, install them first. If a failure looks like old build output, delete that with
    `git -C ../<repo-folder>-train clean -fdX` and test again.

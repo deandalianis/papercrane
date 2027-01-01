@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/proc"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/proc"
 )
 
 func TestBudgetFollowsWhetherSomebodyIsHere(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	s, err := New("", "")
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestBudgetFollowsWhetherSomebodyIsHere(t *testing.T) {
 	want("normal")
 	here.Idle = 11 * time.Minute
 	want("away")
-	// Sliders and `deanery budget` change the budget in force.
+	// Sliders and `papercrane budget` change the budget in force.
 	w := httptest.NewRecorder()
 	s.settings(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"ram_gb": 3, "min_free_ram_gb": 1}`)))
 	if c := s.cfg; w.Code != 200 || c.Away.RAMGB != 3 || c.Away.MinFreeRAMGB != 1 || c.RAMGB != s.def.RAMGB || c.MinFreeRAMGB != s.def.MinFreeRAMGB {
@@ -46,7 +46,7 @@ func TestBudgetFollowsWhetherSomebodyIsHere(t *testing.T) {
 }
 
 func TestDemandingAppsAreNoticed(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	s, err := New("", "")
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestDemandingAppsAreNoticed(t *testing.T) {
 }
 
 func TestWorkflowSettingsAreSaved(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	s, err := New("", "")
 	if err != nil {
 		t.Fatal(err)

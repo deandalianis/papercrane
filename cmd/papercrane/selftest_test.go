@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/proc"
+	"github.com/deandalianis/papercrane/internal/proc"
 )
 
 func TestABusyPCIsNoProblem(t *testing.T) {

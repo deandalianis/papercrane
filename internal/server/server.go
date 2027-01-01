@@ -20,10 +20,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/proc"
-	"github.com/deandalianis/deanery/internal/sched"
-	"github.com/deandalianis/deanery/internal/snap"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/proc"
+	"github.com/deandalianis/papercrane/internal/sched"
+	"github.com/deandalianis/papercrane/internal/snap"
 )
 
 // Job states.
@@ -152,7 +152,7 @@ func (j *Job) Name() string {
 
 func (j *Job) done() bool { return j.State != Queued && j.State != Running }
 
-const restarting = "deanery is restarting"
+const restarting = "papercrane is restarting"
 
 const projectPaused = "this project is paused"
 
@@ -415,7 +415,7 @@ func (s *Server) loadHistory() {
 	for _, j := range active {
 		s.nextID = max(s.nextID, j.ID+1)
 		j.State, j.Exit, j.Ended, j.Waiters, j.Why, j.Place = Lost, 75, time.Now(), 0, "", 0
-		j.Note = "deanery stopped before this job finished"
+		j.Note = "papercrane stopped before this job finished"
 		s.record(j)
 	}
 	s.saveActive()
@@ -730,7 +730,7 @@ func (s *Server) start(j *Job) {
 	}
 	s.saveActive()
 	fail := func(err error) {
-		s.finish(j, 126, "deanery couldn't start it: "+err.Error())
+		s.finish(j, 126, "papercrane couldn't start it: "+err.Error())
 	}
 	os.Remove(fullPath(j.ID))
 	log, err := os.OpenFile(logPath(j.ID), os.O_CREATE|os.O_TRUNC|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -751,7 +751,7 @@ func (s *Server) start(j *Job) {
 	}
 	cmd := exec.Command(s.exe, append([]string{"_exec", status}, args...)...)
 	cmd.Dir = j.Cwd
-	cmd.Env = append(append([]string(nil), j.req.Env...), fmt.Sprintf("DEANERY_JOB=%d", j.ID))
+	cmd.Env = append(append([]string(nil), j.req.Env...), fmt.Sprintf("PAPERCRANE_JOB=%d", j.ID))
 	for k, v := range j.req.RuleEnv {
 		cmd.Env = append(cmd.Env, k+"="+strings.TrimSpace(lookup(j.req.Env, k)+" "+v))
 	}
@@ -883,12 +883,12 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 		text := tapped(r, "{ tee -a "+shellQuote(fullPath(j.ID))+" 2>/dev/null || cat; } |") + "\n"
 		// The trap notes how everything ended. It goes in front, because after an
 		// unfinished heredoc it would become part of the text.
-		file := "deanery_f=" + shellQuote(pipePath(j.ID))
-		const note = `{ deanery_s=("$?" "${PIPESTATUS[@]}"); set +x; } 2>/dev/null; printf "%s " "${deanery_s[@]}" 2>/dev/null >"$deanery_f"`
+		file := "papercrane_f=" + shellQuote(pipePath(j.ID))
+		const note = `{ papercrane_s=("$?" "${PIPESTATUS[@]}"); set +x; } 2>/dev/null; printf "%s " "${papercrane_s[@]}" 2>/dev/null >"$papercrane_f"`
 		if strings.HasSuffix(strings.TrimRight(r.Command, "\n"), "\\") {
 			// Whatever follows would become part of the last line.
 		} else if ownTrap.MatchString(r.Command) {
-			text = file + "; " + text + note + "; exit \"${deanery_s[0]}\"\n"
+			text = file + "; " + text + note + "; exit \"${papercrane_s[0]}\"\n"
 		} else {
 			text = file + "; trap '" + note + "' EXIT; " + text
 		}
@@ -897,7 +897,7 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 	case "powershell":
 		script = config.Path("tmp", fmt.Sprintf("%d.ps1", j.ID))
 		// The byte order mark makes Windows PowerShell read the file as UTF-8.
-		body := "\ufeff" + utf8Output(r.Command) + tapped(r, "Tee-Object -Append -FilePath '"+strings.ReplaceAll(fullPath(j.ID), "'", "''")+"' |") + "\n$deaneryOk = $?\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }\nif (-not $deaneryOk) { exit 1 }\n"
+		body := "\ufeff" + utf8Output(r.Command) + tapped(r, "Tee-Object -Append -FilePath '"+strings.ReplaceAll(fullPath(j.ID), "'", "''")+"' |") + "\n$papercraneOk = $?\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }\nif (-not $papercraneOk) { exit 1 }\n"
 		err = os.WriteFile(script, []byte(body), 0o600)
 		return []string{r.ShellPath, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script}, script, err
 	}
@@ -1032,7 +1032,7 @@ func (s *Server) Stop(force, keep bool) error {
 			s.finish(j, 75, restarting) // the waiting command puts itself back in the queue
 			continue
 		}
-		s.cancel(j, "deanery was stopped")
+		s.cancel(j, "papercrane was stopped")
 	}
 	s.stopOnce.Do(func() { close(s.stop) })
 	return nil

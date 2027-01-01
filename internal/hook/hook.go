@@ -12,9 +12,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/deandalianis/deanery/internal/agent"
-	"github.com/deandalianis/deanery/internal/client"
-	"github.com/deandalianis/deanery/internal/config"
+	"github.com/deandalianis/papercrane/internal/agent"
+	"github.com/deandalianis/papercrane/internal/client"
+	"github.com/deandalianis/papercrane/internal/config"
 )
 
 const (
@@ -43,16 +43,16 @@ type decision struct {
 	Updated  map[string]any `json:"updatedInput,omitempty"`
 }
 
-// Words an agent can put in front of a command: DEANERY_FRESH=1 runs a check
-// even if nothing has changed, DEANERY_FIRST=1 goes ahead of other jobs, and
-// DEANERY_QUIET=1 runs alone because it measures performance.
-var options = regexp.MustCompile(`(?i)(?:\$env:|\bexport\s+)?DEANERY_(FRESH|FIRST|QUIET)\s*=\s*["']?1["']?(?:\s*(?:;|&&)\s*|\s+)`)
+// Words an agent can put in front of a command: PAPERCRANE_FRESH=1 runs a check
+// even if nothing has changed, PAPERCRANE_FIRST=1 goes ahead of other jobs, and
+// PAPERCRANE_QUIET=1 runs alone because it measures performance.
+var options = regexp.MustCompile(`(?i)(?:\$env:|\bexport\s+)?PAPERCRANE_(FRESH|FIRST|QUIET)\s*=\s*["']?1["']?(?:\s*(?:;|&&)\s*|\s+)`)
 
 var lookCmd = regexp.MustCompile(`^(?:&\s*)?"([^"]+)"\s+(?:status|log\s+\d+)$`)
 var waitCmd = regexp.MustCompile(`^(?:&\s*)?"([^"]+)"\s+wait\s+(\d+)$`)
 
 // Handle answers one PreToolUse event. When anything goes wrong it answers
-// nothing, so Claude Code carries on as if deanery weren't there.
+// nothing, so Claude Code carries on as if papercrane weren't there.
 func Handle(in io.Reader, out io.Writer, connect func() error) {
 	var ev input
 	if json.NewDecoder(in).Decode(&ev) != nil {
@@ -74,11 +74,11 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 			ev.Input["command"] = fmt.Sprintf("%s --hold %d", strings.TrimSpace(cmd), holdSeconds)
 			ev.Input["timeout"] = maxTimeoutMS
 		}
-		send(output{Hook: &decision{Event: "PreToolUse", Decision: "allow", Reason: "waiting for a deanery job", Updated: ev.Input}})
+		send(output{Hook: &decision{Event: "PreToolUse", Decision: "allow", Reason: "waiting for a papercrane job", Updated: ev.Input}})
 		return
 	}
 	if m := lookCmd.FindStringSubmatch(strings.TrimSpace(cmd)); m != nil && config.Same(m[1], exe) {
-		send(output{Hook: &decision{Event: "PreToolUse", Decision: "allow", Reason: "only looks at the deanery queue"}})
+		send(output{Hook: &decision{Event: "PreToolUse", Decision: "allow", Reason: "only looks at the papercrane queue"}})
 		return
 	}
 	if strings.Contains(cmd, exe) {
@@ -87,7 +87,7 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 
 	cfg, err := config.Load(config.Default(16))
 	if err != nil {
-		send(output{Message: "deanery is off until this is fixed: " + err.Error()})
+		send(output{Message: "papercrane is off until this is fixed: " + err.Error()})
 		return
 	}
 	if !cfg.AllProjects && len(cfg.Projects) == 0 {
@@ -105,7 +105,7 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 		return
 	}
 	if err != nil {
-		send(output{Message: "deanery skipped this project: " + err.Error()})
+		send(output{Message: "papercrane skipped this project: " + err.Error()})
 		return
 	}
 	if !r.Heavy {
@@ -128,7 +128,7 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 		return // Claude Code blocks the original itself
 	}
 	if err := connect(); err != nil {
-		send(output{Message: "deanery isn't available, so this build runs without the queue: " + err.Error()})
+		send(output{Message: "papercrane isn't available, so this build runs without the queue: " + err.Error()})
 		return
 	}
 	b := make([]byte, 6)
@@ -160,7 +160,7 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 	case allow:
 		d.Decision, d.Reason = "allow", "your rules allow: "+cmd
 	case ask:
-		d.Decision, d.Reason = "ask", "Runs through deanery: "+cmd
+		d.Decision, d.Reason = "ask", "Runs through papercrane: "+cmd
 	}
 	send(output{Hook: d})
 }

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/rules"
+	"github.com/deandalianis/papercrane/internal/rules"
 )
 
 // Config is the user's config.json.
@@ -194,16 +194,16 @@ func (c Config) IsDemanding(name string) bool {
 	return in(c.DemandingApps) || c.DetectDemanding && !in(c.NotDemanding)
 }
 
-// Home is where deanery keeps its settings, logs and history.
+// Home is where papercrane keeps its settings, logs and history.
 func Home() string {
-	if h := os.Getenv("DEANERY_HOME"); h != "" {
+	if h := os.Getenv("PAPERCRANE_HOME"); h != "" {
 		return h
 	}
 	if d := os.Getenv("LOCALAPPDATA"); d != "" {
-		return filepath.Join(d, "deanery")
+		return filepath.Join(d, "papercrane")
 	}
 	h, _ := os.UserHomeDir()
-	return filepath.Join(h, ".local", "share", "deanery")
+	return filepath.Join(h, ".local", "share", "papercrane")
 }
 
 // Path returns a file inside Home.
@@ -212,9 +212,9 @@ func Path(parts ...string) string { return filepath.Join(append([]string{Home()}
 // Program is where the installed program is.
 func Program() string {
 	if runtime.GOOS == "windows" {
-		return Path("bin", "deanery.exe")
+		return Path("bin", "papercrane.exe")
 	}
-	return Path("bin", "deanery")
+	return Path("bin", "papercrane")
 }
 
 // Choose notes that the user decided something, so that setup doesn't ask again.
@@ -342,7 +342,7 @@ func inside(parent, child string) bool {
 	return key(parent) == key(child) || strings.HasPrefix(key(child), key(parent)+"/")
 }
 
-// Enabled reports whether deanery should manage a project. Turning on a folder
+// Enabled reports whether papercrane should manage a project. Turning on a folder
 // turns on every repository below it.
 func (c Config) Enabled(p Project) bool {
 	if c.AllProjects {
@@ -366,13 +366,13 @@ type projectFile struct {
 	Skip  []string     `json:"skip"`
 }
 
-// RulesFor merges a repository's .deanery.json with the user's rules.
+// RulesFor merges a repository's .papercrane.json with the user's rules.
 func (c Config) RulesFor(p Project) (*rules.Set, error) {
 	var pf projectFile
-	b, err := os.ReadFile(filepath.Join(p.Worktree, ".deanery.json"))
+	b, err := os.ReadFile(filepath.Join(p.Worktree, ".papercrane.json"))
 	if err == nil {
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(string(b), "\ufeff")), &pf); err != nil {
-			return nil, fmt.Errorf(".deanery.json: %w", err)
+			return nil, fmt.Errorf(".papercrane.json: %w", err)
 		}
 	}
 	set, err := rules.Compile(append(pf.Rules, c.Rules...), append(pf.Skip, c.Skip...))
@@ -431,7 +431,7 @@ func branch(worktree string) string {
 	return name
 }
 
-// The line that deanery keeps under "Workflow settings".
+// The line that papercrane keeps under "Workflow settings".
 var testCommand = regexp.MustCompile("(?m)^\\s*[-*]\\s*Test command:\\s*`([^`\\n]+)`")
 
 var drive = regexp.MustCompile(`^/(?:mnt/)?([a-zA-Z])(/|$)`)

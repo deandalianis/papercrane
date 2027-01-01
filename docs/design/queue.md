@@ -3,7 +3,7 @@
 ## Why
 
 Several projects on one Windows PC are built and tested by Claude Code agents
-at the same time. Their builds fight over CPU and RAM. deanery gives the whole PC
+at the same time. Their builds fight over CPU and RAM. papercrane gives the whole PC
 one queue and one overall budget.
 
 ## Goals
@@ -11,7 +11,7 @@ one queue and one overall budget.
 - Agents keep typing normal commands. Heavy ones are queued without them asking.
 - One overall CPU and RAM budget, changeable while builds run.
 - A page and a command that show what runs, what waits and why.
-- A problem in deanery never stops work: builds then run without the queue.
+- A problem in papercrane never stops work: builds then run without the queue.
 
 Not goals: several PCs, replacing the workflows that choose what to build, and
 acting as a security boundary.
@@ -27,7 +27,7 @@ acting as a security boundary.
 ## How it works
 
 ```
-Claude Code --command--> deanery hook --rewritten--> deanery run --> service
+Claude Code --command--> papercrane hook --rewritten--> papercrane run --> service
                              |                          ^             |
                        light commands              live output    job object
                        run untouched               and exit code  (all builds)
@@ -38,13 +38,13 @@ Claude Code --command--> deanery hook --rewritten--> deanery run --> service
 
 1. The hook reads each Bash or PowerShell command. If the project is managed and
    the command is heavy, it saves the command as a ticket and swaps in
-   `deanery run --ticket ID # original`. A leading `cd` or `export` stays outside,
+   `papercrane run --ticket ID # original`. A leading `cd` or `export` stays outside,
    so it still affects the agent's shell.
-2. `deanery run` sends the command, folder and environment to the service, then
+2. `papercrane run` sends the command, folder and environment to the service, then
    prints the output and returns the build's exit code.
 3. The service starts jobs that fit. Each runs in its own Windows job object,
    inside one that holds all builds and carries the CPU limit.
-4. After 9.5 minutes `deanery run` returns exit code 75 and a `wait` command,
+4. After 9.5 minutes `papercrane run` returns exit code 75 and a `wait` command,
    because Claude Code stops commands at 10 minutes. The build carries on.
 
 ## Scheduling
@@ -94,7 +94,7 @@ busy together.
 ### RAM that is reserved but not used
 
 Running jobs rarely all need the most RAM at the same moment. So of what they
-reserved but don't use yet, deanery counts four fifths, and always at least what the
+reserved but don't use yet, papercrane counts four fifths, and always at least what the
 one with the most left may still take. For the RAM that must stay free there is a second
 limit: three quarters of it stay free even if all of them need the most at once, unless
 a job takes more than it reserved. With `hard_ram_limit`, a build over the budget fails,
@@ -141,7 +141,7 @@ for commands queued by hand, it uses the guess.
   block. An ask match still asks. Only a command whose every part is allowed is
   approved.
 - **Access.** The service listens on 127.0.0.1 only. Submitting commands needs a
-  secret file in the deanery folder. The status page can't submit commands.
+  secret file in the papercrane folder. The status page can't submit commands.
 
 ## Budgets, demanding apps and reused passes
 
@@ -165,7 +165,7 @@ for commands queued by hand, it uses the guess.
   pattern closes its detail. General patterns come last and count as guesses, which
   are never mixed with sure finds. If a report would not save at least a quarter of the log,
   the log is shown whole.
-- **Holding output back.** `deanery run` prints a foreground job when it ends, because
+- **Holding output back.** `papercrane run` prints a foreground job when it ends, because
   what was printed can't be taken back. Claude Code only shows the output to the agent at
   that point anyway. Background jobs still stream.
 - **Pipes.** `build | tail` throws away what explains a failure and returns 0. The
@@ -174,7 +174,7 @@ for commands queued by hand, it uses the guess.
   ended. Nothing is added after the command, where an unfinished heredoc would swallow it.
   The caller still gets the exit code of its own command. Commands that read
   `PIPESTATUS` by place or use `set -x` get no `tee`. Only the last pipeline is known
-  this way. For the others, deanery mentions it when the copied output names a failed test,
+  this way. For the others, papercrane mentions it when the copied output names a failed test,
   but doesn't call the job failed.
 - **Flaky checks.** The helper process now looks at the code around every check, also
   ones that are never reused. A failure is stored under the check, the code and the
@@ -220,5 +220,5 @@ for commands queued by hand, it uses the guess.
   rules, so the hook compares it with the list first. It refuses any other build or test, also a
   listed one with a pipe or `cd`: the CLI lets those through, and they would run uncounted in the
   agent's own job.
-- **Settings of its own.** The CLI uses a settings folder inside deanery's. The agent is refused if
+- **Settings of its own.** The CLI uses a settings folder inside papercrane's. The agent is refused if
   that folder sets permissions, hooks or plugins, because they would widen what it may do.

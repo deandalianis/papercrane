@@ -46,7 +46,7 @@ up, start an item that repairs the integration branch, because merge trains wait
    items run at once in this project, other coordinators' items included. Paused items and
    ones that wait for the owner don't count. Within it, judge by blockers and by likely file
    overlap, and name any files two running items may share. If
-   the session rules say this computer has deanery, also look at its status before you
+   the session rules say this computer has papercrane, also look at its status before you
    start an item: while five or more jobs wait, start only items that need few builds
    or tests, such as research, writing or design, and leave the rest for a later wake.
 3. Start a separate session for each item (`mcp__ccd_session__start_session`) with
@@ -82,7 +82,7 @@ words and the item's real identifier (never the placeholder `KEY`):
 | Working | Working on SHOP-90: the price rules are written, tests next. |
 | Question | Question on SHOP-90: what happens to a coupon that ran out. |
 | Blocked | Blocked on SHOP-90: needs SHOP-92's tax rates. |
-| Rating raised | Rating raised on SHOP-90: first failed round, needs high effort. |
+| Rating raised | Rating raised on SHOP-90: first failed round, needs more effort. |
 | Paused | Paused SHOP-90: price rules committed, tests next. |
 | Ready | Ready on SHOP-90: waiting for the train. |
 | Finished | Finished SHOP-90: nothing left. |

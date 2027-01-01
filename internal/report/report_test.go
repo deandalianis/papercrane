@@ -110,11 +110,11 @@ func TestShortLogsAreNeverCut(t *testing.T) {
 
 func TestLongLogsShowWhatMatters(t *testing.T) {
 	log := noise(500) + sample(t, "gradle-full") + noise(300) + "The very last line\n"
-	text, cut := Render(log, `"C:/x/deanery.exe" log 12`, true)
+	text, cut := Render(log, `"C:/x/papercrane.exe" log 12`, true)
 	if !cut {
 		t.Fatal("not cut")
 	}
-	for _, want := range []string{"2 test failures", "CartTest > hasName", "wrong total expected:<3> but was:<4>", "The very last line", `"C:/x/deanery.exe" log 12`} {
+	for _, want := range []string{"2 test failures", "CartTest > hasName", "wrong total expected:<3> but was:<4>", "The very last line", `"C:/x/papercrane.exe" log 12`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%q is missing from\n%s", want, text)
 		}

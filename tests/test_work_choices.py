@@ -61,7 +61,7 @@ class WorkChoices(unittest.TestCase):
             handle.write("## Workflow settings\n\n- Owner: Sam\n- **Hard items:** Opus, max\n")
         run = lambda: subprocess.run(
             [sys.executable, os.path.join(HOOKS, "work_choices.py"), project], capture_output=True,
-            text=True, check=True, env=dict(os.environ, DEANERY_HOME=home)).stdout
+            text=True, check=True, env=dict(os.environ, PAPERCRANE_HOME=home)).stdout
         self.assertIn("no limit", run())
         config = os.path.join(home, "config.json")
         with open(config, "w", encoding="utf-8") as handle:

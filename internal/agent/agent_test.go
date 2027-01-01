@@ -80,7 +80,7 @@ func TestCheck(t *testing.T) {
 func TestArgsLimitTheTools(t *testing.T) {
 	s := spec(t)
 	s.Allow = []string{"npm run format", "npm test:*", "run tests"}
-	a := s.Args("C:/x/deanery.exe")
+	a := s.Args("C:/x/papercrane.exe")
 	from, to := slices.Index(a, "--allowedTools")+1, slices.Index(a, "--settings")
 	want := []string{"Read(./**)", "Edit(./**)", "Write(./**)", "Bash(run tests)", "Bash(npm run format)", "Bash(npm test:*)", "Bash(git status)", "Bash(git diff)"}
 	if !slices.Equal(a[from:to], want) {
@@ -110,15 +110,15 @@ func TestArgsLimitTheTools(t *testing.T) {
 func TestEnvPassesNothingOfTheChat(t *testing.T) {
 	s := spec(t)
 	s.URL = "http://x"
-	env := s.Env([]string{"PATH=p", "ANTHROPIC_API_KEY=secret", "claude_code_x=1", "CLAUDE_CODE_GIT_BASH_PATH=b", "DEANERY_JOB=7", "DEANERY_HOME=h",
+	env := s.Env([]string{"PATH=p", "ANTHROPIC_API_KEY=secret", "claude_code_x=1", "CLAUDE_CODE_GIT_BASH_PATH=b", "PAPERCRANE_JOB=7", "PAPERCRANE_HOME=h",
 		"GH_TOKEN=secret", "AWS_BEARER_TOKEN_BEDROCK=secret", "AWS_SECRET_ACCESS_KEY=secret", "OPENAI_API_KEY=secret", "DB_PASSWORD=secret", "OTEL_EXPORTER_OTLP_HEADERS=secret", "MONKEY=m", "PASSAGE=p"}, Model{"m", 1000}, "7")
 	all := "\n" + strings.Join(env, "\n") + "\n"
-	for _, w := range []string{"PATH=p", "CLAUDE_CODE_GIT_BASH_PATH=b", "DEANERY_HOME=h", "MONKEY=m", "PASSAGE=p", "DEANERY_AGENT=7", "ANTHROPIC_BASE_URL=http://x", "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000"} {
+	for _, w := range []string{"PATH=p", "CLAUDE_CODE_GIT_BASH_PATH=b", "PAPERCRANE_HOME=h", "MONKEY=m", "PASSAGE=p", "PAPERCRANE_AGENT=7", "ANTHROPIC_BASE_URL=http://x", "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000"} {
 		if !strings.Contains(all, "\n"+w+"\n") {
 			t.Errorf("%s is missing", w)
 		}
 	}
-	for _, w := range []string{"secret", "claude_code_x", "DEANERY_JOB"} {
+	for _, w := range []string{"secret", "claude_code_x", "PAPERCRANE_JOB"} {
 		if strings.Contains(all, w) {
 			t.Errorf("%s was passed on", w)
 		}

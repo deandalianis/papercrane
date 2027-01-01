@@ -1,4 +1,4 @@
-// Command deanery queues heavy builds and tests so parallel Claude Code agents
+// Command papercrane queues heavy builds and tests so parallel Claude Code agents
 // don't fight over one PC.
 package main
 
@@ -18,21 +18,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/client"
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/hook"
-	"github.com/deandalianis/deanery/internal/proc"
-	"github.com/deandalianis/deanery/internal/server"
-	"github.com/deandalianis/deanery/internal/snap"
-	"github.com/deandalianis/deanery/internal/startup"
+	"github.com/deandalianis/papercrane/internal/client"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/hook"
+	"github.com/deandalianis/papercrane/internal/proc"
+	"github.com/deandalianis/papercrane/internal/server"
+	"github.com/deandalianis/papercrane/internal/snap"
+	"github.com/deandalianis/papercrane/internal/startup"
 )
 
-const usage = `deanery queues heavy builds and tests so they don't fight over your PC.
+const usage = `papercrane queues heavy builds and tests so they don't fight over your PC.
 
 Set up
   setup [--yes]           do all of it, step by step (--yes takes every suggestion;
                           --no-path and --no-page leave out PATH and the page)
-  install [--path]        copy deanery in place and add the Claude Code hook
+  install [--path]        copy papercrane in place and add the Claude Code hook
                           (--path also adds it to your user PATH)
   uninstall               remove the hook and the shortcuts
   startup [on|off]        start the service when you sign in to Windows
@@ -65,7 +65,7 @@ Use
                           have an agent on Strata do a piece of coding
   doctor                  check the setup and say how to fix it
   selftest                check that limits and measuring work on this PC
-  check "command"         show what deanery would do with a command
+  check "command"         show what papercrane would do with a command
 
 Service
   start | stop [--force]  the service starts by itself when it is needed
@@ -74,7 +74,7 @@ Service
 func main() { os.Exit(run(os.Args[1:])) }
 
 func fail(err error) int {
-	fmt.Fprintln(os.Stderr, "deanery:", err)
+	fmt.Fprintln(os.Stderr, "papercrane:", err)
 	return 1
 }
 
@@ -94,7 +94,7 @@ func run(args []string) int {
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	case "version", "--version":
-		fmt.Println("deanery", server.Version)
+		fmt.Println("papercrane", server.Version)
 	case "_exec":
 		return gate(args)
 	case "agent":
@@ -141,7 +141,7 @@ func run(args []string) int {
 		f := flag.NewFlagSet("wait", flag.ExitOnError)
 		hold := f.Int("hold", 110, "seconds to wait before giving up for now; 0 waits until the end")
 		if len(args) == 0 {
-			return fail(fmt.Errorf("which job? For example: deanery wait 12"))
+			return fail(fmt.Errorf("which job? For example: papercrane wait 12"))
 		}
 		id, err := strconv.Atoi(args[0])
 		if err != nil {
@@ -206,7 +206,7 @@ func queue(args []string) int {
 		return client.Run(t)
 	}
 	if f.NArg() == 0 {
-		return fail(fmt.Errorf("nothing to run. For example: deanery run -- gradlew build"))
+		return fail(fmt.Errorf("nothing to run. For example: papercrane run -- gradlew build"))
 	}
 	t := client.Ticket{Command: strings.Join(f.Args(), " "), Argv: f.Args(), Shell: "argv", Rule: "manual", CPU: *cpu, RAMGB: *ram, Quiet: *quiet}
 	t.Session, t.Chat = hook.Chat()
@@ -228,7 +228,7 @@ func queue(args []string) int {
 
 func check(args []string) int {
 	if len(args) == 0 {
-		return fail(fmt.Errorf(`give it a command. For example: deanery check "npm run build"`))
+		return fail(fmt.Errorf(`give it a command. For example: papercrane check "npm run build"`))
 	}
 	cwd, _ := os.Getwd()
 	cfg, err := config.Load(config.Default(16))
@@ -258,7 +258,7 @@ func install(args []string) int {
 	}
 	cfg, _ := config.Load(config.Default(16))
 	if !cfg.AllProjects && len(cfg.Projects) == 0 {
-		fmt.Println("No project is managed until you turn one on:\n  deanery enable <project folder>\nThen restart the Claude Code sessions in that project.")
+		fmt.Println("No project is managed until you turn one on:\n  papercrane enable <project folder>\nThen restart the Claude Code sessions in that project.")
 	}
 	return 0
 }
@@ -275,12 +275,12 @@ func startNew(dst string) error {
 			break
 		}
 		v := ""
-		if err := c.Call("GET", "/healthz", nil, &v); err == nil && v == "deanery "+server.Version {
+		if err := c.Call("GET", "/healthz", nil, &v); err == nil && v == "papercrane "+server.Version {
 			return nil
 		}
 		var s server.State
 		if err := c.Call("GET", "/api/state", nil, &s); err != nil || slices.ContainsFunc(s.Active, func(j server.Job) bool { return j.State == server.Running }) {
-			return fmt.Errorf("the new program is in place, but the old one is still running builds; when they are done, run: deanery stop, then: deanery start")
+			return fmt.Errorf("the new program is in place, but the old one is still running builds; when they are done, run: papercrane stop, then: papercrane start")
 		}
 		c.Call("POST", "/api/shutdown?force=1&keep=1", nil, nil)
 		time.Sleep(2 * time.Second)
@@ -367,7 +367,7 @@ func drain(c *client.Client) (func(), error) {
 				back = map[string]any{"paused": true, "pause_minutes": int(math.Ceil(left.Minutes()))}
 			}
 			if n, err := client.Connect(true); err != nil || n.Call("POST", "/api/settings", back, nil) != nil {
-				fmt.Println("The queue is still paused. Start it with: deanery resume")
+				fmt.Println("The queue is still paused. Start it with: papercrane resume")
 			}
 		}
 	}
@@ -414,9 +414,9 @@ func addToPath(dir string) error {
 	if runtime.GOOS != "windows" {
 		return fmt.Errorf("add %s to PATH in your shell profile", dir)
 	}
-	script := `$d=$env:DEANERY_DIR; $p=[Environment]::GetEnvironmentVariable('Path','User'); if (($p -split ';') -notcontains $d) { [Environment]::SetEnvironmentVariable('Path', (@($p.TrimEnd(';'), $d) | Where-Object { $_ }) -join ';', 'User') }`
+	script := `$d=$env:PAPERCRANE_DIR; $p=[Environment]::GetEnvironmentVariable('Path','User'); if (($p -split ';') -notcontains $d) { [Environment]::SetEnvironmentVariable('Path', (@($p.TrimEnd(';'), $d) | Where-Object { $_ }) -join ';', 'User') }`
 	cmd := exec.Command("powershell", "-NoProfile", "-Command", script)
-	cmd.Env = append(os.Environ(), "DEANERY_DIR="+dir)
+	cmd.Env = append(os.Environ(), "PAPERCRANE_DIR="+dir)
 	return cmd.Run()
 }
 
@@ -424,7 +424,7 @@ func control(name string, args []string) int {
 	known := map[string]bool{"start": true, "ui": true, "week": true, "status": true, "budget": true, "mode": true, "pause": true, "resume": true, "enable": true,
 		"disable": true, "bump": true, "hold": true, "release": true, "cancel": true, "log": true}
 	if !known[name] {
-		return fail(fmt.Errorf("unknown command %q; see: deanery help", name))
+		return fail(fmt.Errorf("unknown command %q; see: papercrane help", name))
 	}
 	c, err := client.Connect(true)
 	if err != nil {
@@ -525,7 +525,7 @@ func control(name string, args []string) int {
 			return 0
 		}
 		if slices.Contains(args, "--project") {
-			return fail(fmt.Errorf("a pause of one project has no time limit; put --project first: deanery %s --project [folder]", name))
+			return fail(fmt.Errorf("a pause of one project has no time limit; put --project first: papercrane %s --project [folder]", name))
 		}
 		v := map[string]any{"paused": name == "pause"}
 		if name == "pause" && len(args) > 0 {
@@ -570,7 +570,7 @@ func control(name string, args []string) int {
 		fmt.Printf("%sd %s\n", strings.ToUpper(name[:1])+name[1:], p.Main)
 	default:
 		if len(args) == 0 {
-			return fail(fmt.Errorf("which job? For example: deanery %s 12", name))
+			return fail(fmt.Errorf("which job? For example: papercrane %s 12", name))
 		}
 		id, err := strconv.Atoi(args[0])
 		if err != nil {
@@ -597,7 +597,7 @@ func pauseTime(s string) (int, error) {
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil || d < time.Minute || d > 24*time.Hour {
-		return 0, fmt.Errorf("%q isn't a time from 1 minute to 24 hours; for example: deanery pause 1h", s)
+		return 0, fmt.Errorf("%q isn't a time from 1 minute to 24 hours; for example: papercrane pause 1h", s)
 	}
 	return int(d.Minutes()), nil
 }
@@ -613,7 +613,7 @@ func status(s server.State, full bool) {
 		fmt.Println("Problem:", s.Error)
 	}
 	for _, p := range s.Config.PausedProjects {
-		fmt.Printf("Paused project: %s. To go on, run: deanery resume --project \"%s\"\n", filepath.Base(p), p)
+		fmt.Printf("Paused project: %s. To go on, run: papercrane resume --project \"%s\"\n", filepath.Base(p), p)
 	}
 	defer func() {
 		if len(s.Flaky) > 0 {
@@ -682,7 +682,7 @@ func describe(s server.State) string {
 	case "away":
 		return "Mode: auto. You are away, so builds may use more until you are back."
 	case "manual":
-		return "Mode: manual. `deanery mode auto` goes back."
+		return "Mode: manual. `papercrane mode auto` goes back."
 	}
 	return "Mode: auto. You are using the PC, so the normal budget applies."
 }

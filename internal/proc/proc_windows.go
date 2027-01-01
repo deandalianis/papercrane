@@ -108,7 +108,7 @@ func newJob() (syscall.Handle, error) {
 // Root is the outer job object that holds every build.
 type Root struct{ h syscall.Handle }
 
-// NewRoot creates the outer group. If deanery dies, Windows kills the builds.
+// NewRoot creates the outer group. If papercrane dies, Windows kills the builds.
 func NewRoot() (*Root, error) {
 	h, err := newJob()
 	if err != nil {

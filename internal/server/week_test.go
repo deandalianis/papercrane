@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
+	"github.com/deandalianis/papercrane/internal/config"
 )
 
 func TestBrief(t *testing.T) {
@@ -62,7 +62,7 @@ func TestWeek(t *testing.T) {
 }
 
 func TestWeekIsKept(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	now := time.Now()
 	job := func(id int, ago time.Duration, state string) *Job {
 		return &Job{ID: id, Command: "make", Main: "m", Project: "m", State: state, Queued: now.Add(-ago - 2*time.Minute), Started: now.Add(-ago - time.Minute), Ended: now.Add(-ago)}
@@ -85,7 +85,7 @@ func TestWeekIsKept(t *testing.T) {
 }
 
 func TestOldWaitingJobsAreNotStarted(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	for _, c := range []struct {
 		age    time.Duration
 		active int

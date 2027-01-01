@@ -1,8 +1,8 @@
 {
-  "name": "deanery",
+  "name": "papercrane",
   "version": "1.0.0",
   "description": "Plane work items, one worktree per item, fresh-agent reviews, rebase-and-push merges and a coordinator for parallel sessions.",
   "author": { "name": "Dean Dalianis" },
-  "homepage": "https://github.com/deandalianis/deanery",
+  "homepage": "https://github.com/deandalianis/papercrane",
   "license": "GPL-3.0-only"
 }

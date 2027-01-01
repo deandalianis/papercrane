@@ -1,3 +1,3 @@
-module github.com/deandalianis/deanery
+module github.com/deandalianis/papercrane
 
 go 1.26

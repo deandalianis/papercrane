@@ -19,13 +19,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/agent"
-	"github.com/deandalianis/deanery/internal/client"
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/server"
+	"github.com/deandalianis/papercrane/internal/agent"
+	"github.com/deandalianis/papercrane/internal/client"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/server"
 )
 
-// The test binary doubles as deanery and as a fake build tool, so these tests
+// The test binary doubles as papercrane and as a fake build tool, so these tests
 // also run on Windows without any other program installed.
 func TestMain(m *testing.M) {
 	if strings.HasPrefix(filepath.Base(os.Args[0]), "claude") {
@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 		os.Exit(run(os.Args[1:]))
 	}
 	// These tests may themselves run as a job. Inside one, nothing is queued.
-	os.Unsetenv("DEANERY_JOB")
+	os.Unsetenv("PAPERCRANE_JOB")
 	os.Unsetenv(agent.JobVar)
 	os.Exit(m.Run())
 }
@@ -98,9 +98,9 @@ func setup(t *testing.T, edit func(*config.Config)) *env {
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
 	home, dir := t.TempDir(), t.TempDir()
-	t.Setenv("DEANERY_HOME", home)
+	t.Setenv("PAPERCRANE_HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "claude"))
-	t.Setenv("DEANERY_START_MENU", filepath.Join(home, "menu"))
+	t.Setenv("PAPERCRANE_START_MENU", filepath.Join(home, "menu"))
 	c := config.Default(64)
 	c.Port, c.CPU, c.RAMGB, c.MinFreeRAMGB = port, float64(runtime.NumCPU()), 8, 0
 	// What somebody does on this PC must not change results.
@@ -321,7 +321,7 @@ func quiet(t *testing.T, beat string) {
 }
 
 func TestLearnsRealUse(t *testing.T) {
-	if os.Getenv("DEANERY_EMULATED") != "" {
+	if os.Getenv("PAPERCRANE_EMULATED") != "" {
 		t.Skip("this system doesn't report usage per job")
 	}
 	e := setup(t, nil)
@@ -337,7 +337,7 @@ func TestLearnsRealUse(t *testing.T) {
 }
 
 func TestNewCommandsAskForWhatTheirToolTook(t *testing.T) {
-	if os.Getenv("DEANERY_EMULATED") != "" {
+	if os.Getenv("PAPERCRANE_EMULATED") != "" {
 		t.Skip("this system doesn't report usage per job")
 	}
 	e := setup(t, func(c *config.Config) { c.CPU = 8 })
@@ -475,7 +475,7 @@ func TestHook(t *testing.T) {
 		b, _ := os.ReadFile(config.Path("tickets", regexp.MustCompile(`--ticket (\w+)`).FindStringSubmatch(c)[1]+".json"))
 		return string(b)
 	}
-	h = hook1(t, e, ev("DEANERY_FIRST=1 DEANERY_FRESH=1 npm test"))
+	h = hook1(t, e, ev("PAPERCRANE_FIRST=1 PAPERCRANE_FRESH=1 npm test"))
 	if s := ticket(h); !strings.Contains(s, `"first": true`) || strings.Contains(s, `"reuse"`) || !strings.Contains(s, `"command": "npm test"`) || h["permissionDecision"] != "allow" {
 		t.Errorf("options: %v %s", h, s)
 	}
@@ -483,14 +483,14 @@ func TestHook(t *testing.T) {
 		t.Error("an unknown script was queued")
 	}
 	os.WriteFile(filepath.Join(proj, "AGENTS.md"), []byte("## Workflow settings\r\n\r\n- Owner: Sam\r\n- Test command: `python tools/run_tests.py`\r\n"), 0o644)
-	if s := ticket(hook1(t, e, ev("cd . && DEANERY_FIRST=1 python tools/run_tests.py --train"))); !strings.Contains(s, `"rule": "project-tests"`) || !strings.Contains(s, `"first": true`) || !strings.Contains(s, "180") {
+	if s := ticket(hook1(t, e, ev("cd . && PAPERCRANE_FIRST=1 python tools/run_tests.py --train"))); !strings.Contains(s, `"rule": "project-tests"`) || !strings.Contains(s, `"first": true`) || !strings.Contains(s, "180") {
 		t.Errorf("the project's test command: %s", s)
 	} // Marked as a measurement, a command that no rule knows is queued too.
-	if s := ticket(hook1(t, e, ev("cd . && DEANERY_QUIET=1 python tools/perf_scene.py --flood"))); !strings.Contains(s, `"quiet": true`) || !strings.Contains(s, `"command": "python tools/perf_scene.py --flood"`) || strings.Contains(s, `"reuse"`) {
+	if s := ticket(hook1(t, e, ev("cd . && PAPERCRANE_QUIET=1 python tools/perf_scene.py --flood"))); !strings.Contains(s, `"quiet": true`) || !strings.Contains(s, `"command": "python tools/perf_scene.py --flood"`) || strings.Contains(s, `"reuse"`) {
 		t.Errorf("got %s", s)
 	}
 
-	os.WriteFile(filepath.Join(proj, ".deanery.json"), []byte(`{"rules":[{"name":"pack","match":"^pack\\b","cpu":1,"ram_gb":1}]}`), 0o644)
+	os.WriteFile(filepath.Join(proj, ".papercrane.json"), []byte(`{"rules":[{"name":"pack","match":"^pack\\b","cpu":1,"ram_gb":1}]}`), 0o644)
 	if hook1(t, e, ev("tools/pack all")) == nil {
 		t.Error("the project's own rules weren't used")
 	}
@@ -586,7 +586,7 @@ func TestGuidedSetup(t *testing.T) {
 		t.Skip("the shortcuts are for Windows")
 	}
 	e := setup(t, nil)
-	link := filepath.Join(os.Getenv("DEANERY_START_MENU"), "Startup", "deanery.lnk")
+	link := filepath.Join(os.Getenv("PAPERCRANE_START_MENU"), "Startup", "papercrane.lnk")
 	there := func() bool { _, err := os.Stat(link); return err == nil }
 	out := e.must("setup", "--yes", "--no-path", "--no-page")
 	if c, err := config.Load(config.Default(16)); err != nil || !c.AllProjects || !there() {
@@ -668,7 +668,7 @@ func TestHookToResultInBash(t *testing.T) {
 }
 
 func TestHookToResultInPowerShell(t *testing.T) {
-	if os.Getenv("DEANERY_EMULATED") != "" {
+	if os.Getenv("PAPERCRANE_EMULATED") != "" {
 		t.Skip("Wine has no real PowerShell")
 	}
 	ps, err := exec.LookPath("pwsh")
@@ -826,7 +826,7 @@ func TestDockerMachineIsCounted(t *testing.T) {
 
 func TestPassedChecksAreNotRepeated(t *testing.T) {
 	bash, err := exec.LookPath("bash")
-	if err != nil || os.Getenv("DEANERY_EMULATED") != "" {
+	if err != nil || os.Getenv("PAPERCRANE_EMULATED") != "" {
 		t.Skip("needs bash and git")
 	}
 	e := setup(t, nil)
@@ -865,8 +865,8 @@ func TestPassedChecksAreNotRepeated(t *testing.T) {
 	}
 	step("first run", "pytest", true, 0, "checked one")
 	step("same code", "pytest", false, 0, "checked one")
-	step("explains itself", "pytest", false, 0, "DEANERY_FRESH=1")
-	step("forced", "DEANERY_FRESH=1 pytest", true, 0, "checked one")
+	step("explains itself", "pytest", false, 0, "PAPERCRANE_FRESH=1")
+	step("forced", "PAPERCRANE_FRESH=1 pytest", true, 0, "checked one")
 	step("other arguments", "pytest -x", true, 0, "checked one")
 	write("code.txt", "two")
 	step("edited code", "pytest", true, 0, "checked two")
@@ -1025,7 +1025,7 @@ type shell struct {
 func newShell(t *testing.T) *shell {
 	t.Helper()
 	bash, err := exec.LookPath("bash")
-	if err != nil || os.Getenv("DEANERY_EMULATED") != "" {
+	if err != nil || os.Getenv("PAPERCRANE_EMULATED") != "" {
 		t.Skip("needs bash and git")
 	}
 	e := setup(t, nil)
@@ -1156,7 +1156,7 @@ func TestPipesDontHideFailures(t *testing.T) {
 		t.Errorf("got %+v", h)
 	}
 	// Failures that only stand in a file it printed.
-	if out, _ := s.run(tool + "make good.txt 0 | tail -1; cat bad.txt | tail -400"); strings.Contains(out, "deanery:") {
+	if out, _ := s.run(tool + "make good.txt 0 | tail -1; cat bad.txt | tail -400"); strings.Contains(out, "papercrane:") {
 		t.Errorf("a passing build was called into question:\n%s", out)
 	}
 	if out, _ := s.run("trap 'echo bye' EXIT; " + tool + "make good.txt 2 | tail -1"); !strings.Contains(out, "failed with exit code 2") || !strings.Contains(out, "bye") {
@@ -1300,7 +1300,7 @@ exit "$(cat '`+result+`')"
 	step("a failure on new code", "pytest", "1", 1, clean)
 	s.write("code.txt", "test_three")
 	step("fixed by an edit", "pytest", "0", 0, clean)
-	step("a failure hidden by a pipe", "DEANERY_FRESH=1 pytest | tail -1", "1", 0, clean)
+	step("a failure hidden by a pipe", "PAPERCRANE_FRESH=1 pytest | tail -1", "1", 0, clean)
 	step("the older pass no longer counts", "pytest", "0", 0, flaky)
 
 	// The project's own test command always runs, and is watched too.
@@ -1403,9 +1403,9 @@ func TestOddCommandsRunAsInBash(t *testing.T) {
 		os.WriteFile(filepath.Join(s.dir, "plain.sh"), []byte(full), 0o644)
 		want, wantCode := s.raw("bash plain.sh")
 		wantNotes, _ := os.ReadFile(filepath.Join(s.dir, "notes.md"))
-		// Only the name of the script and deanery's own words may differ.
+		// Only the name of the script and papercrane's own words may differ.
 		clean := func(o string) string {
-			o, _, _ = strings.Cut(o, "\ndeanery: ")
+			o, _, _ = strings.Cut(o, "\npapercrane: ")
 			o = regexp.MustCompile(`\S+\.sh: line`).ReplaceAllString(o, "line")
 			if strings.Contains(cmd, "set -x") { // both sides of a pipe trace at once
 				l := strings.Split(o, "\n")

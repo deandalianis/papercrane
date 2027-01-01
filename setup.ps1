@@ -1,7 +1,7 @@
 <#
-Sets up deanery on Windows: the Claude Code plugin, and deanery, the queue
+Sets up papercrane on Windows: the Claude Code plugin, and papercrane, the queue
 for builds and tests. Run it again at any time: it adds what is missing, and replaces
-deanery with the version in this folder, so run git pull first.
+papercrane with the version in this folder, so run git pull first.
 
   powershell -ExecutionPolicy Bypass -File setup.ps1
   powershell -ExecutionPolicy Bypass -File setup.ps1 -Only queue
@@ -10,11 +10,11 @@ deanery with the version in this folder, so run git pull first.
 param(
     [ValidateSet('all', 'plugin', 'queue')] [string] $Only = 'all',
     [switch] $Check,  # only look at what is there and change nothing
-    [switch] $Yes     # take every suggestion of deanery's setup without asking
+    [switch] $Yes     # take every suggestion of papercrane's setup without asking
 )
 $ErrorActionPreference = 'Stop'
-$repo = 'deandalianis/deanery'
-$plugin = 'deanery@deanery'
+$repo = 'deandalianis/papercrane'
+$plugin = 'papercrane@papercrane'
 $missing = @()
 
 function Say($text, $color = 'Gray') { Write-Host $text -ForegroundColor $color }
@@ -44,11 +44,11 @@ if ($Only -ne 'queue') {
 if ($Only -ne 'plugin') {
     $go = Ask-Program 'go' @('env', 'GOVERSION')
     if ($go -match '^go(\d+)\.(\d+)' -and ([int] $Matches[1] -lt 1 -or ([int] $Matches[1] -eq 1 -and [int] $Matches[2] -lt 26))) { $go = $null }
-    Need 'Go 1.26 or newer' $go 'building deanery' 'GoLang.Go'
+    Need 'Go 1.26 or newer' $go 'building papercrane' 'GoLang.Go'
 }
 $claude = Ask-Program 'claude' @('--version')
-$deanery = Join-Path $env:LOCALAPPDATA 'deanery\bin\deanery.exe'
-if (Test-Path $deanery) { Say "  ok       $(& $deanery version), already installed" }
+$papercrane = Join-Path $env:LOCALAPPDATA 'papercrane\bin\papercrane.exe'
+if (Test-Path $papercrane) { Say "  ok       $(& $papercrane version), already installed" }
 
 if ($missing) {
     Say "`nInstall what is missing, open a new terminal and run this again." 'Yellow'
@@ -57,21 +57,21 @@ if ($missing) {
 if ($Check) { Say "`nEverything that is needed is there." 'Green'; exit 0 }
 
 if ($Only -ne 'plugin') {
-    Say "`nBuilding deanery" 'Cyan'
-    $dir = Join-Path ([IO.Path]::GetTempPath()) ('deanery-setup-' + [guid]::NewGuid().ToString('N'))
+    Say "`nBuilding papercrane" 'Cyan'
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('papercrane-setup-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory $dir | Out-Null
     $failed = $null
     try {
         Push-Location $PSScriptRoot
         try {
-            & go build -trimpath -ldflags '-s -w' -o (Join-Path $dir 'deanery.exe') ./cmd/deanery
-            if ($LASTEXITCODE -ne 0) { $failed = 'deanery could not be built.' }
+            & go build -trimpath -ldflags '-s -w' -o (Join-Path $dir 'papercrane.exe') ./cmd/papercrane
+            if ($LASTEXITCODE -ne 0) { $failed = 'papercrane could not be built.' }
         } finally { Pop-Location }
         if (-not $failed) {
             $options = @('setup')
             if ($Yes) { $options += '--yes' }
-            & (Join-Path $dir 'deanery.exe') @options
-            if ($LASTEXITCODE -ne 0) { $failed = 'The setup of deanery did not finish. The reason is above.' }
+            & (Join-Path $dir 'papercrane.exe') @options
+            if ($LASTEXITCODE -ne 0) { $failed = 'The setup of papercrane did not finish. The reason is above.' }
         }
     } finally { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
     if ($failed) { Say $failed 'Red'; exit 1 }

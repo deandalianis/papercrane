@@ -4,7 +4,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/deandalianis/deanery/internal/config"
+	"github.com/deandalianis/papercrane/internal/config"
 )
 
 const (

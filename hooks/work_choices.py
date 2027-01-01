@@ -30,11 +30,11 @@ RATINGS = {
 
 def queue_config():
     """What the Settings page saved, or {} where there is none or it can't be read."""
-    home = os.environ.get("DEANERY_HOME")
+    home = os.environ.get("PAPERCRANE_HOME")
     if not home:
         base = os.environ.get("LOCALAPPDATA") or os.path.join(
             os.path.expanduser("~"), ".local", "share")
-        home = os.path.join(base, "deanery")
+        home = os.path.join(base, "papercrane")
     try:
         found = json.loads(read_text(os.path.join(home, "config.json")) or "{}")
         found = found.get("workflow")

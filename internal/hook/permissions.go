@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/deandalianis/deanery/internal/rules"
+	"github.com/deandalianis/papercrane/internal/rules"
 )
 
 // Claude Code checks its permission rules against the command a hook returns,

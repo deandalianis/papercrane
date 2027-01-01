@@ -33,7 +33,7 @@ instead of the steps, unless your branch changes only no-test-run files.
    branch changes.
 3. If the rebase brought in new commits, run all tests (the "Test command" setting),
    unless your branch needs no test run or your last run still counts (below). If the
-   session rules say this computer has deanery, put `DEANERY_FRESH=1 DEANERY_FIRST=1` in
+   session rules say this computer has papercrane, put `PAPERCRANE_FRESH=1 PAPERCRANE_FIRST=1` in
    front of the test command, so that it runs for real and ahead of other jobs. Then
    review again (`review-work`, "Review after a rebase") only if one of these is true:
    - You resolved a conflict by hand.

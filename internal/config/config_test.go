@@ -35,7 +35,7 @@ func TestWorktreesShareAProject(t *testing.T) {
 }
 
 func TestBrokenConfigKeepsDefaults(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	def := Default(32)
 	for _, bad := range []string{`{"cpu":0}`, `{"cpu":`, `{"rules":[{"name":"x","match":"(","cpu":1,"ram_gb":1}]}`} {
 		os.WriteFile(Path("config.json"), []byte(bad), 0o644)
@@ -137,7 +137,7 @@ func TestItemFromBranchOrFolder(t *testing.T) {
 }
 
 func TestWorkflowChoices(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	def := Default(64)
 	os.WriteFile(Path("config.json"), []byte(`{"workflow": {"hard": {"effort": "max"}, "items": 3}}`), 0o600)
 	c, err := Load(def)

@@ -60,7 +60,7 @@ func (o *object) text(method int, s string, more ...uintptr) error {
 
 // write makes a shortcut through Windows itself and not through a script, because
 // scripts can't handle folders with letters outside the PC's own language. Its
-// window starts minimized, because deanery is a console program.
+// window starts minimized, because papercrane is a console program.
 func write(path, exe, args, about string) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

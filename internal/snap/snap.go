@@ -1,4 +1,4 @@
-// Package snap fingerprints the code in a git worktree, so deanery can tell
+// Package snap fingerprints the code in a git worktree, so papercrane can tell
 // whether anything changed since a test last passed.
 package snap
 
@@ -263,7 +263,7 @@ func describe(full string) (string, int64, bool) {
 }
 
 // Session variables that differ between runs but don't change a result.
-var envNoise = regexp.MustCompile(`(?i)^(CLAUDE|ANTHROPIC|DEANERY|AI_AGENT|WT_|TERM|MSYS|TRACE|OTEL_|SSH_|SESSION|VSCODE|_=|SHLVL=|BASH_(DEFAULT|MAX)_TIMEOUT_MS=|API_TIMEOUT_MS=|PWD=|OLDPWD=|COLUMNS=|LINES=|!|=)`)
+var envNoise = regexp.MustCompile(`(?i)^(CLAUDE|ANTHROPIC|PAPERCRANE|AI_AGENT|WT_|TERM|MSYS|TRACE|OTEL_|SSH_|SESSION|VSCODE|_=|SHLVL=|BASH_(DEFAULT|MAX)_TIMEOUT_MS=|API_TIMEOUT_MS=|PWD=|OLDPWD=|COLUMNS=|LINES=|!|=)`)
 
 // Key identifies a command, where it runs and the environment it sees.
 func Key(env []string, parts ...string) string {

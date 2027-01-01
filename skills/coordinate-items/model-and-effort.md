@@ -71,14 +71,15 @@ session's own fixes and that it can't explain. An item rated easy or medium goes
 steps, never at once to the model of a hard one:
 
 1. **After the first failed round** the rating and the model stay. Only the effort goes up, to
-   `high`. The same session fixes the findings, and the fixes are reviewed again with the same
+   that of the "hard" column (`high`, unless the owner chose another). The same session fixes the findings, and the fixes are reviewed again with the same
    reviewer as before.
 2. **After the second failed round** the item is hard. The session corrects the
    **Difficulty** line (that line only), comments on what failed twice, and gets the model and
    effort of the "hard" column.
 
 - The session reports each step with a "Rating raised" status that names the round: "Rating raised
-  on SHOP-90: first failed round, needs high effort." The coordinator then sets the effort or the model
+  on SHOP-90: first failed round, needs more effort." The coordinator then sets
+  the effort or the model
   (`mcp__ccd_session_mgmt__set_session_effort`, `mcp__ccd_session_mgmt__set_session_model`),
   and asks the owner for anything above the "hard" column or above its own.
 - A session without a coordinator can't change its own model. It asks the owner for the step.

@@ -12,12 +12,12 @@ In PowerShell, in the folder of this repository:
 powershell -ExecutionPolicy Bypass -File setup.ps1 -Only queue
 ```
 
-This builds deanery and opens its guided setup. With a `deanery.exe` that is already built
-([Develop](#develop)), double-click it or run `.\deanery.exe setup`. Setup:
+This builds papercrane and opens its guided setup. With a `papercrane.exe` that is already built
+([Develop](#develop)), double-click it or run `.\papercrane.exe setup`. Setup:
 
 - asks whether to queue the builds of all projects, and whether to start with Windows
 - checks that limits and measuring work on this PC
-- copies the program to `%LOCALAPPDATA%\deanery\bin` and adds that folder to your PATH
+- copies the program to `%LOCALAPPDATA%\papercrane\bin` and adds that folder to your PATH
 - adds one hook to `%USERPROFILE%\.claude\settings.json`, and keeps a backup next to it
 - starts the service, adds the status page to the Start menu and opens it
 
@@ -27,36 +27,36 @@ To begin with one project, answer no to the first question and turn it on in a n
 terminal. All its git worktrees are included:
 
 ```powershell
-deanery enable D:\path\to\project
+papercrane enable D:\path\to\project
 ```
 
-Later, turn on more projects, a parent folder, or everything with `deanery enable --all`.
+Later, turn on more projects, a parent folder, or everything with `papercrane enable --all`.
 
-`deanery install` does only the copying, the hook and the service, without questions.
+`papercrane install` does only the copying, the hook and the service, without questions.
 
 ### Starting with Windows
 
 The service starts with the first build by itself. To have it running from the moment you
-sign in, use `deanery startup on`, or the switch on the status page under Settings. It is a
+sign in, use `papercrane startup on`, or the switch on the status page under Settings. It is a
 shortcut in the Startup folder, so Task Manager lists it too, under Startup apps, and turning it off there works as well.
-`deanery startup off` removes it.
+`papercrane startup off` removes it.
 
 ## Everyday use
 
 | You want to | Command |
 |---|---|
-| See the queue | `deanery ui` or `deanery status` |
-| Set the overall limit | `deanery budget --cpu 10 --ram 32 --free 6` |
-| Fix the budget yourself | `deanery mode manual`, then `deanery mode auto` |
-| Stop new builds for an hour | `deanery pause 1h` |
-| Stop them until you say so | `deanery pause`, then `deanery resume` |
-| Stop new builds of one project | `deanery pause --project`, then `deanery resume --project` in its folder |
-| See where the time went | `deanery week` |
-| Find out what is wrong | `deanery doctor` |
-| Run a job next, or stop it | `deanery bump 12`, `deanery cancel 12` |
-| Give a piece of coding to an agent on Strata | `deanery agent run --brief brief.md --test "npm test"` |
-| Queue something yourself | `deanery run -- gradlew build` |
-| See how a command is treated | `deanery check "npm run build"` |
+| See the queue | `papercrane ui` or `papercrane status` |
+| Set the overall limit | `papercrane budget --cpu 10 --ram 32 --free 6` |
+| Fix the budget yourself | `papercrane mode manual`, then `papercrane mode auto` |
+| Stop new builds for an hour | `papercrane pause 1h` |
+| Stop them until you say so | `papercrane pause`, then `papercrane resume` |
+| Stop new builds of one project | `papercrane pause --project`, then `papercrane resume --project` in its folder |
+| See where the time went | `papercrane week` |
+| Find out what is wrong | `papercrane doctor` |
+| Run a job next, or stop it | `papercrane bump 12`, `papercrane cancel 12` |
+| Give a piece of coding to an agent on Strata | `papercrane agent run --brief brief.md --test "npm test"` |
+| Queue something yourself | `papercrane run -- gradlew build` |
+| See how a command is treated | `papercrane check "npm run build"` |
 
 The budget covers all builds together. The CPU limit applies at once, also to
 running builds. The RAM limit holds back new builds.
@@ -68,18 +68,18 @@ four fifths count, because they rarely all need the most at once. With `hard_ram
 all of it counts.
 
 Projects take turns. Once a job has waited 10 minutes, only jobs that were bumped or
-sent with `DEANERY_FIRST=1` may pass it, unless it is on hold or can't run yet
-because its folder is busy or Docker is held back. `deanery status` lists the queue in order,
+sent with `PAPERCRANE_FIRST=1` may pass it, unless it is on hold or can't run yet
+because its folder is busy or Docker is held back. `papercrane status` lists the queue in order,
 with a rough estimate of when a job starts if past runs allow one.
 
 ## The status page
 
-`deanery ui` opens it. A question mark next to a title explains it when you point at it.
+`papercrane ui` opens it. A question mark next to a title explains it when you point at it.
 
 - The top shows how many cores and how much RAM the running jobs reserve, how much they
   really use, and the budget. Reserved can pass the budget, because not all of it counts.
 - Each running job shows its own share, and about how long it still takes if past runs tell.
-- Waiting jobs are listed in the order deanery considers them, with a rough estimate when
+- Waiting jobs are listed in the order papercrane considers them, with a rough estimate when
   there is one. A small job may pass one that doesn't fit yet. You can group
   waiting and running jobs by project. A reason that most of them share is shown once, on top.
 - Every job names the chat that started it. One that used no CPU and printed nothing for 5
@@ -117,17 +117,17 @@ hours. It ends within a second of your first input. Running builds are slowed do
 they keep their RAM. An agent that controls your mouse or keyboard looks like you.
 
 **Demanding apps** need the PC for themselves: 3D, video and CAD programs, games and the like.
-Windows keeps a list of full-screen 3D programs, mostly games, and deanery uses it. Anything in
+Windows keeps a list of full-screen 3D programs, mostly games, and papercrane uses it. Anything in
 exclusive full screen counts too. Add your other apps on the status page, such as
 `blender.exe`, or leave one out. An app counts as long as it runs, also in the background.
 
 While one runs, all builds together stay on the last few cores, get
 the lowest priority, and no Docker job starts. Give it 0 cores to start no new
 builds at all. Builds that were already running keep their RAM. The normal budget
-returns 30 seconds after the app closes. deanery only reads the list of running
+returns 30 seconds after the app closes. papercrane only reads the list of running
 programs. It never opens or changes the app itself.
 
-`deanery budget` and the sliders change whichever budget applies at that moment.
+`papercrane budget` and the sliders change whichever budget applies at that moment.
 
 ## When a build fails
 
@@ -136,14 +136,14 @@ the whole output, and the command that prints the full log. A log of up to 120
 lines is shown as it is, and so is the output of a build that passes. The exit
 code never changes.
 
-deanery reads the output of Gradle with JUnit, pytest, unittest, Jest, Vitest,
+papercrane reads the output of Gradle with JUnit, pytest, unittest, Jest, Vitest,
 `node --test`, Cargo, .NET, Go, CTest, Godot and gdUnit4, common compilers, and
 scripts that print lines such as `FAILED name`. For anything else it shows the end of
 the log.
 
-When a command ends in a filter such as `| tail -20`, deanery also keeps the full
+When a command ends in a filter such as `| tail -20`, papercrane also keeps the full
 output, and says so if the filter hides a failure. A filter that stops early, such as
-`head`, may itself make a build fail, so there deanery only mentions the exit code.
+`head`, may itself make a build fail, so there papercrane only mentions the exit code.
 
 A command in the background shows its output as it comes, and the failures again at the
 end. A job that takes longer than 9.5 minutes shows its last lines so far; `wait` then
@@ -152,20 +152,20 @@ prints the last 200 lines if it passed, or what matters if it failed.
 ## Checks that already passed
 
 If a test, lint or type check passed in the last two hours and nothing changed,
-deanery shows that result instead of running it again. It compares the commit,
+papercrane shows that result instead of running it again. It compares the commit,
 edited and new files, ignored files such as `.env`, installed packages, the
 command and the environment. A failure always runs again, also when a pipe such
 as `| tail` hides it. Builds, end-to-end and integration tests are never skipped, and
 neither are commands with both brackets and a pipe, such as `(npm test | tail -5)`.
 
 It can't see changes outside the project, such as a database. To force a run, put
-`DEANERY_FRESH=1` in front. To turn it off, set `reuse_minutes` to 0.
+`PAPERCRANE_FRESH=1` in front. To turn it off, set `reuse_minutes` to 0.
 
 ## Flaky checks
 
 If a check fails and later passes on the same code, with the same command and
-environment, deanery calls it flaky. The agent gets one line that names the tests, and
-`deanery status` and the status page list them for two weeks. This also covers a project's own
+environment, papercrane calls it flaky. The agent gets one line that names the tests, and
+`papercrane status` and the status page list them for two weeks. This also covers a project's own
 test command and browser tests, which always run for real.
 
 It doesn't excuse a failure. A failure stays a failure, and a check that failed on
@@ -175,10 +175,10 @@ database that wasn't started.
 
 ## Job names
 
-The page and `deanery status` show what a job builds or tests, not the file edits that an
+The page and `papercrane status` show what a job builds or tests, not the file edits that an
 agent put in front of it. If `AGENTS.md` names a Plane project, the item comes first:
 "SHOP-14: full tests". It is read from a branch named `<key>-<number>-<name>`, or from
-a worktree folder that ends in `-<number>`. The whole command is in the job's log window and in `deanery status --full`.
+a worktree folder that ends in `-<number>`. The whole command is in the job's log window and in `papercrane status --full`.
 
 ## Tell your agents
 
@@ -190,23 +190,23 @@ Add this to your CLAUDE.md or workflow instructions:
 
 Agents can put these in front of a command:
 
-- `DEANERY_FIRST=1` goes ahead of other waiting jobs, for example before a merge.
-- `DEANERY_FRESH=1` runs a check even if it already passed on the same code.
-- `DEANERY_QUIET=1` measures performance: see below.
+- `PAPERCRANE_FIRST=1` goes ahead of other waiting jobs, for example before a merge.
+- `PAPERCRANE_FRESH=1` runs a check even if it already passed on the same code.
+- `PAPERCRANE_QUIET=1` measures performance: see below.
 
 ## Performance tests
 
-A speed test next to ten builds measures the builds. Put `DEANERY_QUIET=1` in front of any
-command that measures speed (PowerShell: `$env:DEANERY_QUIET=1;` first), or add `"quiet": true`
+A speed test next to ten builds measures the builds. Put `PAPERCRANE_QUIET=1` in front of any
+command that measures speed (PowerShell: `$env:PAPERCRANE_QUIET=1;` first), or add `"quiet": true`
 to its rule. `cargo bench`, `go test -bench`, hyperfine and k6 are recognized by themselves.
 
 Such a run waits until you are away, lets the running builds end and then has the PC to
 itself, without a CPU cap or lowered priority. If you come back meanwhile it goes on, but your
-own programs go first again. To run it at once, bump it or add `DEANERY_FIRST=1`.
+own programs go first again. To run it at once, bump it or add `PAPERCRANE_FIRST=1`.
 Several of them run one after another. After 30 minutes the other jobs get a turn of 30
 minutes. It can wait for hours, so agents should start it in the background.
 
-At the end deanery says how much of the PC other programs used. Above 15% on average, or
+At the end papercrane says how much of the PC other programs used. Above 15% on average, or
 beside a demanding app, it says that the numbers can't be trusted. On NVIDIA cards it also tells if
 the graphics card was busy before the run. An old result is never shown again.
 
@@ -219,8 +219,8 @@ don't wait for it.
 loaded there, the queue can start coding agents on it:
 
 ```powershell
-deanery agent check
-deanery agent run --brief brief.md --test "npm test" --allow "npm run format"
+papercrane agent check
+papercrane agent run --brief brief.md --test "npm test" --allow "npm run format"
 ```
 
 The brief is a text file that says what to do. The agent works in the current folder, or in
@@ -247,10 +247,10 @@ Strata is expected at `http://127.0.0.1:47831`. Set `STRATA_BASE_URL` for anothe
 
 ## Your own commands
 
-deanery knows Gradle, Maven, npm, pnpm, yarn, bun, Docker, Godot, Blender, Cargo,
+papercrane knows Gradle, Maven, npm, pnpm, yarn, bun, Docker, Godot, Blender, Cargo,
 .NET, Go, Python tests, Playwright, Cypress and make. It also queues
 the script that a project's `AGENTS.md` names as ``- Test command: `...` ``. For
-other scripts, add `.deanery.json` to the project:
+other scripts, add `.papercrane.json` to the project:
 
 ```json
 {
@@ -270,7 +270,7 @@ may also be shown again while nothing changed.
 
 ## Settings
 
-`%LOCALAPPDATA%\deanery\config.json`. Changes apply within a second, except
+`%LOCALAPPDATA%\papercrane\config.json`. Changes apply within a second, except
 `port`, which needs a restart.
 
 | Setting | Default | Meaning |
@@ -297,12 +297,12 @@ may also be shown again while nothing changed.
 
 ## Limits
 
-- Docker builds run inside Docker's own virtual machine. deanery measures that
+- Docker builds run inside Docker's own virtual machine. papercrane measures that
   machine and counts its growth towards the build, but can't cap it. If several
   Docker builds run at once, the use is split evenly between them. Limit the
   machine itself in Docker or `.wslconfig`.
-- A project with its own queue inside its test command keeps its place in deanery while
-  it waits there. Such a queue can step aside when `DEANERY_JOB` is set, which deanery
+- A project with its own queue inside its test command keeps its place in papercrane while
+  it waits there. Such a queue can step aside when `PAPERCRANE_JOB` is set, which papercrane
   does for every job.
 - Tests with tight time limits may fail while builds are slowed down, or when several
   builds get busy at the same time.
@@ -311,22 +311,22 @@ may also be shown again while nothing changed.
 - Shell aliases and functions from your profile don't exist inside queued jobs.
 - Rules passed only on the command line, such as `--disallowedTools`, aren't seen
   by the hook. Put them in a settings file.
-- Commands typed in your own terminal aren't queued unless you use `deanery run`.
+- Commands typed in your own terminal aren't queued unless you use `papercrane run`.
 
 ## Problems
 
 | What you see | What to do |
 |---|---|
-| Builds aren't queued | `deanery check "the command"`, then restart the session |
-| "used by another program" | change `port` in `config.json`, then `deanery stop` |
+| Builds aren't queued | `papercrane check "the command"`, then restart the session |
+| "used by another program" | change `port` in `config.json`, then `papercrane stop` |
 | A job waits for a long time | the page shows the reason; raise the budget or bump it |
 | Windows warns about the program | it isn't signed; build it yourself as shown below |
 
-To update, run `setup.ps1 -Only queue` or `deanery.exe install` from the new version. Both let
+To update, run `setup.ps1 -Only queue` or `papercrane.exe install` from the new version. Both let
 running builds finish first, and setup asks only what you haven't decided yet.
 
-Remove it with `deanery uninstall`, `deanery stop`, then delete
-`%LOCALAPPDATA%\deanery`. Setup's entry in your PATH does no harm, but you can delete it too.
+Remove it with `papercrane uninstall`, `papercrane stop`, then delete
+`%LOCALAPPDATA%\papercrane`. Setup's entry in your PATH does no harm, but you can delete it too.
 
 ## Develop
 
@@ -334,7 +334,7 @@ Go 1.26 or newer, no other dependencies.
 
 ```
 go test ./...
-go build -trimpath -ldflags "-s -w" -o deanery.exe ./cmd/deanery
+go build -trimpath -ldflags "-s -w" -o papercrane.exe ./cmd/papercrane
 ```
 
 See [the design](design/queue.md) and [CONTRIBUTING.md](../CONTRIBUTING.md).

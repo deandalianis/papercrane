@@ -9,22 +9,22 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/agent"
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/server"
+	"github.com/deandalianis/papercrane/internal/agent"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/server"
 )
 
 // RunAgent queues a piece of work for an agent on Strata and waits for it.
 func RunAgent(s agent.Spec, session, chat string) agent.Result {
 	no := func(err error) agent.Result { return agent.Result{Status: "unavailable", Summary: err.Error()} }
-	if agent.Inside() != 0 || os.Getenv("DEANERY_JOB") != "" {
+	if agent.Inside() != 0 || os.Getenv("PAPERCRANE_JOB") != "" {
 		return no(errors.New("a job can't start an agent"))
 	}
 	if err := s.Check(); err != nil {
 		return agent.Result{Status: "failed", Summary: err.Error()}
 	}
 	if cfg, err := config.Load(config.Default(16)); err == nil && cfg.Agents == 0 {
-		return no(errors.New("agents are turned off in the settings of deanery"))
+		return no(errors.New("agents are turned off in the settings of papercrane"))
 	}
 	if _, err := agent.Look(s.URL); err != nil {
 		return no(err)
@@ -49,7 +49,7 @@ func RunAgent(s agent.Spec, session, chat string) agent.Result {
 		if err := c.Call("POST", "/api/submit", work, &a); err != nil {
 			return no(err)
 		}
-		say("the agent is job %d. Its log: deanery log %d", a.ID, a.ID)
+		say("the agent is job %d. Its log: papercrane log %d", a.ID, a.ID)
 		_, j := c.follow(a.ID, 0, false)
 		if j == nil {
 			return agent.Result{Status: "stopped", Summary: "Lost contact with the queue. Look at what the agent changed with git diff."}

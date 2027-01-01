@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
+	"github.com/deandalianis/papercrane/internal/config"
 )
 
 func TestChatTitle(t *testing.T) {
@@ -78,7 +78,7 @@ func TestHints(t *testing.T) {
 }
 
 func TestAPauseEndsByItself(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
+	t.Setenv("PAPERCRANE_HOME", t.TempDir())
 	now := time.Now()
 	s := &Server{cfg: config.Default(16)}
 	s.cfg.Paused, s.cfg.PausedUntil = true, now.Add(time.Minute)

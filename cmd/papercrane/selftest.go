@@ -7,9 +7,9 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/client"
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/proc"
+	"github.com/deandalianis/papercrane/internal/client"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/proc"
 )
 
 // spin keeps every core busy and holds 300 MB, for selftest.

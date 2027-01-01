@@ -1,4 +1,4 @@
-// Package client talks to the deanery service and runs queued commands.
+// Package client talks to the papercrane service and runs queued commands.
 package client
 
 import (
@@ -17,12 +17,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/agent"
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/proc"
-	"github.com/deandalianis/deanery/internal/rules"
-	"github.com/deandalianis/deanery/internal/server"
-	"github.com/deandalianis/deanery/internal/snap"
+	"github.com/deandalianis/papercrane/internal/agent"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/proc"
+	"github.com/deandalianis/papercrane/internal/rules"
+	"github.com/deandalianis/papercrane/internal/server"
+	"github.com/deandalianis/papercrane/internal/snap"
 )
 
 // StillGoing is the exit code for "not finished yet, ask again".
@@ -60,7 +60,7 @@ func dial() (*Client, error) {
 	}
 	defer r.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 100))
-	if !strings.HasPrefix(string(b), "deanery ") {
+	if !strings.HasPrefix(string(b), "papercrane ") {
 		return nil, fmt.Errorf("port %d is used by another program; set another port in %s", cfg.Port, config.Path("config.json"))
 	}
 	return c, nil
@@ -85,7 +85,7 @@ func Connect(start bool) (*Client, error) {
 			return c, nil
 		}
 	}
-	return nil, fmt.Errorf("the deanery service didn't start: %w", err)
+	return nil, fmt.Errorf("the papercrane service didn't start: %w", err)
 }
 
 // Call sends a request and decodes the JSON answer.
@@ -132,7 +132,7 @@ func (c *Client) Call(method, path string, in, out any) error {
 	return json.Unmarshal(data, out)
 }
 
-// Ticket carries a command from the hook to `deanery run`.
+// Ticket carries a command from the hook to `papercrane run`.
 type Ticket struct {
 	Command    string            `json:"command"`
 	Argv       []string          `json:"argv,omitempty"`
@@ -184,7 +184,7 @@ func LoadTicket(id string) (Ticket, error) {
 	return t, json.Unmarshal(b, &t)
 }
 
-func say(format string, a ...any) { fmt.Fprintf(os.Stderr, "deanery: "+format+"\n", a...) }
+func say(format string, a ...any) { fmt.Fprintf(os.Stderr, "papercrane: "+format+"\n", a...) }
 
 func shellPath(shell string) (string, error) {
 	if shell == "powershell" {
@@ -257,7 +257,7 @@ func Run(t Ticket) int {
 			return 1
 		}
 	}
-	if os.Getenv("DEANERY_JOB") != "" { // already inside a queued job
+	if os.Getenv("PAPERCRANE_JOB") != "" { // already inside a queued job
 		return direct(t, path)
 	}
 	c, err := Connect(true)
@@ -301,7 +301,7 @@ func (c *Client) repeat(key string) bool {
 	if server.CopyLog(os.Stdout, a.Job, false) != nil {
 		return false
 	}
-	fmt.Printf("\ndeanery: this passed %d min ago as job %d and no code has changed since, so it wasn't run again.\nTo run it anyway, put DEANERY_FRESH=1 in front of the command (PowerShell: $env:DEANERY_FRESH=1; first).\n", a.Minutes, a.Job)
+	fmt.Printf("\npapercrane: this passed %d min ago as job %d and no code has changed since, so it wasn't run again.\nTo run it anyway, put PAPERCRANE_FRESH=1 in front of the command (PowerShell: $env:PAPERCRANE_FRESH=1; first).\n", a.Minutes, a.Job)
 	return true
 }
 
@@ -394,7 +394,7 @@ func explain(j *server.Job, self string, seen bool, most int) (told bool) {
 		if !strings.HasPrefix(text, "Full log: ") {
 			what += " What matters of its output:"
 		}
-		fmt.Printf("\ndeanery: %s\n\n%s", what, text)
+		fmt.Printf("\npapercrane: %s\n\n%s", what, text)
 	}
 	if j.Noise != "" && (j.State == server.Passed || j.State == server.Failed) {
 		say("%s", j.Noise)
@@ -422,7 +422,7 @@ func stillGoing(j *server.Job, again string) {
 			state += " (" + j.Why + ")"
 		}
 	}
-	fmt.Printf("\ndeanery: job %d is %s. This is not a failure and it keeps going on its own.\nDon't start it again. To get the result, run:\n  %s\n", j.ID, state, again)
+	fmt.Printf("\npapercrane: job %d is %s. This is not a failure and it keeps going on its own.\nDon't start it again. To get the result, run:\n  %s\n", j.ID, state, again)
 	if j.Quiet && j.State == server.Queued {
 		fmt.Println("It measures performance and may wait for hours. Run that command in the background, and go on with other work.")
 	}
@@ -433,7 +433,7 @@ func direct(t Ticket, path string) int {
 	if t.Shell != "argv" {
 		args = []string{path, "-c", t.Command}
 		if t.Shell == "powershell" {
-			f, err := os.CreateTemp("", "deanery-*.ps1")
+			f, err := os.CreateTemp("", "papercrane-*.ps1")
 			if err != nil {
 				say("%v", err)
 				return 1
@@ -526,7 +526,7 @@ func (c *Client) stream(ctx context.Context, id int, output bool, last **server.
 			b, _ := io.ReadAll(r.Body)
 			if r.StatusCode == http.StatusNotFound && *last != nil && (*last).State == server.Queued {
 				// The new service doesn't know it, so it never ran.
-				(*last).State, (*last).Note = server.Lost, "deanery restarted and lost it"
+				(*last).State, (*last).Note = server.Lost, "papercrane restarted and lost it"
 				return StillGoing, true
 			}
 			say("%s", strings.TrimSpace(string(b)))
@@ -589,7 +589,7 @@ func Wait(id, hold int) int {
 		self = "& " + self
 	}
 	if !explain(last, self, false, 200) {
-		fmt.Printf("deanery: job %d %s with exit code %d\n", id, last.State, last.Exit)
+		fmt.Printf("papercrane: job %d %s with exit code %d\n", id, last.State, last.Exit)
 	}
 	return code
 }

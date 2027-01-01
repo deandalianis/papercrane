@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/server"
+	"github.com/deandalianis/papercrane/internal/server"
 )
 
 // week prints the weekly summary.

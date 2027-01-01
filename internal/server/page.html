@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>deanery</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314303b'/%3E%3Cpath d='M3 13V9h4V6h3V3h3v10z' fill='%235fb3c6'/%3E%3C/svg%3E">
+<title>papercrane</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314303b'/%3E%3Cpath d='M1 3.5 6 8.5 4.5 13 8.5 11 6.5 7z' fill='%235fb3c6'/%3E%3Cpath d='M9.5 2 6 8.5 8.5 11 11 9z' fill='%23dff1f5'/%3E%3Cpath d='M8.5 11 11 9 14.5 5.5 13 9.5z' fill='%23a9d6e1'/%3E%3C/svg%3E">
 <style>
 :root {
   color-scheme: light dark;
@@ -27,9 +27,9 @@ header { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .menu { position: relative; } .menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 8; display: grid; min-width: 170px; padding: 6px; background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; } .menu > div[hidden] { display: none; } .menu > div > div { display: grid; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; } .menu > div > div:empty { display: none; } .menu > div button { border: 0; padding: 7px 10px; text-align: left; }
 h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
-h1 { font-size: 30px; }
+h1 { font-size: 30px; display: flex; align-items: center; gap: 9px; } h1 svg { width: 34px; flex: none; }
 h2 { font-size: 20px; margin: 36px 0 8px; }
-#summary { font-size: 17px; flex: 1 1 190px; } #summary small { color: var(--soft); font-size: 14px; margin-left: 10px; }
+#summary { font-size: 17px; line-height: 1.35; flex: 1 1 190px; } #counts { margin-right: 10px; } #summary small { display: inline-block; color: var(--soft); font-size: 14px; }
 button { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--soft); border-radius: 3px; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
 button:hover:enabled { background: var(--ink); color: var(--sheet); }
 button.plain { border-color: transparent; text-decoration: underline; padding: 3px 6px; }
@@ -127,11 +127,11 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
 </head>
 <body>
 <main>
-  <header><h1>deanery</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#week">Week</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, using a demanding app, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-controls="pauseMenu" aria-expanded="false">Pause</button><div id="pauseMenu" hidden><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button><div id="pauseOne"></div></div></div></header>
+  <header><h1><svg viewBox="1 2 13.5 11" aria-hidden="true"><path fill="#5fb3c6" d="M1 3.5 6 8.5 4.5 13 8.5 11 6.5 7z"/><path fill="var(--ink)" d="M9.5 2 6 8.5 8.5 11 11 9z"/><path fill="#3f93a8" d="M8.5 11 11 9 14.5 5.5 13 9.5z"/></svg>papercrane</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#week">Week</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, using a demanding app, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-controls="pauseMenu" aria-expanded="false">Pause</button><div id="pauseMenu" hidden><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button><div id="pauseOne"></div></div></div></header>
   <div id="problem" hidden></div>
   <div id="jobsPage">
   <section id="totals" class="totals" aria-label="Reserved and used by running jobs">
-    <div><div class="row"><strong>CPU cores</strong><span class="help" data-about="CPU cores">Reserved is what deanery sets aside for running jobs. Used is what they take right now. After its first minute, a job counts for about what it uses. So more jobs can start, and reserved can pass the budget.</span></div><div id="cpuTotal"></div></div>
+    <div><div class="row"><strong>CPU cores</strong><span class="help" data-about="CPU cores">Reserved is what papercrane sets aside for running jobs. Used is what they take right now. After its first minute, a job counts for about what it uses. So more jobs can start, and reserved can pass the budget.</span></div><div id="cpuTotal"></div></div>
     <div><div class="row"><strong>RAM in GB</strong><span class="help" id="ramTotalHelp" data-about="RAM">.</span></div><div id="ramTotal"></div></div>
   </section>
   <section class="yard" aria-label="Overall budget">
@@ -181,11 +181,11 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <div class="set"><label class="tick"><input id="allProjects" type="checkbox"> Manage all projects</label><span class="help" data-about="managed projects">Builds and tests of a managed project go through the queue. Turn this off to choose projects one by one.</span></div>
   <div id="projects" class="wide"></div>
   <div id="startupBox" hidden><h2>Windows</h2>
-  <div class="set"><label class="tick"><input id="startup" type="checkbox"> Start deanery when I sign in to Windows</label><span class="help" data-about="starting with Windows">Without this, deanery starts with the first build. With it, this page works right after you sign in.</span></div></div>
+  <div class="set"><label class="tick"><input id="startup" type="checkbox"> Start papercrane when I sign in to Windows</label><span class="help" data-about="starting with Windows">Without this, papercrane starts with the first build. With it, this page works right after you sign in.</span></div></div>
   <div id="notifyBox" hidden><h2>Notifications</h2>
   <div class="set"><label class="pick">Tell me about <select id="notify"><option value="">nothing</option><option value="mine">failed builds I start myself</option><option value="all">all failed builds</option></select></label><span class="help" data-about="notifications">Your browser shows them while this page is open, also in a tab in the background. Builds you start yourself are the ones that don't come from a chat. This choice counts for this browser only.</span></div></div>
-  <div class="head"><h2>Claude sessions</h2><span class="help" data-about="Claude sessions">For projects that use the deanery plugin. Every work item is rated easy, medium or hard. Its session and its code reviewer get the model and effort chosen here. New sessions use a change at once, running ones keep what they have. A project can choose its own in AGENTS.md.</span></div>
-  <div class="wide"><table><thead><tr><th scope="col">Work items</th><th scope="col">Model</th><th scope="col">Effort</th></tr></thead><tbody id="levels"></tbody></table></div>
+  <div class="head"><h2>Claude sessions</h2><span class="help" data-about="Claude sessions">For projects that use the papercrane plugin. Every work item is rated easy, medium or hard. Its session and its code reviewer start with the model and effort chosen here. If a session fails once, it tries again with the effort of the Hard row, and after a second time also with its model. So the Hard row is the most that any item gets by itself. New sessions use a change at once, running ones keep what they have. A project can choose its own in AGENTS.md.</span></div>
+  <div class="wide"><table><thead><tr><th scope="col">Work items</th><th scope="col">Starts on</th><th scope="col">Starting effort</th></tr></thead><tbody id="levels"></tbody></table></div>
   <div class="set"><label class="pick">Most items at once in a project <select id="items"><option value="0">no limit</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option>15</option><option>20</option></select></label><span class="help" data-about="items at once">A chat that coordinates a project starts no more sessions than this. Without a limit it judges by what the items would change.</span></div>
   <div class="set"><label class="pick">A coordinator may change a rating <select id="ratings"><option value="auto">higher or lower</option><option value="lower">only lower</option><option value="ask">only after asking me</option></select></label><span class="help" data-about="changing a rating">A coordinator is a chat that runs several items. If it finds that an item is easier or harder than rated, it corrects the rating before work starts and tells you why. Sessions that fail twice always move to the hard row.</span></div>
   <div class="set"><button id="levelDefaults" type="button">Use the defaults</button></div>
@@ -381,7 +381,7 @@ function drawControls() {
   explain('whyHelp', about);
   $('notDemanding').hidden = f.kind !== 'demanding' || f.name === 'a full-screen app';
   explain('cpuHelp', 'All running builds together stay within this.' + (state.cap_works ? ' A change applies at once, also to builds that already run.' : ''));
-  explain('ramTotalHelp', 'Reserved is the most RAM deanery expects running jobs to need. Used is what they take right now. ' + (state.config.hard_ram_limit ? 'Because the limit is strict, all of it counts.' : 'Running jobs rarely all need the most at once, so deanery counts four fifths of what they haven\'t used yet. Reserved can therefore pass the budget a little.'));
+  explain('ramTotalHelp', 'Reserved is the most RAM papercrane expects running jobs to need. Used is what they take right now. ' + (state.config.hard_ram_limit ? 'Because the limit is strict, all of it counts.' : 'Running jobs rarely all need the most at once, so papercrane counts four fifths of what they haven\'t used yet. Reserved can therefore pass the budget a little.'));
   explain('ramHelp', 'New builds wait until they fit. ' + (state.config.hard_ram_limit ? 'The limit is strict: builds that go over it fail.' : 'A lower limit never stops a build that already runs.'));
   $('note').textContent = state.vm_gb > 0 ? `Docker's virtual machine uses ${n1(state.vm_gb)} GB and ${n1(state.vm_cores)} cores.` : '';
 }
@@ -527,7 +527,7 @@ function drawWaiting() {
   const wait = state.active.filter((j) => j.state === 'queued'), known = wait.some((j) => j.place);
   // Jobs on hold have no place and go last. An older service sends no places at all.
   wait.sort((a, b) => (known ? (a.place || Infinity) - (b.place || Infinity) || 0 : 0) || b.priority - a.priority || a.id - b.id);
-  explain('orderHelp', known || !wait.length ? 'Jobs are listed in the order deanery considers them. Projects take turns, and a small job may pass one that doesn\'t fit yet. Once a job has waited 10 minutes, only jobs sent ahead with "Run next" may pass it. Start times are rough.'
+  explain('orderHelp', known || !wait.length ? 'Jobs are listed in the order papercrane considers them. Projects take turns, and a small job may pass one that doesn\'t fit yet. Once a job has waited 10 minutes, only jobs sent ahead with "Run next" may pass it. Start times are rough.'
     : 'Sorted by priority, then by job number. Projects take turns, so jobs may start in another order.');
   const shared = commonReason(wait), first = shared && wait.find((j) => shared.startsWith(`job ${j.id} `));
   $('common').hidden = !shared;
@@ -546,10 +546,10 @@ function drawFirst() {
   all.onclick = () => act('/api/settings', { all_projects: true });
   $('first').replaceChildren(...(managed ? [el('h2', { textContent: 'Ready for the first build' }),
     el('p', { textContent: 'Restart your Claude Code sessions once. From then on their builds and tests show up here by themselves.' }),
-    el('p', { textContent: 'To see it work now, run this in a new terminal:' }), el('pre', { textContent: 'deanery run -- ping -n 20 127.0.0.1' })]
-    : [el('h2', { textContent: 'Choose what deanery looks after' }),
-      el('p', { textContent: 'No project is managed yet, so builds run as if deanery were not there. Turn on all projects, or a single one in a terminal:' }),
-      el('pre', { textContent: 'deanery enable <project folder>' }), all]));
+    el('p', { textContent: 'To see it work now, run this in a new terminal:' }), el('pre', { textContent: 'papercrane run -- ping -n 20 127.0.0.1' })]
+    : [el('h2', { textContent: 'Choose what papercrane looks after' }),
+      el('p', { textContent: 'No project is managed yet, so builds run as if papercrane were not there. Turn on all projects, or a single one in a terminal:' }),
+      el('pre', { textContent: 'papercrane enable <project folder>' }), all]));
 }
 // The browser remembers both choices.
 for (const [id, draw] of [['groupRunning', drawRunning], ['groupWaiting', drawWaiting]]) {
@@ -583,7 +583,7 @@ function drawTables() {
       cell(span(sum((j) => new Date(j.started) - new Date(j.queued))), 'num'), el('td', {}, pauseButton(p.main), ...(state.config.all_projects ? [] : [b])));
   });
   redraw('projects', [rows.length ? table(['Folder', 'Recent jobs', 'Time building', 'Time waiting', ''], rows)
-    : none(state.config.all_projects ? 'Projects show up here after their first build.' : 'No project is managed yet. In a terminal, run: deanery enable <project folder>')]);
+    : none(state.config.all_projects ? 'Projects show up here after their first build.' : 'No project is managed yet. In a terminal, run: papercrane enable <project folder>')]);
   $('flakySection').hidden = !state.flaky.length;
   redraw('flaky', [table(['Project', 'Check', 'Tests that failed', 'Times', 'Last seen', ''], state.flaky.map((f) => {
     const b = el('button', { className: 'plain', textContent: 'Log of the failure' });
@@ -643,8 +643,8 @@ function drawSettings() {
   const c = state.config, busy = document.activeElement && document.activeElement.closest('#budgets, #addApp');
   const key = JSON.stringify([c.mode, c.cpu, c.ram_gb, c.min_free_ram_gb, c.demanding, c.away, c.away_minutes, c.detect_demanding, c.demanding_apps, c.not_demanding_apps, c.reuse_minutes, c.agents, c.max_jobs, c.workflow, c.all_projects]);
   const n = state.saved.count;
-  $('version').textContent = 'deanery ' + state.version + ', free software under the GPL 3.0. ';
-  $('version').append(el('a', { href: 'https://github.com/deandalianis/deanery', textContent: 'Help and source code', target: '_blank', rel: 'noreferrer' }));
+  $('version').textContent = 'papercrane ' + state.version + ', free software under the GPL 3.0. ';
+  $('version').append(el('a', { href: 'https://github.com/deandalianis/papercrane', textContent: 'Help and source code', target: '_blank', rel: 'noreferrer' }));
   $('startupBox').hidden = !state.startup;
   if (!startupBusy) $('startup').checked = state.startup === 'on';
   $('saved').textContent = n ? `${n} ${n === 1 ? 'run' : 'runs'} skipped so far, saving ${span(state.saved.time / 1e6)}.` : '';
@@ -792,7 +792,7 @@ function mark(say) {
     CSS.highlights.set('here', new Highlight(...(here >= 0 ? [rangeOf(hits[here])] : [])));
   }
   const what = $('find').value ? 'Match' : 'Error', n = hits.length >= 5000 ? 'over 5000' : hits.length;
-  const text = (!hits.length ? ($('find').value ? 'Not found' : '') : here >= 0 ? `${what} ${here + 1} of ${n}` : `${n} ${what.toLowerCase()}${hits.length === 1 ? '' : what === 'Match' ? 'es' : 's'}`) + (logCut ? `${hits.length || $('find').value ? '. ' : ''}Only the end is shown. All of it: deanery log ${logJob}` : '');
+  const text = (!hits.length ? ($('find').value ? 'Not found' : '') : here >= 0 ? `${what} ${here + 1} of ${n}` : `${n} ${what.toLowerCase()}${hits.length === 1 ? '' : what === 'Match' ? 'es' : 's'}`) + (logCut ? `${hits.length || $('find').value ? '. ' : ''}Only the end is shown. All of it: papercrane log ${logJob}` : '');
   // A screen reader also hears the line, but only when the user went there.
   if (say || $('findAt').dataset.text !== text) { $('findAt').dataset.text = text; $('findAt').replaceChildren(text, ...(say ? [el('span', { className: 'sr', textContent: ': ' + lineAt(hits[here][0]) })] : [])); }
   $('findBack').disabled = $('findNext').disabled = !hits.length;
@@ -850,9 +850,9 @@ function tell() {
   const fresh = known ? state.history.filter((j) => !known.has(j.id) && failed(j) && ($('notify').value === 'all' || !j.session)) : [];
   known = new Set(state.history.map((j) => j.id));
   if (!$('notify').value || !fresh.length) return;
-  const n = fresh.length > 3 ? new Notification(`${fresh.length} builds failed`, { body: fresh.map((j) => j.project + ', ' + jobName(j)).join('\n').slice(0, 200), tag: 'deanery' }) : null;
+  const n = fresh.length > 3 ? new Notification(`${fresh.length} builds failed`, { body: fresh.map((j) => j.project + ', ' + jobName(j)).join('\n').slice(0, 200), tag: 'papercrane' }) : null;
   if (n) n.onclick = () => { focus(); n.close(); };
-  else for (const j of fresh) { const one = new Notification(`Failed: ${jobName(j)}`.slice(0, 120), { body: `Job ${j.id}, ${j.project}`, tag: 'deanery' + j.id }); one.onclick = () => { focus(); one.close(); openLog(j); }; }
+  else for (const j of fresh) { const one = new Notification(`Failed: ${jobName(j)}`.slice(0, 120), { body: `Job ${j.id}, ${j.project}`, tag: 'papercrane' + j.id }); one.onclick = () => { focus(); one.close(); openLog(j); }; }
 }
 
 let weekAt = 0;
@@ -871,7 +871,7 @@ async function drawWeek() {
   const w = await r.json(), t = w.total, big = (v, text) => el('div', {}, el('b', { textContent: v }), text), share = (a, b) => b ? Math.round(a / b * 100) + '%' : '0%';
   const time = (s) => s < 60 ? Math.round(s) + ' s' : s < 3600 ? about(s) : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
   const notes = [];
-  if (new Date(w.since) > new Date(w.from)) notes.push(`deanery has kept this record since ${new Date(w.since).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`);
+  if (new Date(w.since) > new Date(w.from)) notes.push(`papercrane has kept this record since ${new Date(w.since).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`);
   if (w.before) notes.push(`The 7 days before: ${w.before.jobs} jobs, ${time(w.before.took)} building, ${share(w.before.failed, w.before.jobs)} failed.`);
   if (w.reused.jobs) notes.push(`${w.reused.jobs} checks weren't run again because they had passed on the same code, which saved ${time(w.reused.took)}.`);
   $('weekSum').replaceChildren(el('div', { className: 'figures' }, big(String(t.jobs), 'jobs'), big(time(t.took), 'building'), big(t.jobs ? time(t.waited / t.jobs) : '0 s', 'average wait'), big(share(t.failed, t.jobs), `failed (${t.failed})`)), ...notes.map((text) => el('p', { textContent: text })));
@@ -890,11 +890,11 @@ openPage();
 
 async function load() {
   const r = await fetch('/api/state');
-  if (r.status === 401) throw new Error('This page has expired. In a terminal, run: deanery ui');
+  if (r.status === 401) throw new Error('This page has expired. In a terminal, run: papercrane ui');
   state = await r.json();
   const run = running(), wait = state.active.filter((j) => j.state === 'queued');
   $('counts').textContent = `${run.length} running, ${wait.length} waiting` + (state.config.paused ? `. Paused${state.config.paused_until ? ' until ' + new Date(state.config.paused_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}, so nothing new starts` : '');
-  document.title = run.length + wait.length ? `${run.length} running, ${wait.length} waiting` : 'deanery';
+  document.title = run.length + wait.length ? `${run.length} running, ${wait.length} waiting` : 'papercrane';
   $('pause').textContent = state.config.paused ? 'Resume' : 'Pause';
   $('pause').ariaExpanded = state.config.paused ? null : String(!$('pauseMenu').hidden);
   problem(notice || state.error);
@@ -928,7 +928,7 @@ function connected(on) {
 async function loop() {
   try { await load(); connected(true); } catch (e) {
     connected(false);
-    problem(e instanceof TypeError ? 'The deanery service isn\'t running. It starts again with the next build, or run: deanery start' : e.message);
+    problem(e instanceof TypeError ? 'The papercrane service isn\'t running. It starts again with the next build, or run: papercrane start' : e.message);
     $('counts').textContent = 'Not connected'; $('state').textContent = lastSeen ? `This is how it was at ${lastSeen.toLocaleTimeString()}.` : '';
   }
   setTimeout(loop, document.hidden ? 5000 : 1000);

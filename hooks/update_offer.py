@@ -20,7 +20,7 @@ def main():
     try:
         sys.stdout.write(offer(event.get("cwd")))
     except Exception as error:  # never block a prompt because of this notice
-        sys.stderr.write("deanery: looking for updates failed: %s\n" % error)
+        sys.stderr.write("papercrane: looking for updates failed: %s\n" % error)
     return 0
 
 

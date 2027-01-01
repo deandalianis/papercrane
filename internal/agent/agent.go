@@ -258,8 +258,8 @@ func (s Spec) Prompt() string {
 
 // Names of the variables that tell the hook and the queue about the agent.
 const (
-	JobVar   = "DEANERY_AGENT"          // the agent's job
-	AllowVar = "DEANERY_AGENT_COMMANDS" // what it may run, as JSON
+	JobVar   = "PAPERCRANE_AGENT"          // the agent's job
+	AllowVar = "PAPERCRANE_AGENT_COMMANDS" // what it may run, as JSON
 )
 
 // secret matches the names of variables that probably hold one.
@@ -272,7 +272,7 @@ func (s Spec) Env(environ []string, m Model, job string) []string {
 	for _, e := range environ {
 		k, _, _ := strings.Cut(strings.ToUpper(e), "=")
 		if strings.HasPrefix(k, "ANTHROPIC") || strings.HasPrefix(k, "CLAUDE") && k != "CLAUDE_CODE_GIT_BASH_PATH" ||
-			k == "API_TIMEOUT_MS" || k == "DEANERY_JOB" || secret.MatchString(k) {
+			k == "API_TIMEOUT_MS" || k == "PAPERCRANE_JOB" || secret.MatchString(k) {
 			continue
 		}
 		env = append(env, e)

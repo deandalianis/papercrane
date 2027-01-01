@@ -423,19 +423,19 @@ class HookProcessTest(unittest.TestCase):
         self.assertIn("alone doesn't make an item hard", out)
         self.assertIn("Don't start it again", out)
 
-    def test_session_start_explains_deanery_only_where_it_is_installed(self):
+    def test_session_start_explains_papercrane_only_where_it_is_installed(self):
         self.write_agents(AGENTS)
         event = {"cwd": self.folder}
         local = tempfile.mkdtemp()
         nowhere = {"LOCALAPPDATA": local, "PATH": ""}
         with mock.patch.dict(os.environ, nowhere):
-            self.assertNotIn("DEANERY_FRESH", self.run_hook("session_start.py", event).stdout)
-            program = os.path.join(local, "deanery", "bin", "deanery.exe")
+            self.assertNotIn("PAPERCRANE_FRESH", self.run_hook("session_start.py", event).stdout)
+            program = os.path.join(local, "papercrane", "bin", "papercrane.exe")
             os.makedirs(os.path.dirname(program))
             open(program, "w").close()
             out = self.run_hook("session_start.py", event).stdout
-        self.assertIn("DEANERY_FRESH=1", out)
-        self.assertIn("DEANERY_QUIET=1", out)
+        self.assertIn("PAPERCRANE_FRESH=1", out)
+        self.assertIn("PAPERCRANE_QUIET=1", out)
         self.assertIn('"%s" status' % program.replace("\\", "/"), out)
 
     def test_session_start_names_the_integration_branch(self):
@@ -473,7 +473,7 @@ class HookProcessTest(unittest.TestCase):
     def test_session_start_names_strata_only_when_on(self):
         event = {"cwd": self.folder}
         local = tempfile.mkdtemp()
-        program = os.path.join(local, "deanery", "bin", "deanery.exe")
+        program = os.path.join(local, "papercrane", "bin", "papercrane.exe")
         os.makedirs(os.path.dirname(program))
         here = mock.patch.dict(os.environ, {"LOCALAPPDATA": local, "PATH": ""})
         here.start()

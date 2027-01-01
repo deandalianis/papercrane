@@ -7,7 +7,7 @@ we can agree on it before you spend time.
 
 | Folder | What |
 | --- | --- |
-| `cmd/deanery`, `internal` | The queue, in Go, with no dependencies. The status page is one file: `internal/server/page.html`. |
+| `cmd/papercrane`, `internal` | The queue, in Go, with no dependencies. The status page is one file: `internal/server/page.html`. |
 | `skills`, `hooks`, `.claude-plugin` | The Claude Code plugin. The hooks are Python 3 with no dependencies. |
 | `tests` | Tests of the plugin. Those of the queue are next to its code. |
 | `docs` | Reference, and the reasons behind the design. |
@@ -23,7 +23,7 @@ python -m unittest discover -s tests
 `go test ./...` takes several minutes, because the end-to-end tests start real builds. They use
 a service and settings of their own, so a queue that you have installed isn't touched.
 
-To try a change next to an installed queue, set `DEANERY_HOME` to an empty folder and choose
+To try a change next to an installed queue, set `PAPERCRANE_HOME` to an empty folder and choose
 another `port` in the `config.json` there.
 
 ## Rules

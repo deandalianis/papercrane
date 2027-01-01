@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/agent"
-	"github.com/deandalianis/deanery/internal/server"
+	"github.com/deandalianis/papercrane/internal/agent"
+	"github.com/deandalianis/papercrane/internal/server"
 )
 
 // fakeClaude stands in for the Claude Code CLI. It makes a file, waits for one
@@ -195,7 +195,7 @@ func TestAgentsRunOnlyWhatTheyMay(t *testing.T) {
 	for cmd, want := range map[string]string{
 		"bash run_tests.sh": "allow", "npm test -- cart": "allow",
 		"bash run_tests.sh | tail -5": "deny", "cd web && npm test": "deny", "npm test; npm run build": "deny",
-		"npm run build": "deny", "DEANERY_FIRST=1 npm test && npm run build": "deny",
+		"npm run build": "deny", "PAPERCRANE_FIRST=1 npm test && npm run build": "deny",
 		"git status": "", "echo hello": "", // left to the CLI
 	} {
 		h := hook1(t, a.env, map[string]any{"tool_name": "Bash", "cwd": a.dir, "tool_input": map[string]any{"command": cmd}})

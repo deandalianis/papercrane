@@ -32,16 +32,16 @@ def newest(name):
 def run(script, event, strict):
     """Return (exit code, output, errors) of a hook. A strict one reports its own bugs with 1."""
     env = dict(os.environ, CLAUDE_PLUGIN_ROOT=os.path.dirname(os.path.dirname(script)))
-    env.pop("DEANERY_STRICT_HOOK", None)
+    env.pop("PAPERCRANE_STRICT_HOOK", None)
     if strict:
-        env["DEANERY_STRICT_HOOK"] = "1"
+        env["PAPERCRANE_STRICT_HOOK"] = "1"
     done = subprocess.run([sys.executable, script], input=event, capture_output=True, env=env, timeout=12)
     return done.returncode, done.stdout, done.stderr
 
 
 def worked(name, code, err):
     """Whether a hook did its work. Python itself exits with 2 too, for a script it can't run."""
-    return code == 0 or code == 2 and name == "guard_git" and err.startswith(b"deanery: ")
+    return code == 0 or code == 2 and name == "guard_git" and err.startswith(b"papercrane: ")
 
 
 def main(name):

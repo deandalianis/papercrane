@@ -185,7 +185,7 @@ func (s *Set) Classify(cmd, shell string) Result {
 func (s *Set) Measure(cmd, shell string) Result {
 	r := s.classify(cmd, shell, 0)
 	if !r.Heavy && (r.Reason == nothingHeavy || strings.HasPrefix(r.Reason, skipped)) {
-		r = Result{Heavy: true, Rule: "benchmark", CPU: 4, RAMGB: 4, Limit: 180, Reason: "was marked with DEANERY_QUIET=1"}
+		r = Result{Heavy: true, Rule: "benchmark", CPU: 4, RAMGB: 4, Limit: 180, Reason: "was marked with PAPERCRANE_QUIET=1"}
 	}
 	r.Quiet = r.Heavy
 	return s.finish(r, cmd, shell)

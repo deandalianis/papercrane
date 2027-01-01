@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
+	"github.com/deandalianis/papercrane/internal/config"
 )
 
 // object is a JSON object that keeps its key order, so editing settings.json
@@ -95,7 +95,7 @@ func ours(entry json.RawMessage) bool {
 		return false
 	}
 	h := e.Hooks[0]
-	return strings.Contains(strings.ToLower(h.Command), "deanery") && len(h.Args) == 1 && h.Args[0] == "hook"
+	return strings.Contains(strings.ToLower(h.Command), "papercrane") && len(h.Args) == 1 && h.Args[0] == "hook"
 }
 
 // Installed returns the program that the hook in a settings file starts, or "",
@@ -186,7 +186,7 @@ func Edit(path, exe string) (backup string, err error) {
 		return fail(err)
 	}
 	if !missing {
-		backup = path + ".deanery-backup-" + time.Now().Format("20060102-150405")
+		backup = path + ".papercrane-backup-" + time.Now().Format("20060102-150405")
 		if err := config.WriteFile(backup, b); err != nil {
 			return "", err
 		}

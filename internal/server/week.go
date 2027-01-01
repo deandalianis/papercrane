@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
+	"github.com/deandalianis/papercrane/internal/config"
 )
 
 // The history holds only the latest jobs, which can be a few hours. For the

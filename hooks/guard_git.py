@@ -638,7 +638,7 @@ def main():
     reason = check(command, key_for, in_main_folder, read_file, pause_reason=pause_reason,
                    integration_for=integration_for)
     if reason:
-        sys.stderr.write("deanery: " + reason + "\n")
+        sys.stderr.write("papercrane: " + reason + "\n")
         return 2
     return 0
 
@@ -648,9 +648,9 @@ def run():
     try:
         return main()
     except Exception as error:  # noqa: BLE001 - a guard bug must not stop all work
-        if os.environ.get("DEANERY_STRICT_HOOK"):
+        if os.environ.get("PAPERCRANE_STRICT_HOOK"):
             raise  # run_hook.py then asks the chat's own copy
-        text = "deanery: guard failed: %s: %s" % (type(error).__name__, error)
+        text = "papercrane: guard failed: %s: %s" % (type(error).__name__, error)
         sys.stderr.write(text + "\n")
         sys.stdout.write(json.dumps({"systemMessage": text}) + "\n")
         return 0

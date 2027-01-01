@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/deandalianis/deanery/internal/agent"
-	"github.com/deandalianis/deanery/internal/client"
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/hook"
+	"github.com/deandalianis/papercrane/internal/agent"
+	"github.com/deandalianis/papercrane/internal/client"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/hook"
 )
 
 // many is a flag that can be given more than once.
@@ -21,7 +21,7 @@ type many []string
 func (m *many) String() string     { return strings.Join(*m, ", ") }
 func (m *many) Set(v string) error { *m = append(*m, v); return nil }
 
-// agentCommand is `deanery agent`. Both forms print one line of JSON.
+// agentCommand is `papercrane agent`. Both forms print one line of JSON.
 func agentCommand(args []string) int {
 	if len(args) == 1 && args[0] == "check" {
 		m, err := agent.Look(agent.URL())
@@ -38,7 +38,7 @@ func agentCommand(args []string) int {
 		return 0
 	}
 	if len(args) == 0 || args[0] != "run" {
-		return fail(errors.New("use: deanery agent check, or: deanery agent run --brief FILE --test \"command\""))
+		return fail(errors.New("use: papercrane agent check, or: papercrane agent run --brief FILE --test \"command\""))
 	}
 	f := flag.NewFlagSet("agent run", flag.ExitOnError)
 	dir := f.String("worktree", ".", "the folder it works in")
@@ -80,7 +80,7 @@ func agentJob(args []string) int {
 	r := agent.Result{Status: "failed", Summary: "this agent's work has expired; start it again"}
 	if len(args) == 1 {
 		if b, err := os.ReadFile(args[0]); err == nil && json.Unmarshal(b, &s) == nil {
-			r = agent.Run(s, client.Exe(), os.Getenv("DEANERY_JOB"), os.Stdout)
+			r = agent.Run(s, client.Exe(), os.Getenv("PAPERCRANE_JOB"), os.Stdout)
 		}
 	}
 	fmt.Println("\n" + r.Line())

@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/client"
-	"github.com/deandalianis/deanery/internal/config"
-	"github.com/deandalianis/deanery/internal/hook"
-	"github.com/deandalianis/deanery/internal/server"
-	"github.com/deandalianis/deanery/internal/startup"
+	"github.com/deandalianis/papercrane/internal/client"
+	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/hook"
+	"github.com/deandalianis/papercrane/internal/server"
+	"github.com/deandalianis/papercrane/internal/startup"
 )
 
 // doctor checks the setup and says how to put right what is wrong. It changes
@@ -25,26 +25,26 @@ func doctor() int {
 		bad++
 		fmt.Printf("  FIX   "+text+"\n        "+how+"\n", a...)
 	}
-	fmt.Printf("deanery %s on %s/%s\n", server.Version, runtime.GOOS, runtime.GOARCH)
+	fmt.Printf("papercrane %s on %s/%s\n", server.Version, runtime.GOOS, runtime.GOARCH)
 
 	exe := config.Program()
 	if out, err := exec.Command(exe, "version").Output(); err != nil {
-		fix("Run: deanery setup", "deanery isn't installed in its own folder")
-	} else if v := strings.TrimPrefix(strings.TrimSpace(string(out)), "deanery "); v != server.Version {
-		note("Installed is version %s, and this is %s. To install this one, run: deanery setup", v, server.Version)
+		fix("Run: papercrane setup", "papercrane isn't installed in its own folder")
+	} else if v := strings.TrimPrefix(strings.TrimSpace(string(out)), "papercrane "); v != server.Version {
+		note("Installed is version %s, and this is %s. To install this one, run: papercrane setup", v, server.Version)
 	} else {
 		ok("Installed")
 	}
 
 	switch at, off, err := hook.Installed(hook.UserSettings()); {
 	case err != nil:
-		fix("Put the file right, then run: deanery setup", "Claude Code's settings can't be read: %v", err)
+		fix("Put the file right, then run: papercrane setup", "Claude Code's settings can't be read: %v", err)
 	case at == "":
-		fix("Run: deanery setup", "Claude Code doesn't send its builds to the queue, because the hook is missing")
+		fix("Run: papercrane setup", "Claude Code doesn't send its builds to the queue, because the hook is missing")
 	case off:
 		fix(`Remove "disableAllHooks" from its settings`, "Claude Code has all hooks turned off, so builds skip the queue")
 	case !config.Same(at, exe):
-		fix("Run: deanery setup", "Claude Code's hook starts another copy of deanery: %s", at)
+		fix("Run: papercrane setup", "Claude Code's hook starts another copy of papercrane: %s", at)
 	default:
 		ok("Claude Code sends its builds here")
 	}
@@ -56,7 +56,7 @@ func doctor() int {
 	case cfg.AllProjects:
 		ok("All projects are managed")
 	case len(cfg.Projects) == 0:
-		fix("Run: deanery enable --all, or in a project: deanery enable", "No project is managed, so nothing is queued")
+		fix("Run: papercrane enable --all, or in a project: papercrane enable", "No project is managed, so nothing is queued")
 	default:
 		ok("%d projects are managed", len(cfg.Projects))
 	}
@@ -65,11 +65,11 @@ func doctor() int {
 	if _, err := server.Token(); err != nil {
 		fix("Make that file readable, or delete it", "The secret of the service can't be read: %v", err)
 	} else if c, err := client.Connect(false); err != nil && answers(cfg.Port) {
-		fix("If deanery itself hangs, run: deanery stop --force", "The service can't be reached: %v", err)
+		fix("If papercrane itself hangs, run: papercrane stop --force", "The service can't be reached: %v", err)
 	} else if err != nil {
-		note("The service isn't running. It starts with the next build, or with: deanery start")
+		note("The service isn't running. It starts with the next build, or with: papercrane start")
 	} else if err := c.Call("GET", "/api/state", nil, &s); err != nil {
-		fix("Run: deanery stop, then: deanery start", "The service doesn't answer properly: %v", err)
+		fix("Run: papercrane stop, then: papercrane start", "The service doesn't answer properly: %v", err)
 	} else {
 		if s.Version != server.Version {
 			note("The running service is version %s", s.Version)
@@ -80,7 +80,7 @@ func doctor() int {
 			fix("See the message", "The service reports a problem: %s", s.Error)
 		}
 		if s.Config.Paused {
-			note("The queue is paused%s. To go on, run: deanery resume", until(s.Config))
+			note("The queue is paused%s. To go on, run: papercrane resume", until(s.Config))
 		}
 		for _, j := range s.Active {
 			if j.Hint != "" {
@@ -96,13 +96,13 @@ func doctor() int {
 	case "on":
 		ok("It starts when you sign in to Windows")
 	case "off":
-		note("It doesn't start when you sign in to Windows. To change that, run: deanery startup on")
+		note("It doesn't start when you sign in to Windows. To change that, run: papercrane startup on")
 	}
 	if bad > 0 {
 		fmt.Printf("\n%d to fix.\n", bad)
 		return 1
 	}
-	fmt.Println("\nEverything works. To also test limits and measuring, run: deanery selftest")
+	fmt.Println("\nEverything works. To also test limits and measuring, run: papercrane selftest")
 	return 0
 }
 

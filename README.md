@@ -1,9 +1,9 @@
-# deanery
+# papercrane
 
 **Run many Claude Code agents on one PC without them getting in each other's way.**
 
 One agent is easy. With ten, they edit the same files, push over each other, and start ten
-test runs at once until the PC stops responding. deanery has two parts that solve this. Use
+test runs at once until the PC stops responding. papercrane has two parts that solve this. Use
 both, or just one:
 
 - **The queue** puts every build and test of every agent in one line, with one CPU and RAM
@@ -18,8 +18,7 @@ both, or just one:
 - **Nothing to remember.** A Claude Code hook recognizes heavy commands such as
   `gradlew build`, `npm test` or `cargo test`, and queues them. Light ones run at once.
 - **Gets out of your way.** While you use a demanding app, such as Blender or a video
-  editor, builds keep to a few cores.
-  When you leave the PC, builds may use nearly all of it.
+  editor, builds keep to a few cores. When you leave the PC, builds may use nearly all of it.
 - **Short answers.** When a build fails, the agent gets the failed tests and their errors, not
   thousands of lines of log. That saves tokens.
 - **No repeated work.** A check that already passed on the same code isn't run again. Tests
@@ -49,49 +48,278 @@ flowchart LR
 It is opinionated: no pull requests, and agents push to your main branch, or to another one
 that you name. [All about the workflow](docs/workflow.md)
 
+**Contents:** [Install](#install) · [Use the queue](#use-the-queue) ·
+[Use the workflow](#use-the-workflow) · [Settings](#settings) ·
+[Update and remove](#update-and-remove) · [Problems](#problems)
+
 ## Install
 
-You need Windows 10 or 11, [Claude Code](https://claude.com/claude-code), Git, Python 3 and
-[Go](https://go.dev/dl/) 1.26 or newer. The workflow also needs a Plane workspace and its MCP
-server. In PowerShell:
+### 1. Get what it needs
+
+| For | You need |
+| --- | --- |
+| Both parts | Windows 10 or 11, [Claude Code](https://claude.com/claude-code), Git |
+| The queue | [Go](https://go.dev/dl/) 1.26 or newer, to build the program |
+| The workflow | Python 3, and a [Plane](https://plane.so) workspace, where the work items live |
+
+### 2. Run the setup
+
+In PowerShell:
 
 ```powershell
-git clone https://github.com/deandalianis/deanery
-cd deanery
+git clone https://github.com/deandalianis/papercrane
+cd papercrane
 powershell -ExecutionPolicy Bypass -File setup.ps1
 ```
 
-The script first checks what is missing and how to get it. `-Only queue` or `-Only plugin`
-installs one part, and `-Check` changes nothing. Then restart your Claude Code sessions.
+The script first checks what is missing and says how to get it. Then it installs both parts, and
+asks whether to queue the builds of all your projects and whether to start with Windows.
 
-To use the workflow in a project, tell Claude there: *set up this project for the agent
-workflow*.
+| Option | What it does |
+| --- | --- |
+| `-Check` | only looks, and changes nothing |
+| `-Only queue` | installs just the queue |
+| `-Only plugin` | installs just the workflow |
+
+### 3. Connect Plane (only for the workflow)
+
+Add Plane's MCP server under the name `plane`, because the skills look for that name:
+
+```powershell
+claude mcp add --scope user --transport http plane https://mcp.plane.so/http/mcp
+```
+
+If PowerShell doesn't know `claude`, install the
+[Claude Code CLI](https://code.claude.com/docs/en/setup) first. The desktop app alone doesn't add it.
+
+Then type `/mcp` in a Claude Code session and sign in to Plane. For a Plane server of your own, or an
+API key, see [Plane's instructions](https://github.com/makeplane/plane-mcp-server#readme).
+
+### 4. Restart and check
+
+Restart your Claude Code sessions, so that they load the hook and the plugin. Then, in a new
+terminal:
+
+```powershell
+papercrane doctor
+```
+
+It lists what works, and how to fix what doesn't.
+
+## Use the queue
+
+**You don't have to do anything.** Work with Claude as before. When an agent runs a heavy
+command, such as `npm test`, a hook sends it through the queue:
+
+1. The job waits until its cores and RAM fit in the budget.
+2. It runs in the agent's own folder, and the agent waits for it.
+3. The agent gets the result: the normal output if it passed, or the failed tests and their
+   errors if it didn't.
+
+To see what the queue does with a command, without running it:
+
+```powershell
+papercrane check "npm run build"
+```
+
+### Watch and steer it
+
+`papercrane ui`, or papercrane in the Start menu, opens the status page. There you can:
+
+- see what runs, what waits and why, and about when it starts
+- open a job's log while it runs. The log of a failed job opens at its first error.
+- start a waiting job next, hold it or cancel it
+- pause all new builds or those of one project
+- drag the sliders to change how many cores and how much RAM builds may use
+- see under **Week** which builds took the most time and what failed most
+
+The same from a terminal:
+
+| You want to | Command |
+| --- | --- |
+| See the queue | `papercrane status` |
+| Run job 12 next, or stop it | `papercrane bump 12`, `papercrane cancel 12` |
+| Read its log | `papercrane log 12` |
+| Pause new builds for an hour | `papercrane pause 1h`, and `papercrane resume` to end it sooner |
+| Change the budget | `papercrane budget --cpu 10 --ram 32 --free 6` |
+| Queue a command of your own | `papercrane run -- npm test` |
+
+Commands that you type in your own terminal aren't queued, unless you use `papercrane run`.
+
+### The budget
+
+In **auto** mode, papercrane picks one of three budgets by what you do:
+
+| You are | Builds get, unless you change it |
+| --- | --- |
+| using the PC | three quarters of the cores and half the RAM |
+| using a demanding app, such as Blender or a game | a sixth of the cores and a fifth of the RAM |
+| away for 10 minutes, or the PC is locked | all cores but one and three quarters of the RAM |
+
+Choose **manual** at the top of the page to keep to one budget.
+
+### Words an agent can put in front
+
+You can ask Claude for these in plain words, for example "run that test first":
+
+| In front of a command | What happens |
+| --- | --- |
+| `PAPERCRANE_FIRST=1` | it goes ahead of other waiting jobs |
+| `PAPERCRANE_FRESH=1` | it really runs, even if it already passed on the same code |
+| `PAPERCRANE_QUIET=1` | it is a benchmark: it waits until you are away, and runs alone |
+
+### A script that it doesn't know
+
+papercrane knows the common build tools. For a script of your own, put a `.papercrane.json` in the project:
+
+```json
+{
+  "rules": [
+    { "name": "full-check", "match": "^check-all\\b", "cpu": 4, "ram_gb": 6 }
+  ]
+}
+```
+
+More about all of this is in [the queue's guide](docs/queue.md).
+
+## Use the workflow
+
+### Set up a project, once
+
+Open a Claude Code session in the project and say:
+
+> Set up this project for the agent workflow.
+
+Claude looks at the project and asks what it can't find out, such as the Plane project and the test
+command. It then adds a "Workflow settings" section to the project's `AGENTS.md`:
+
+```markdown
+## Workflow settings
+
+- Owner: Sam
+- Plane project: SHOP
+- Test command: `npm test`
+- No-test-run files: `*.md`
+- Shared files: `AGENTS.md`, `README.md`
+```
+
+Projects without this section aren't affected by the workflow.
+
+### Work with it
+
+You steer everything by talking to Claude. `SHOP-12` stands for a work item in Plane.
+
+| You want to | Say |
+| --- | --- |
+| Plan work | *Plan a coupon field at checkout in Plane.* |
+| Have one item done | *Do SHOP-12.* or *Pick up the next item.* |
+| Have several done at once | *Coordinate SHOP-12, SHOP-14 and SHOP-15.* |
+| Have it go on by itself | *Coordinate this project and keep going.* |
+| Stop for now | *Pause all work.* or *Pause SHOP-12.* |
+| Go on | *Resume.* |
+| Clean up | *Archive the finished sessions.* |
+
+**A first run, step by step**
+
+1. *"Plan a coupon field at checkout in Plane."* Claude writes one or more items. Each says what to
+   do, when it is done, and how hard it is. Read them, and have Claude change what you don't like.
+2. *"Do SHOP-12."* Claude moves the item to In Progress, makes a branch and a worktree
+   next to your project folder, and writes the code there. Your own folder stays as it is.
+3. Claude runs the tests, and a fresh agent that didn't write the code reviews it.
+4. Claude rebases, tests again when needed, and pushes to your main branch.
+5. The item moves to Done with a comment about what changed, and the worktree is removed.
+
+Claude asks you when a decision is yours. It doesn't ask before it pushes finished work: telling it to
+do the item is the go-ahead. If you don't want agents on `main`, name another branch with
+`- Integration branch: develop`.
+
+**Several items at once.** A chat that coordinates starts one session per item, so this needs
+the Claude desktop app. It picks items that don't wait for each other, starts them, tells you
+when one has a question, and cleans up. You can open each session and talk to it directly.
+
+### Options for a project
+
+Add these lines to its Workflow settings:
+
+| Line | What it does |
+| --- | --- |
+| `- Merge train: on` | finished branches are merged together, with one full test run for all |
+| `- Integration branch: develop` | agents push there, and never to `main` |
+| `- Strata delegation: smart` | Claude hands suitable pieces of coding to a local model |
+| `- Hard items: Opus, xhigh` | this project's own model and effort. Also for `Easy items` and `Medium items` |
+| `- Items at once: 3` | most items at once in this project |
+
+[The workflow's guide](docs/workflow.md) explains each of them, and every skill.
+
+## Settings
+
+The settings are on the status page, under **Settings**:
+
+- **Budgets** for using the PC, using a demanding app and being away, and which apps are demanding
+- **Projects** whose builds are queued
+- **Claude sessions:** which model and effort easy, medium and hard items start with, how many
+  run at once, and whether a coordinator may change a rating
+- **Local agents:** how many run at the same time
+- **Starting with Windows**, notifications, and skipping checks that already passed
+
+Changes apply at once. [All settings](docs/queue.md#settings)
+
+## Update and remove
+
+To update the queue, run this in the folder you cloned. Running builds finish first:
+
+```powershell
+git pull
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Only queue
+```
+
+To update the workflow, type `/plugin marketplace update papercrane` in a Claude Code session, or
+have it update by itself: type `/plugin`, open Marketplaces, choose papercrane and turn on auto-update.
 
 <details>
-<summary>Only the plugin, without the script</summary>
+<summary>Install or update the plugin without the script</summary>
 
 In a Claude Code session:
 
 ```
-/plugin marketplace add deandalianis/deanery
-/plugin install deanery@deanery
+/plugin marketplace add deandalianis/papercrane
+/plugin install papercrane@papercrane
 ```
 
 To get new versions by themselves, add this to `~/.claude/settings.json`:
 
 ```json
 "extraKnownMarketplaces": {
-  "deanery": {
-    "source": { "source": "github", "repo": "deandalianis/deanery" },
+  "papercrane": {
+    "source": { "source": "github", "repo": "deandalianis/papercrane" },
     "autoUpdate": true
   }
 },
-"enabledPlugins": { "deanery@deanery": true }
+"enabledPlugins": { "papercrane@papercrane": true }
 ```
 
 </details>
 
-To remove the queue again: `deanery uninstall`.
+To remove the queue:
+
+```powershell
+papercrane uninstall
+papercrane stop
+```
+
+Then delete `%LOCALAPPDATA%\papercrane`. To remove the workflow, type
+`/plugin uninstall papercrane@papercrane` in a Claude Code session.
+
+## Problems
+
+| What you see | What to do |
+| --- | --- |
+| Something doesn't work | `papercrane doctor` says what and how to fix it |
+| Builds aren't queued | `papercrane check "the command"`, then restart the session |
+| A job waits for a long time | the status page shows the reason. Raise the budget, or choose "Run next" |
+| "still waiting" or "still running", exit code 75 | the job hasn't failed. Claude runs the `wait` command that it prints |
+| Claude doesn't know the workflow | check that `AGENTS.md` has the "Workflow settings" section, and restart the session |
+| Claude can't find Plane | type `/mcp` and see whether `plane` is connected |
 
 ## Good to know
 
@@ -109,5 +337,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Why things are the way they are is in
 
 ## License
 
-[GPL-3.0](LICENSE). You may use, change and share deanery. If you distribute a changed version, its
+[GPL-3.0](LICENSE). You may use, change and share papercrane. If you distribute a changed version, its
 source must be available under the same license.

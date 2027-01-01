@@ -39,7 +39,7 @@ class UpdateNoticeTest(unittest.TestCase):
             f.write(text)
 
     def install(self, version, path):
-        record = {"version": 2, "plugins": {"deanery@deanery": [
+        record = {"version": 2, "plugins": {"papercrane@papercrane": [
             {"scope": "user", "installPath": path, "version": version}]}}
         self.write(os.path.join(self.config, "plugins", "installed_plugins.json"),
                    json.dumps(record))

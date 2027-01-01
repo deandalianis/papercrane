@@ -13,8 +13,8 @@ What each part does, and the settings of a project. Start with the [README](../R
 | `finish-item` skill | Moves the item to Done, removes the worktree, hands over the session. |
 | `archive-session` skill | Checks a finished session, archives it and removes what it left. |
 | `coordinate-items` skill | Runs several items at once, each in its own session; reads their statuses, archives finished ones at once, sweeps for leftovers and, when told to keep going, keeps starting ready items. |
-| `pause-work` skill | Pauses the whole project or one item at a safe point, or lets running items finish and starts nothing new, and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/deanery/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
-| `update-workflow` skill | Asks before a new deanery is installed. Pauses the running chats in all projects for that, or for a restart of the Claude app or the PC, and resumes them afterwards. Its state is kept by `hooks/update_flow.py`. |
+| `pause-work` skill | Pauses the whole project or one item at a safe point, or lets running items finish and starts nothing new, and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/papercrane/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
+| `update-workflow` skill | Asks before a new papercrane is installed. Pauses the running chats in all projects for that, or for a restart of the Claude app or the PC, and resumes them afterwards. Its state is kept by `hooks/update_flow.py`. |
 | `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
 | `delegate-to-strata` skill | When the project turns it on, hands coding pieces of an item to an agent on Strata, which runs as a job in the queue; Claude keeps the item, checks the result and reviews it. |
 | `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
@@ -85,17 +85,17 @@ for a train instead:
 - Each item arrives as a merge commit, `[KEY-12] Merge <branch>`, so the history is no
   longer a straight line.
 
-Who is ready is kept in `.git/deanery/train.json`; what is merged is read
+Who is ready is kept in `.git/papercrane/train.json`; what is merged is read
 from Git. The tool does the push itself and refuses it while work is paused, or when the
 stack differs from the commit that was tested. It is off unless a project sets it, and rules in a project's own `AGENTS.md`
 still win. See the [design](design/merge-train.md).
 
 ## Build queue
 
-On a computer with [deanery](queue.md), builds and tests from every session go through one queue. The
+On a computer with [papercrane](queue.md), builds and tests from every session go through one queue. The
 session-start rules then say so, and the skills use it: reviews and merges always run the
 tests for real, a merge goes ahead of other jobs, and a coordinator starts only items that
-need few builds while five or more jobs wait. deanery reads the "Test command" setting to
+need few builds while five or more jobs wait. papercrane reads the "Test command" setting to
 know a project's own test script. Without the queue nothing changes.
 
 ## Agents on Strata
@@ -131,7 +131,7 @@ Each work item is rated easy, medium or hard. That decides which model its sessi
 code reviewer run on, and how much they think. Choose on the status page under Settings,
 "Claude sessions". The defaults:
 
-| Work items | Model | Effort |
+| Work items | Starts on | Starting effort |
 | --- | --- | --- |
 | Easy | Sonnet | medium |
 | Medium | Sonnet | medium |
@@ -139,14 +139,14 @@ code reviewer run on, and how much they think. Choose on the status page under S
 
 ![The settings on the status page](images/settings.jpg)
 
-An item keeps the model of its rating. If a review finds serious problems or its tests keep
-failing, the same model tries again with high effort. Only after a second failed round does it
-move to the hard row. Changes to money, sign-in, rights or private data get the reviewer of a
-hard item, but not a stronger writer.
+These are what a session starts with. If a review finds serious problems or its tests keep
+failing, the same model tries again with the effort of the hard row. Only after a second
+failed round does it also get the model of the hard row. Changes to money, sign-in, rights or
+private data get the reviewer of a hard item, but not a stronger writer.
 
-A chat that coordinates several items may correct a rating before the work starts, higher or lower, and
-tells you why. On the page you can allow only lower ones, or have it ask you first (`auto`,
-`lower` or `ask` in a project's settings).
+A chat that coordinates several items may correct a rating before the work starts, higher or
+lower, and tells you why. On the page you can allow only lower ones, or have it ask you first
+(`auto`, `lower` or `ask` in a project's settings).
 
 The easy row is the least that an item gets, and the hard row the most, also when a session
 struggles. Helpers that only read use a smaller model. There is no limit on how many items run

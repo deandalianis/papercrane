@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
+	"github.com/deandalianis/papercrane/internal/config"
 )
 
 // keepFor is how long waiting jobs outlast a stopped service. An update takes
@@ -77,7 +77,7 @@ func (s *Server) takeBack(known map[int]bool) {
 		}
 		j.Waiters, j.Why, j.Place = 0, "", 0
 		if age := now.Sub(k.At); age < 0 || age > keepFor {
-			j.State, j.Exit, j.Ended, j.Note = Lost, 75, now, "deanery was stopped while this job waited"
+			j.State, j.Exit, j.Ended, j.Note = Lost, 75, now, "papercrane was stopped while this job waited"
 			s.record(j)
 			continue
 		}

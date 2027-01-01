@@ -28,7 +28,7 @@ and one session merges, tests and pushes. This makes it a setting for any projec
 ## How it works
 
 `- Merge train: on` in the Workflow settings turns it on. `hooks/train_state.py` keeps the list of
-ready branches and who drives the train in `<git common dir>/deanery/train.json`, next
+ready branches and who drives the train in `<git common dir>/papercrane/train.json`, next
 to `pause.json`. The file says who waits. Git says what is merged.
 
 1. **Ready.** An item session finishes as before, but runs only the tests for what it changed. It
@@ -41,7 +41,7 @@ to `pause.json`. The file says who waits. Git says what is merged.
    running train looks again before it stops.
 3. **Stack.** In a worktree of its own (`../<repo>-train`, on no branch), the driver starts from
    the newest integration branch and merges each ready commit with `--no-ff`.
-4. **Test.** The full test command runs once, with `DEANERY_FRESH=1 DEANERY_FIRST=1` where deanery is installed.
+4. **Test.** The full test command runs once, with `PAPERCRANE_FRESH=1 PAPERCRANE_FIRST=1` where papercrane is installed.
 5. **Push.** Green: `train_state.py push <tested commit>`, never forced. Then `train_state.py end`
    sorts out what is merged, names whom to tell and frees the train.
 

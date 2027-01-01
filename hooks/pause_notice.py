@@ -20,7 +20,7 @@ def main():
     try:
         sys.stdout.write(notice_for(event.get("cwd")))
     except Exception as error:  # never block a prompt because of this notice
-        sys.stderr.write("deanery: pause notice failed: %s\n" % error)
+        sys.stderr.write("papercrane: pause notice failed: %s\n" % error)
     return 0
 
 

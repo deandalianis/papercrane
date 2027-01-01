@@ -30,44 +30,44 @@ once and pushes (merge-train). Its state is kept by:
 STRATA_RULE = """
 Strata delegation: {mode}. Coding pieces may go to the local Strata model; use the
 delegate-to-strata skill. Agents run through the queue:
-  "{deanery}" agent check | run
+  "{papercrane}" agent check | run
 """
 
 
-DEANERY_RULE = """
-This computer has deanery, the queue for builds and tests. Put these in front of a test
-command when a skill says so (in PowerShell: $env:DEANERY_FRESH=1; first):
-  DEANERY_FRESH=1   run it even if it already passed on the same code
-  DEANERY_FIRST=1   go ahead of the jobs that wait ({first} only)
+PAPERCRANE_RULE = """
+This computer has papercrane, the queue for builds and tests. Put these in front of a test
+command when a skill says so (in PowerShell: $env:PAPERCRANE_FRESH=1; first):
+  PAPERCRANE_FRESH=1   run it even if it already passed on the same code
+  PAPERCRANE_FIRST=1   go ahead of the jobs that wait ({first} only)
 Put this in front of any command that measures speed, such as a benchmark or frame times:
-  DEANERY_QUIET=1   run it alone, while nobody uses the PC. It may wait for hours, so run it
+  PAPERCRANE_QUIET=1   run it alone, while nobody uses the PC. It may wait for hours, so run it
                    in the background, and check at the end whether the PC was quiet enough
 See what runs and waits:
-  "{deanery}" status
+  "{papercrane}" status
 """
 
 
-def deanery_path():
+def papercrane_path():
     """The installed queue, or "" on a computer without it."""
-    installed = os.path.join(os.environ.get("LOCALAPPDATA") or "", "deanery", "bin", "deanery.exe")
-    path = installed if os.path.isfile(installed) else shutil.which("deanery")
+    installed = os.path.join(os.environ.get("LOCALAPPDATA") or "", "papercrane", "bin", "papercrane.exe")
+    path = installed if os.path.isfile(installed) else shutil.which("papercrane")
     return path.replace("\\", "/") if path else ""
 
 
-def deanery_notice(first="merge-branch"):
-    """How to use deanery, or "" on a computer without it."""
-    path = deanery_path()
-    return DEANERY_RULE.format(deanery=path, first=first) if path else ""
+def papercrane_notice(first="merge-branch"):
+    """How to use papercrane, or "" on a computer without it."""
+    path = papercrane_path()
+    return PAPERCRANE_RULE.format(papercrane=path, first=first) if path else ""
 
 
 def strata_notice(settings):
     """The rule about Strata delegation, or "" when it is off and not set."""
     mode = strata_mode(settings)
     if mode != "off":
-        path = deanery_path()
+        path = papercrane_path()
         if not path:
-            return "\nStrata delegation is on, but deanery's queue, which runs the agents, isn't installed here. Do the coding yourself.\n"
-        rule = STRATA_RULE.format(mode=mode, deanery=path)
+            return "\nStrata delegation is on, but papercrane's queue, which runs the agents, isn't installed here. Do the coding yourself.\n"
+        rule = STRATA_RULE.format(mode=mode, papercrane=path)
         commands = strata_commands(settings)
         if commands:
             rule += "Pass each Strata command as --allow: %s\n" % ", ".join(
@@ -80,7 +80,7 @@ def strata_notice(settings):
     return ""
 
 RULES = """\
-This project uses the deanery plugin (its AGENTS.md has a "Workflow
+This project uses the papercrane plugin (its AGENTS.md has a "Workflow
 settings" section). Where AGENTS.md differs from these rules, follow AGENTS.md.
 
 Owner: {owner}. When a rule says to ask, ask the owner.
@@ -135,7 +135,7 @@ Core rules:
 - When the owner says pause or resume (the whole project or one item, here or in a
   coordinator), use pause-work. Its state is kept by:
   python "{pause_tool}" status | pause | stopped | resume
-- To install a new deanery, or to pause every chat for a restart of the Claude app or the PC
+- To install a new papercrane, or to pause every chat for a restart of the Claude app or the PC
   and resume them afterwards, use update-workflow.
 """
 
@@ -155,7 +155,7 @@ def main():
     try:
         settings, _root = load_settings(event.get("cwd"))
     except RuntimeError as error:
-        sys.stdout.write("deanery: AGENTS.md can't be read now, so its rules are missing here. Read "
+        sys.stdout.write("papercrane: AGENTS.md can't be read now, so its rules are missing here. Read "
                          "it before you start. (%s)\n" % error)
         return 0
     if settings is None:
@@ -175,7 +175,7 @@ def main():
     train = merge_train(settings)
     if train:
         text += TRAIN_RULE.format(integration=integration, train_tool=TRAIN_TOOL)
-    text += deanery_notice("merge-train" if train else "merge-branch")
+    text += papercrane_notice("merge-train" if train else "merge-branch")
     text += strata_notice(settings)
     missing = missing_settings(settings)
     if missing:
