@@ -117,8 +117,8 @@ Core rules:
 - When the owner says pause or resume (the whole project or one item, here or in a
   coordinator), use pause-work. Its state is kept by:
   python "{pause_tool}" status | pause | stopped | resume
-- Update this plugin or buildq only with update-workflow, which asks the owner, pauses the
-  running chats and resumes them.
+- To install a new buildq, or to pause every chat for a restart of the Claude app or the PC
+  and resume them afterwards, use update-workflow.
 """
 
 MAIN_RULE = """

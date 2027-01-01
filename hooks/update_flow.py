@@ -1,38 +1,38 @@
-"""Updates of the plugin and of buildq that don't lose running work (update-workflow skill).
+"""Pause all running chats for an update or a restart, and resume them (update-workflow skill).
 
-What must outlast a restart of the Claude app is kept in one file,
+The Claude app installs new versions of the plugin by itself, and run_hook.py makes running
+chats use them. So this is for what does interrupt work: a new buildq, and a restart of the
+Claude app or the PC. What must outlast the restart is kept in one file,
 <Claude config>/dean-agent-workflow/update.json:
 
     {
-      "checked": {"at": <seconds>, "parts": {"plugin": {"from", "to"}, "buildq": {...}}, "error"},
-      "answer":  {"key": "buildq 1.5.0", "choice": "asked" | "later" | "skip", "until": <seconds>},
-      "run":     null, or {"id", "since", "driver", "mode", "parts", "projects": [folder, ...],
-                  "chats": [{"id", "title", "cwd", "role", "state", "item", "where"}, ...],
-                  "installed": [...], "failed": {...}, "restart": bool, "app": <the app's process>}
+      "answer": {"buildq": "1.5.0", "choice": "asked" | "later" | "skip", "until": <seconds>},
+      "run":    null, or {"id", "since", "touched", "driver", "mode", "why", "said", "restart",
+                 "buildq": {"from", "to"} or null, "projects": [folder, ...], "problems": [...],
+                 "chats": [{"id", "title", "root", "role", "state", "item", "where"}, ...],
+                 "installed": bool, "failed": text, "queue_paused": bool or null, "app": text}
     }
 
-A chat's state is asked, stopped, finished, messaged, resumed, left (still paused by the
-owner) or gone. Commands:
+A chat's state is asked, stopped, finished, resumed, left (still paused by the owner) or
+gone. Chats are given as a JSON list: [{"id", "title", "cwd", "startedBy"}, ...]. Commands:
 
-    python update_flow.py check [--force]
+    python update_flow.py check [--fetch]
     python update_flow.py answer asked | later | skip
-    python update_flow.py begin --chats FILE|- [--mode now|finish] [--driver ID]
+    python update_flow.py begin --chats FILE|- [--mode now|finish] --said TEXT [--restart] [--why TEXT]
+    python update_flow.py add --chats FILE|-
     python update_flow.py mode now | finish
     python update_flow.py stopped --where TEXT [--item KEY-12] [--finished] [--chat ID]
     python update_flow.py wait [--minutes N]
-    python update_flow.py install [buildq | plugin]
-    python update_flow.py before-restart
-    python update_flow.py restarted
+    python update_flow.py install
+    python update_flow.py before-restart | restarted | status
     python update_flow.py next [--count N]
     python update_flow.py mark ID resumed | gone
     python update_flow.py end [--anyway]
-    python update_flow.py status
 """
 
 import argparse
 import contextlib
 import datetime
-import io
 import json
 import os
 import re
@@ -41,18 +41,16 @@ import subprocess
 import sys
 import tempfile
 import time
-import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pause_state  # noqa: E402
 from pause_state import _locked, _read, _save  # noqa: E402
-from update_notice import PLUGIN_NAME, installed_record, version_tuple  # noqa: E402
-from workflow_settings import load_settings  # noqa: E402
+from update_notice import PLUGIN_NAME, version_tuple  # noqa: E402
+from workflow_settings import load_settings, plane_key  # noqa: E402
 
-PLUGIN_ID = PLUGIN_NAME + "@" + PLUGIN_NAME
-CHECK_EVERY = 6 * 3600
 QUIET = {"asked": 2 * 3600, "later": 24 * 3600, "skip": None}  # None: until a newer version
+STUCK = 45 * 60  # seconds without progress after which an update counts as forgotten
 TOOL = os.path.abspath(__file__)
 
 
@@ -80,8 +78,7 @@ def load():
         state = json.loads(_read(path()) or "{}")
     if not isinstance(state, dict):
         state = {}
-    return {"checked": state.get("checked") or {}, "answer": state.get("answer") or {},
-            "run": state.get("run")}
+    return {"answer": state.get("answer") or {}, "run": state.get("run")}
 
 
 @contextlib.contextmanager
@@ -90,6 +87,8 @@ def editing():
     with _locked(path()):
         state = load()
         yield state
+        if state["run"]:
+            state["run"]["touched"] = time.time()
         _save(path(), state)
 
 
@@ -99,6 +98,12 @@ def active(state):
     return state["run"]
 
 
+def touch():
+    """Show that the update is still being driven."""
+    with editing() as state:
+        active(state)
+
+
 def find(run, chat):
     for entry in run["chats"]:
         if entry["id"] == chat:
@@ -106,167 +111,205 @@ def find(run, chat):
     raise Refused("%s is not one of the chats this update paused." % (chat or "This chat"))
 
 
-# --- Which versions there are --------------------------------------------------------
+# --- Programs ------------------------------------------------------------------------
 
-def clone():
-    return os.path.join(config_dir(), "plugins", "marketplaces", PLUGIN_NAME)
+def call(args, cwd=None, timeout=300, env=None):
+    """Run a program; return its output, or raise Refused with the end of it.
+
+    The output goes to a file, because a pipe stays open as long as a grandchild lives, and
+    a time limit would then not end the wait.
+    """
+    with tempfile.TemporaryFile() as out:
+        try:
+            code = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                  timeout=timeout, env=env).returncode
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise Refused("%s didn't run: %s" % (os.path.basename(args[0]), error))
+        out.seek(0)
+        text = out.read().decode("utf-8", "replace").strip()
+    if code:
+        raise Refused("%s failed (%d): %s" % (os.path.basename(args[0]), code, text[-600:]))
+    return text
 
 
-def git(*args, timeout=60, binary=False):
-    """Run Git in the marketplace's clone; never ask for a password."""
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
-    try:
-        done = subprocess.run(["git", "-C", clone()] + list(args), stdin=subprocess.DEVNULL,
-                              capture_output=True, timeout=timeout, env=env)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise Refused("Git didn't answer: %s" % error)
-    if done.returncode:
-        raise Refused("Git failed: %s" % done.stderr.decode("utf-8", "replace").strip()[-300:])
-    return done.stdout if binary else done.stdout.decode("utf-8", "replace")
+def source():
+    """The buildq source in the plugin's marketplace clone, which the app keeps up to date."""
+    return os.path.join(config_dir(), "plugins", "marketplaces", PLUGIN_NAME, "buildq")
+
+
+def buildq_home():
+    base = os.environ.get("LOCALAPPDATA")
+    return os.path.join(base, "buildq") if base else ""
 
 
 def buildq_exe():
-    base = os.environ.get("LOCALAPPDATA")
-    exe = os.path.join(base, "buildq", "bin", "buildq.exe") if base else ""
-    return exe if exe and os.path.isfile(exe) else shutil.which("buildq")
+    """Where buildq is installed, also while the program is missing; None without buildq."""
+    home = buildq_home()
+    return os.path.join(home, "bin", "buildq.exe") if home and os.path.isdir(home) else shutil.which("buildq")
 
 
 def buildq_version(exe):
-    try:
-        out = subprocess.run([exe, "version"], stdin=subprocess.DEVNULL, capture_output=True,
-                             timeout=20).stdout.decode("utf-8", "replace")
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    match = re.search(r"\d+(\.\d+)+", out)
-    return match.group() if match else None
+    with contextlib.suppress(Refused):
+        match = re.search(r"\d+(\.\d+)+", call([exe, "version"], timeout=10))
+        return match.group() if match else None
+    return None
 
 
-def newer():
-    """Return the parts whose version on the marketplace's main is newer than the installed one."""
-    parts = {}
-    ours = installed_record(config_dir())[0]
-    theirs = json.loads(git("show", "origin/main:.claude-plugin/plugin.json")).get("version")
-    if version_tuple(ours) and version_tuple(theirs) and version_tuple(theirs) > version_tuple(ours):
-        parts["plugin"] = {"from": ours, "to": theirs}
+def check(fetch=False):
+    """Return {"from", "to"} when the source has a newer buildq than the installed one."""
     exe = buildq_exe()
-    if exe:
-        ours = buildq_version(exe)
-        match = re.search(r'const Version = "([^"]+)"',
-                          git("show", "origin/main:buildq/internal/server/http.go"))
-        theirs = match.group(1) if match else None
-        if version_tuple(ours) and version_tuple(theirs) and version_tuple(theirs) > version_tuple(ours):
-            parts["buildq"] = {"from": ours, "to": theirs}
-    return parts
+    if not exe:
+        return None
+    if fetch:
+        call(["git", "-C", os.path.dirname(source()), "pull", "--quiet", "--ff-only"], timeout=60,
+             env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
+    match = re.search(r'const Version = "([^"]+)"',
+                      _read(os.path.join(source(), "internal", "server", "http.go")) or "")
+    new, old = match.group(1) if match else None, buildq_version(exe)
+    if version_tuple(new) and version_tuple(new) > (version_tuple(old) or ()):
+        return {"from": old or "missing", "to": new}
+    return None
 
 
-def check(force=False, timeout=60):
-    """Look for newer versions, at most every CHECK_EVERY seconds; return the parts."""
-    checked = load()["checked"]
-    if not force and time.time() - checked.get("at", 0) < CHECK_EVERY:
-        return checked.get("parts") or {}
-    parts, problem = {}, ""
-    try:
-        git("fetch", "--quiet", "origin", "+main:refs/remotes/origin/main", timeout=timeout)
-        parts = newer()
-    except (Refused, ValueError) as error:
-        problem = str(error)
-    with editing() as state:
-        state["checked"] = {"at": time.time(), "parts": parts, "error": problem}
-    if problem and force:
-        raise Refused("Could not look for updates. %s" % problem)
-    return parts
-
-
-def name(parts):
-    return " and ".join("%s %s" % (k, parts[k]["to"]) for k in sorted(parts))
-
+# --- Notices ----------------------------------------------------------------------------
 
 def answer(choice):
+    """Keep the owner's answer. Return False when another chat is asking already."""
+    new = (check() or {}).get("to")
     with editing() as state:
+        before = state["answer"]
+        if choice == "asked" and before.get("buildq") == new and before.get("until", 0) > time.time():
+            return False
         quiet = QUIET[choice]
-        state["answer"] = {"key": name(state["checked"].get("parts") or {}), "choice": choice,
-                           "until": time.time() + quiet if quiet else 0}
+        state["answer"] = {"buildq": new, "choice": choice, "until": time.time() + quiet if quiet else 0}
+    return True
 
 
 def offer(cwd):
-    """The notice that there is an update to ask the owner about, or ""."""
+    """What a chat should tell the owner about updates now, or ""."""
     if load_settings(cwd)[0] is None:
         return ""
     state = load()
-    if state["run"]:
+    run, given = state["run"], state["answer"]
+    if run:
+        idle = time.time() - run.get("touched", 0)
+        return FORGOTTEN.format(why=run["why"], since=run["since"], tool=TOOL) if idle > STUCK else ""
+    if given.get("until", 0) > time.time():
         return ""
-    parts = check(timeout=8)
-    if not parts:
+    new = check()
+    if not new or given.get("choice") == "skip" and given.get("buildq") == new["to"]:
         return ""
-    given = state["answer"]
-    if given.get("key") == name(parts) and (given.get("choice") == "skip" or given.get("until", 0) > time.time()):
-        return ""
-    return OFFER.format(
-        what="; ".join("%s %s (installed: %s)" % (k, v["to"], v["from"]) for k, v in sorted(parts.items())),
-        tool=TOOL)
+    return OFFER.format(tool=TOOL, **{"new": new["to"], "old": new["from"]})
 
 
 OFFER = """\
-dean-agent-workflow: an update is ready: {what}.
+dean-agent-workflow: buildq {new} is ready (installed: {old}).
 If a coordinator or another chat started you, ignore this. Otherwise, at the end of this
-turn, ask the owner with the update-workflow skill whether to pause the running work and
-update. Run this first, so that no other chat asks too: python "{tool}" answer asked
+turn, ask the owner with the update-workflow skill whether to install it. Run this first, and
+don't ask if it fails, because then another chat is asking: python "{tool}" answer asked
+"""
+
+FORGOTTEN = """\
+dean-agent-workflow: all work was paused on {since} ({why}), and nothing has happened for a while.
+Chats may still be stopped. If a coordinator or another chat started you, ignore this.
+Otherwise tell the owner, and offer to go on or to resume everything (update-workflow skill):
+  python "{tool}" status
 """
 
 
 # --- Pausing -------------------------------------------------------------------------
 
-def begin(chats, mode="now", driver="", parts=None):
+def main_folder(cwd):
+    """The repository's own folder, which outlives its worktrees; None if it isn't a workflow project."""
+    _git_dir, common = pause_state.git_dirs(cwd) if cwd else (None, None)
+    if not common:
+        return None
+    root = os.path.dirname(common) if os.path.basename(common) == ".git" else cwd
+    return root if load_settings(root)[0] is not None or load_settings(cwd)[0] is not None else None
+
+
+def item_in(text, root):
+    """The first work item of this project that a text names."""
+    key = plane_key(load_settings(root)[0] or {}) if root else ""
+    match = re.search(r"\b%s-\d+" % re.escape(key), text or "", re.I) if key else None
+    return match.group().upper() if match else None
+
+
+def entries(chats, known, driver):
+    """Turn the given chats, and the chats that started them, into entries of the run."""
+    made, seen = [], set(known)
+    for chat in chats:
+        if chat["id"] in seen or chat["id"] == driver:
+            continue
+        seen.add(chat["id"])
+        root, item = None, None
+        with contextlib.suppress(RuntimeError, OSError):
+            root = main_folder(chat.get("cwd"))
+            item = item_in(chat.get("title"), root)
+        made.append({"id": chat["id"], "title": chat.get("title") or "", "root": root, "role": "work",
+                     "state": "asked", "item": item, "where": ""})
+    for chat in chats:
+        boss = chat.get("startedBy")
+        if boss and boss not in seen:
+            seen.add(boss)
+            root = next((e["root"] for e in made if e["id"] == chat["id"]), None)
+            made.append({"id": boss, "title": "coordinator", "root": root, "role": "coordinator",
+                         "state": "stopped", "item": None, "where": ""})
+    return made
+
+
+def begin(chats, mode="now", driver="", said="", restart=False, why=""):
     """Pause the projects of these chats and remember the chats. Return the run."""
+    new = check()
+    if not new and not restart:
+        raise Refused("There is no new buildq. To pause everything for a restart, add --restart.")
     with editing() as state:
         if state["run"]:
             raise Refused("An update is already going on, since %s. See: status" % state["run"]["since"])
-        parts = parts if parts is not None else state["checked"].get("parts") or {}
-        if not parts:
-            raise Refused("There is nothing to update. Run check --force first.")
-        run = {"id": "update-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), "since": pause_state.now(),
-               "driver": driver, "mode": mode, "parts": parts, "projects": [], "chats": [],
-               "installed": [], "failed": {}, "restart": False, "app": ""}
-        seen = {driver}
-        for role in ("work", "coordinator"):
-            for chat in chats:
-                one = chat.get("id") if role == "work" else chat.get("startedBy")
-                if not one or one in seen:
-                    continue
-                seen.add(one)
-                run["chats"].append({
-                    "id": one, "cwd": chat.get("cwd") or "", "role": role, "item": None, "where": "",
-                    "title": chat.get("title") or "" if role == "work" else "coordinator",
-                    "state": "asked" if role == "work" else "stopped"})
-        # Kept before anything is paused, so that a crash can't leave a pause nobody knows.
-        state["run"] = run
-    projects = {}
-    for chat in run["chats"]:
-        with contextlib.suppress(RuntimeError, OSError):
-            store = pause_state.store_path(chat["cwd"]) if chat["cwd"] else None
-            if store and load_settings(chat["cwd"])[0] is not None:
-                projects.setdefault(store, chat["cwd"])
-    return set_mode(mode, list(projects.values()))
+        state["run"] = {
+            "id": "update-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), "since": pause_state.now(),
+            "driver": driver, "mode": mode, "said": said, "restart": restart, "buildq": new,
+            "why": why or " and ".join((["buildq " + new["to"]] if new else []) + (["a restart"] if restart else [])),
+            "projects": [], "problems": [], "chats": [], "installed": False, "failed": "", "queue_paused": None,
+            "app": ""}
+    return add(chats)
 
 
-def set_mode(mode, projects=None):
-    """Pause the projects in this way. Used again to change the way."""
-    run = active(load())
-    reason = "update to " + name(run["parts"])
-    ours = [p for p in (run["projects"] if projects is None else projects)
-            if pause_state.pause_for_update(p, run["id"], reason, mode)]
+def add(chats):
+    """Pause more chats. Everything is written down before anything is paused."""
     with editing() as state:
         run = active(state)
-        run["mode"], run["projects"] = mode, ours
-        for chat in run["chats"]:
-            # Someone who was finishing up has to be told to stop now.
-            if chat["state"] == "asked":
-                chat["mode"] = mode
+        made = entries(chats, [c["id"] for c in run["chats"]], run["driver"])
+        run["chats"] += made
+        fresh = sorted({c["root"] for c in made if c["root"]} - set(run["projects"]))
+        run["projects"] += fresh
+    return pause_projects(fresh)
+
+
+def pause_projects(projects, again=False):
+    run = active(load())
+    problems = []
+    for project in projects:
+        try:
+            pause_state.pause_for_update(project, run["id"], "update-workflow, for %s" % run["why"], run["mode"], again)
+        except (RuntimeError, OSError) as error:
+            problems.append("%s could not be paused: %s" % (project, error))
+    with editing() as state:
+        run = active(state)
+        run["problems"] = problems
     return run
 
 
+def set_mode(mode):
+    """Change how the chats that still run are paused. What the owner resumed stays resumed."""
+    with editing() as state:
+        run = active(state)
+        run["mode"] = mode
+    return pause_projects(run["projects"], again=True)
+
+
 STOP_NOW = """\
-The owner chose to pause all work for an update ({what}), in the chat that sends this.
+All work is paused for {why}. The owner said in the chat that sends this: "{said}"
 Finish the step you are in and stop at a safe point: never in the middle of a rebase, a
 merge, a push or a half-written file. Don't wait for a long build. Commit what is done if you
 work on a branch of your own. For a work item, follow pause-work, "Stopping at a safe point".
@@ -275,26 +318,28 @@ Then run this and end your turn:
 You get a message when the work goes on. Start nothing new until then."""
 
 FINISH = """\
-The owner wants to update ({what}) once the running work is done. Finish the item or task you
-are on as usual, with its review and merge, and start nothing new. If you have to wait for
-the owner or for something that is not in progress, stop there. Then run this and end your turn:
+All work is about to be paused for {why}. The owner said in the chat that sends this: "{said}"
+Finish the item or task you are on as usual, with its review and merge, and start nothing new.
+If you have to wait for the owner or for something that is not in progress, stop there. Then
+run this and end your turn:
   python "{tool}" stopped --finished --where "<what is done>"
 Leave out --finished if something is left to do. Add --item KEY-12 for a work item."""
 
 
 def stop_text(run):
-    return (FINISH if run["mode"] == "finish" else STOP_NOW).format(what=name(run["parts"]), tool=TOOL)
+    return (FINISH if run["mode"] == "finish" else STOP_NOW).format(why=run["why"], said=run["said"], tool=TOOL)
 
 
 def stopped(chat, where, item=None, finished=False):
     with editing() as state:
         entry = find(active(state), chat)
+        item = item.upper() if item else entry["item"]
         entry.update(state="finished" if finished else "stopped", where=where, item=item)
-        cwd = entry["cwd"]
-    if item and not finished and cwd:
-        # A project that is finishing up has no stopping points, and needs none.
+    if item and not finished and entry["root"]:
+        # A project that is finishing up, or that isn't paused, keeps no stopping points.
         with contextlib.suppress(RuntimeError):
-            pause_state.stopped(cwd, item, where, chat)
+            if pause_state.paused_entry(pause_state.load(entry["root"]), item)[0]:
+                pause_state.stopped(entry["root"], item, where, chat)
 
 
 def waiting(run):
@@ -303,140 +348,99 @@ def waiting(run):
 
 def wait(minutes, every=5):
     """Wait until every chat has stopped; return those that have not."""
-    deadline = time.time() + minutes * 60
+    deadline, beat = time.time() + minutes * 60, 0
     while True:
         left = waiting(active(load()))
         if not left or time.time() >= deadline:
             return left
+        if time.time() - beat > 60:
+            touch()
+            beat = time.time()
         time.sleep(min(every, max(0.1, deadline - time.time())))
 
 
-# --- Installing ----------------------------------------------------------------------
+# --- Installing buildq ------------------------------------------------------------------
 
-def call(args, cwd=None, timeout=300):
-    """Run a program; return its output, or raise Refused with the end of it."""
-    try:
-        done = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise Refused("%s didn't run: %s" % (os.path.basename(args[0]), error))
-    text = done.stdout.decode("utf-8", "replace").strip()
-    if done.returncode:
-        raise Refused("%s failed (%d): %s" % (os.path.basename(args[0]), done.returncode, text[-600:]))
-    return text
+def queue_paused():
+    with contextlib.suppress(ValueError):
+        return bool(json.loads(_read(os.path.join(buildq_home(), "config.json")) or "{}").get("paused"))
+    return False
 
 
-def install_buildq(version):
-    """Build buildq from the marketplace's main and install it; go back if it doesn't work."""
-    exe = buildq_exe()
-    go = shutil.which("go")
+def free_queue(run):
+    """An install that was cut off leaves buildq paused. Put that right."""
+    if run["queue_paused"] is False and queue_paused():
+        call([buildq_exe(), "resume"], timeout=60)
+
+
+def install_program(exe):
+    """Let a copy of buildq install itself. It waits for running builds, so it may take long."""
+    stop = time.time() + 4 * 3600
+    with tempfile.TemporaryFile() as out:
+        with subprocess.Popen([exe, "install"], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT) as work:
+            while True:
+                try:
+                    code = work.wait(timeout=60)
+                    break
+                except subprocess.TimeoutExpired:
+                    touch()
+                    if time.time() > stop:
+                        work.kill()
+        out.seek(0)
+        if code:
+            raise Refused("buildq's install failed (%d): %s" % (code, out.read().decode("utf-8", "replace")[-600:]))
+
+
+def install_buildq(run):
+    """Build the new buildq and install it; put the old one back if it doesn't work."""
+    exe, version, go = buildq_exe(), run["buildq"]["to"], shutil.which("go")
     if not go:
         raise Refused("Go is needed to build buildq, and is not on the PATH.")
-    os.makedirs(folder(), exist_ok=True)
-    old = os.path.join(folder(), "buildq-before" + os.path.splitext(exe)[1])
-    shutil.copy2(exe, old)
+    old = os.path.join(folder(), "buildq-before.exe")
+    if buildq_version(exe) == run["buildq"]["from"]:
+        shutil.copy2(exe, old)  # on a second try, the installed one may be the broken one
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
-        with zipfile.ZipFile(io.BytesIO(git("archive", "--format=zip", "origin/main", "buildq", binary=True))) as z:
-            z.extractall(temp)
-        new = os.path.join(temp, "buildq-new" + os.path.splitext(exe)[1])
-        call([go, "build", "-trimpath", "-ldflags", "-s -w", "-o", new, "."], cwd=os.path.join(temp, "buildq"),
+        shutil.copytree(source(), os.path.join(temp, "source"))
+        new = os.path.join(temp, "buildq-new.exe")
+        call([go, "build", "-trimpath", "-ldflags", "-s -w", "-o", new, "."], cwd=os.path.join(temp, "source"),
              timeout=900)
         if buildq_version(new) != version:
-            raise Refused("The new buildq says it is %s, not %s. Nothing was installed." % (
-                buildq_version(new), version))
+            raise Refused("The new buildq says it is %s, not %s. Nothing was installed." % (buildq_version(new), version))
         try:
-            # It waits for running builds, which may take as long as a build may.
-            call([new, "install"], timeout=4 * 3600)
+            install_program(new)
             if buildq_version(exe) != version:
-                raise Refused("buildq is still %s after the install." % buildq_version(exe))
+                raise Refused("buildq is %s after the install." % buildq_version(exe))
             call([exe, "status"], timeout=60)
         except Refused as error:
+            if buildq_version(old) != run["buildq"]["from"]:
+                raise Refused("%s\nThere is no copy of the old buildq to put back." % error)
             try:
-                call([old, "install"], timeout=4 * 3600)
+                install_program(old)
             except Refused as worse:
-                raise Refused("%s\nThe old buildq could not be put back either: %s\nIt is kept at %s" % (
-                    error, worse, old))
+                raise Refused("%s\nThe old buildq could not be put back either: %s\nIt is kept at %s" % (error, worse, old))
             raise Refused("%s\nThe old buildq was put back." % error)
 
 
-def claude_exe():
-    exe = os.environ.get("CLAUDE_CODE_EXECPATH")
-    return exe if exe and os.path.isfile(exe) else shutil.which("claude")
-
-
-def records_path():
-    return os.path.join(config_dir(), "plugins", "installed_plugins.json")
-
-
-def plugin_record():
-    """Which copy of the plugin is installed, as the app wrote it down."""
-    data = json.loads(_read(records_path()) or "{}")
-    plugins = data.get("plugins", data)
-    return {k: v for k, v in plugins.items() if k.startswith(PLUGIN_NAME + "@")}
-
-
-def restore_plugin(before):
-    data = json.loads(_read(records_path()) or "{}")
-    data.get("plugins", data).update(before)
-    _save(records_path(), data)
-
-
-def install_plugin(version):
-    exe = claude_exe()
-    if not exe:
-        raise Refused("The Claude Code program was not found (CLAUDE_CODE_EXECPATH).")
-    before = plugin_record()
-    call([exe, "plugin", "marketplace", "update", PLUGIN_NAME])
+def install():
+    """Install the new buildq. Return what went wrong, or ""."""
+    with editing() as state:
+        run = active(state)
+        if not run["buildq"] or run["installed"]:
+            return ""
+        if run["queue_paused"] is None:
+            run["queue_paused"] = queue_paused()
+    problem = ""
     try:
-        call([exe, "plugin", "update", PLUGIN_ID])
-        found, where = installed_record(config_dir())
-        if version_tuple(found) is None or version_tuple(found) < version_tuple(version):
-            raise Refused("The plugin is still %s after the update." % found)
-        try_rules(where)
+        install_buildq(run)
+    except (Refused, OSError) as error:
+        problem = str(error)
+    try:
+        free_queue(run)
     except Refused as error:
-        restore_plugin(before)
-        raise Refused("%s\nThe old plugin was put back." % error)
-
-
-def try_rules(where):
-    """Check that the new copy shows its rules in a project."""
-    with tempfile.TemporaryDirectory() as project:
-        os.mkdir(os.path.join(project, ".git"))
-        with open(os.path.join(project, "AGENTS.md"), "w", encoding="utf-8") as f:
-            f.write("## Workflow settings\n\n- Owner: o\n- Plane project: TRY\n- Test command: t\n")
-        try:
-            done = subprocess.run([sys.executable, os.path.join(where or "", "hooks", "session_start.py")],
-                                  input=json.dumps({"cwd": project}).encode(), capture_output=True, timeout=60)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise Refused("The new plugin's rules can't be shown: %s" % error)
-        if done.returncode or b"TRY-<number>" not in done.stdout:
-            raise Refused("The new plugin doesn't show its rules: %s" % done.stderr.decode("utf-8", "replace")[-300:])
-
-
-INSTALL = {"buildq": install_buildq, "plugin": install_plugin}
-
-
-def install(only=None):
-    """Install what this update is for. Return (installed, {part: what went wrong})."""
-    run = active(load())
-    for part in ("buildq", "plugin"):  # the plugin last: it is what needs the restart
-        if part not in run["parts"] or part in run["installed"] or only and part != only:
-            continue
-        problem = ""
-        try:
-            INSTALL[part](run["parts"][part]["to"])
-        except (Refused, OSError, ValueError, zipfile.BadZipFile) as error:
-            problem = str(error)
-        with editing() as state:
-            run = active(state)
-            if problem:
-                run["failed"][part] = problem
-            else:
-                run["failed"].pop(part, None)
-                run["installed"].append(part)
-                run["restart"] = run["restart"] or part == "plugin"
-                state["checked"]["at"] = 0
-    return run["installed"], run["failed"]
+        problem = (problem + "\nThe build queue is still paused. Run: buildq resume (%s)" % error).strip()
+    with editing() as state:
+        active(state).update(installed=not problem, failed=problem)
+    return problem
 
 
 # --- The app's restart ------------------------------------------------------------------
@@ -471,42 +475,47 @@ def restarted():
 # --- Resuming -------------------------------------------------------------------------
 
 CARRY_ON = """\
-The update is done and the owner's pause is over, as the owner chose when it began.{news}
+The pause for {why} is over. The owner agreed to it, and to going on afterwards, with: "{said}"
 Carry on from where you stopped{where}. Check first that the files are as you left them
-(git status). A build or a background task you had started may be gone: look before you wait for it."""
+(git status). A build or a background task you had started may be gone: look before you wait
+for it. If the owner paused your item on its own, leave it paused."""
 
 COORDINATE = """\
-The update is done and the owner's pause is over, as the owner chose when it began.{news}
-The chats it had stopped are told to carry on. Go through your wake steps (coordinate-items,
-"On every wake"), and go on in keep-going mode if you were in it."""
+The pause for {why} is over. The owner agreed to it, and to going on afterwards, with: "{said}"
+The chats that were stopped are told to carry on. Go through your wake steps
+(coordinate-items, "On every wake"), and go on in keep-going mode if you were in it."""
 
 
 def resume_projects():
-    """Lift the pauses this update made; return the folders that someone else paused since."""
-    run = active(load())
-    return [p for p in run["projects"]
-            if not pause_state.resume_after_update(p, run["id"]) and (pause_state.load(p).get("all"))]
+    """Lift the pauses this update made. Return what is still paused, and why."""
+    run, still = active(load()), []
+    for project in run["projects"]:
+        try:
+            if not pause_state.resume_after_update(project, run["id"]) and pause_state.load(project).get("all"):
+                still.append("%s stays paused: the owner paused it" % project)
+        except (RuntimeError, OSError) as error:
+            still.append("%s could not be resumed: %s" % (project, error))
+    return still
 
 
 def still_paused(chat):
-    if not chat["cwd"]:
+    if not chat["root"]:
         return False
-    return bool(pause_state.paused_entry(pause_state.load(chat["cwd"]), chat.get("item"))[0])
+    try:
+        return bool(pause_state.paused_entry(pause_state.load(chat["root"]), chat["item"])[0])
+    except (RuntimeError, OSError):
+        return False
 
 
-def news(run):
-    _version, where = installed_record(config_dir())
-    if "plugin" in run["installed"] and where:
-        return ("\nThe workflow plugin is now %s. Read the skills you use again, from %s."
-                % (run["parts"]["plugin"]["to"], os.path.join(where, "skills")))
-    return ""
-
-
-def next_chats(count):
-    """Return the next chats to message, each with its text. Coordinators come last."""
+def next_chats(count, me=""):
+    """The next chats to message, each with its text, until they are marked. Coordinators come last."""
     resume_projects()
     with editing() as state:
         run, out = active(state), []
+        if run["driver"] and run["driver"] != me and not any(c["id"] == run["driver"] for c in run["chats"]):
+            # Someone else resumes the work, so the chat that drove the update must hear of it too.
+            run["chats"].append({"id": run["driver"], "title": "the chat that began this", "root": None,
+                                 "role": "coordinator", "state": "stopped", "item": None, "where": ""})
         for chat in sorted(run["chats"], key=lambda c: c["role"] == "coordinator"):
             if len(out) == count:
                 break
@@ -515,10 +524,8 @@ def next_chats(count):
             if still_paused(chat):
                 chat["state"] = "left"
                 continue
-            text = (COORDINATE if chat["role"] == "coordinator" else CARRY_ON).format(
-                news=news(run), where=": " + chat["where"] if chat["where"] else "")
-            chat["state"] = "messaged"
-            out.append((chat, text))
+            out.append((chat, (COORDINATE if chat["role"] == "coordinator" else CARRY_ON).format(
+                why=run["why"], said=run["said"], where=": " + chat["where"] if chat["where"] else "")))
     return out
 
 
@@ -528,36 +535,37 @@ def mark(chat, what):
 
 
 def end(anyway=False):
-    """Close the update. Return what the owner should hear about each chat."""
-    lines = report(active(load()))
+    """Close the update. Return what the owner should hear."""
+    run = active(load())
+    left = [c for c in run["chats"] if c["state"] in ("asked", "stopped")]
+    if left and not anyway:
+        raise Refused("Not all chats go on yet. Message them (next) and mark them:\n%s" % "\n".join(
+            "- %s  %s  %s" % (c["id"], c["state"], c["title"]) for c in left))
+    still = resume_projects()
+    if any("could not be resumed" in s for s in still):
+        raise Refused("\n".join(still + ["Try again in a minute."]))
+    free_queue(run)
     with editing() as state:
-        run = active(state)
-        left = [c for c in run["chats"] if c["state"] in ("asked", "stopped", "messaged")]
-        if left and not anyway:
-            raise Refused("Not all chats go on yet. Message them (next) or mark them:\n%s" % "\n".join(
-                "- %s  %s  %s" % (c["id"], c["state"], c["title"]) for c in left))
-        still = resume_projects()
         state["run"] = None
-    return lines + ["Still paused by the owner: %s" % p for p in still]
+    return report(run) + still
 
 
 def report(run):
-    lines = ["%s, since %s, mode %s: %s" % (run["id"], run["since"], run["mode"], name(run["parts"]))]
+    lines = ["%s, since %s, for %s, mode %s" % (run["id"], run["since"], run["why"], run["mode"])]
     if run["installed"]:
-        lines.append("Installed: %s%s" % (", ".join(run["installed"]),
-                                          ". The Claude app has to be restarted" if run["restart"] else ""))
-    lines += ["Failed: %s: %s" % pair for pair in run["failed"].items()]
-    lines += ["Paused: %s" % p for p in run["projects"]]
+        lines.append("Installed: buildq %s" % run["buildq"]["to"])
+    if run["failed"]:
+        lines.append("Failed: " + run["failed"])
+    lines += run["problems"]
     for c in run["chats"]:
-        lines.append("- %s  %s  %s%s%s" % (c["id"], c["state"], c["item"] + " " if c["item"] else "", c["title"],
-                                           ": " + c["where"] if c["where"] else ""))
+        lines.append("- %s  %s  %s%s" % (c["id"], c["state"], c["title"], ": " + c["where"] if c["where"] else ""))
     return lines
 
 
 # --- Command line ------------------------------------------------------------------------
 
-def read_chats(source):
-    text = sys.stdin.buffer.read().decode("utf-8-sig") if source == "-" else _read(source)
+def read_chats(given):
+    text = sys.stdin.buffer.read().decode("utf-8-sig") if given == "-" else _read(given)
     try:
         chats = json.loads(text or "")
     except ValueError:
@@ -571,12 +579,16 @@ def main(argv=None):
     me = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "")
     parser = argparse.ArgumentParser(prog="update_flow.py", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("check").add_argument("--force", action="store_true")
+    sub.add_parser("check").add_argument("--fetch", action="store_true")
     sub.add_parser("answer").add_argument("choice", choices=sorted(QUIET))
     p = sub.add_parser("begin")
     p.add_argument("--chats", required=True, help="a JSON file, or - for the standard input")
     p.add_argument("--mode", choices=("now", "finish"), default="now")
+    p.add_argument("--said", required=True, help="the owner's answer, word for word")
+    p.add_argument("--restart", action="store_true", help="the Claude app or the PC will be restarted")
+    p.add_argument("--why", default="")
     p.add_argument("--driver", default=me)
+    sub.add_parser("add").add_argument("--chats", required=True)
     sub.add_parser("mode").add_argument("mode", choices=("now", "finish"))
     p = sub.add_parser("stopped")
     p.add_argument("--where", required=True)
@@ -584,10 +596,11 @@ def main(argv=None):
     p.add_argument("--finished", action="store_true")
     p.add_argument("--chat", default=me)
     sub.add_parser("wait").add_argument("--minutes", type=float, default=15)
-    sub.add_parser("install").add_argument("part", nargs="?", choices=sorted(INSTALL))
-    for plain in ("before-restart", "restarted", "status"):
+    for plain in ("install", "before-restart", "restarted", "status"):
         sub.add_parser(plain)
-    sub.add_parser("next").add_argument("--count", type=int, default=4)
+    p = sub.add_parser("next")
+    p.add_argument("--count", type=int, default=4)
+    p.add_argument("--me", default=me)
     p = sub.add_parser("mark")
     p.add_argument("chat")
     p.add_argument("state", choices=("resumed", "gone"))
@@ -604,16 +617,19 @@ def main(argv=None):
 
 def run_command(args):
     if args.command == "check":
-        parts = check(args.force)
-        print("\n".join("%s %s is ready (installed: %s)." % (k, v["to"], v["from"]) for k, v in sorted(parts.items()))
-              or "Everything is up to date.")
+        new = check(args.fetch)
+        print("buildq %s is ready (installed: %s)." % (new["to"], new["from"]) if new else "buildq is up to date.")
     elif args.command == "answer":
-        answer(args.choice)
-    elif args.command in ("begin", "mode"):
-        run = begin(read_chats(args.chats), args.mode, args.driver) if args.command == "begin" else set_mode(args.mode)
+        if not answer(args.choice):
+            raise Refused("Another chat is asking the owner already.")
+    elif args.command in ("begin", "add", "mode"):
+        if args.command == "begin":
+            run = begin(read_chats(args.chats), args.mode, args.driver, args.said, args.restart, args.why)
+        else:
+            run = add(read_chats(args.chats)) if args.command == "add" else set_mode(args.mode)
         print("\n".join(report(run)))
         if waiting(run):
-            print("\nSend this to each chat that is \"asked\":\n\n" + stop_text(run))
+            print("\nSend this to each chat that is \"asked\" and has not got it yet:\n\n" + stop_text(run))
     elif args.command == "stopped":
         stopped(args.chat, args.where, args.item, args.finished)
         print("Recorded.")
@@ -623,25 +639,22 @@ def run_command(args):
               if left else "Every chat has stopped.")
         return 3 if left else 0
     elif args.command == "install":
-        installed, failed = install(args.part)
-        print("Installed: %s" % (", ".join(installed) or "nothing"))
-        for part, why in failed.items():
-            print("Failed: %s: %s" % (part, why))
-        if active(load())["restart"]:
-            print("The Claude app has to be restarted for the new plugin.")
-        return 1 if failed else 0
+        problem = install()
+        print("Failed: " + problem if problem else "Installed.")
+        return 1 if problem else 0
     elif args.command == "before-restart":
         print("Noted." if before_restart() else "This app can't be told apart from a restarted one.")
     elif args.command == "restarted":
-        answer_ = restarted()
+        told = restarted()
         print({True: "The app was restarted.", False: "The app was not restarted yet.",
-               None: "It can't be told whether the app was restarted."}[answer_])
-        return {True: 0, False: 3, None: 2}[answer_]
+               None: "It can't be told whether the app was restarted."}[told])
+        return {True: 0, False: 3, None: 2}[told]
     elif args.command == "next":
-        for chat, text in next_chats(args.count):
+        chats = next_chats(args.count, args.me)
+        for chat, text in chats:
             print("=== %s  %s\n%s\n" % (chat["id"], chat["title"], text))
         left = [c for c in active(load())["chats"] if c["state"] in ("asked", "stopped")]
-        print("%d more after these." % len(left))
+        print("%d more after these." % (len(left) - len(chats)))
     elif args.command == "mark":
         mark(args.chat, args.state)
     elif args.command == "end":

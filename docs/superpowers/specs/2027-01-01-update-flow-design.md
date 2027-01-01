@@ -1,68 +1,48 @@
-# Updating without losing running work
+# Updates and restarts that don't lose running work
+
+Date: 2027-01-01. Status: agreed with Dean in chat, built on branch `update-flow`.
 
 ## Why
 
-The plugin updates itself from GitHub at any moment, and a buildq update restarts the
-queue, while many chats in several projects are working. The owner wants to be asked
-first, and to have everything paused, updated, restarted if needed and resumed.
+About twenty chats work at the same time. A new version of the plugin or of buildq, or a
+restart of the Claude app, should not cost any of their work.
 
-## Goals
+## What Dean asked for
 
-- One question per new version: pause and update, update without pausing, or later.
-- One pause and one resume across all projects, also for chats without a work item.
-- Only what the update paused is resumed. What the owner had paused stays paused.
-- A failed update puts the old version back and resumes the work.
+- Be asked, before an update that interrupts work, whether to pause all running work. On yes:
+  pause, install, ask for a restart if needed, and resume everything that was running.
+- Two ways to pause: stop everything now, or let running items finish and start nothing new.
+- `autoUpdate` stays on. Updates work around it.
 
-Not goals: restarting the Claude app (only the owner can), updating other plugins, and
-several PCs.
+## How each kind of update works
 
-## Approaches
+| What is new | Who installs it | Interrupts work? |
+| --- | --- | --- |
+| Skills, rules, hook scripts | The app, by itself | No. Running chats switch over with their next message or command. |
+| The list of hooks (`hooks.json`) | The app, by itself | A restart is needed, which can wait. The notice says so. |
+| buildq | `update-workflow`, after asking | Running builds are finished first. Waiting jobs stay in line. |
+| The Claude app, Windows | Dean | `update-workflow` pauses everything before and resumes it after. |
 
-| | Trade-off |
-|---|---|
-| **A tool with a state file, driven by a skill in one chat (chosen)** | The tool keeps what must survive a restart. The chat does what only a chat can: ask, and message other chats. |
-| Only a skill | Less code, but the list of chats is lost when the app restarts. |
-| A hook that does it all | A hook can't ask the owner or message chats. |
+The plugin's own updates used to need a restart because a chat keeps the hook commands it
+started with. `hooks.json` now names `run_hook.py`, which hands each event to the newest
+installed copy. If that copy breaks, the chat's own copy runs.
 
-## How it works
+## Decisions
 
-`hooks/update_flow.py` keeps `<Claude config>/dean-agent-workflow/update.json`. The
-`update-workflow` skill drives it.
+- **The state is written before anything is paused**, so a crash can't leave a pause that
+  nobody knows about. A forgotten update is announced in the next chat after 45 minutes.
+- **Projects are kept by their main folder**, because a worktree can be removed meanwhile.
+- **Only the update's own pauses are lifted.** What Dean paused or resumed himself stays.
+- **A chat is listed again until it is marked as resumed**, so a crash can't skip one.
+- **The prompt hook never uses the network.** The app keeps the marketplace's clone up to
+  date, and the hook reads buildq's version from it.
+- **While a project finishes up**, an item with a branch counts as running. The Git guard
+  refuses worktrees for other items, except those that repair the integration branch. Merge
+  trains go on.
+- **The restart is Dean's.** A one-time scheduled task resumes the work afterwards, and
+  "resume" in any chat does the same.
 
-1. **Notice.** `UserPromptSubmit` runs `update_offer.py`. At most every 6 hours it fetches
-   the plugin's marketplace clone and compares both versions on its `main` with the
-   installed ones. With a newer one, chats see a short notice until one of them has asked.
-   Chats that a coordinator started ignore it. "Later" is quiet for 24 hours.
-2. **Pause.** The chat gives the tool the list of working chats. The tool pauses each
-   workflow project that isn't paused yet, in the project's own pause state, and keeps the
-   list. Each chat is told to stop at a safe point and to record it with `stopped`.
-   Chats that started a listed chat are noted as coordinators and told only on resume.
-3. **Wait** up to 15 minutes, then ask the owner whether to go on.
-4. **Install.** buildq is built from the new source and installs itself after running builds
-   end. The plugin is updated with the app's own `claude.exe` (`CLAUDE_CODE_EXECPATH`). Each
-   part is checked. If one fails, its old copy is put back.
-5. **Restart**, only when the plugin changed. A one-time scheduled task starts the resume.
-   If it comes due while the app is closed, it runs at the next launch. The tool compares
-   the app's process with the one from before, so the task can tell that no restart
-   happened yet.
-6. **Resume** a few chats at a time, each with its stopping point, then report.
+## Checked
 
-## Two ways to pause
-
-The owner can stop everything now, or let running items finish and start nothing new. Both
-work for an update and for a normal pause of one project, and the owner can switch.
-While a project finishes up, an item with a branch counts as running. The Git guard refuses
-worktrees for other items, and merge trains go on.
-
-## Checked on 2027-01-01
-
-A one-time scheduled task sent a message to two idle chats, and both started a turn. Not
-checked yet: the same after a real restart of the app.
-
-## Decisions worth knowing
-
-- **`autoUpdate` must be off** for the plugin's marketplace, or the app updates it without asking.
-- **A pause is lifted only if it is still ours.** Each pause carries the update's id. If the
-  owner paused again or changed it in the meantime, it stays.
-- **Chats waiting for the owner** aren't told to stop. They do nothing until answered.
-- **Fallback.** If the scheduled task can't run, "resume" in any chat does the same.
+On 2027-01-01 a one-time scheduled task sent a message to two idle chats, and both started a
+turn. Not checked: the same after a real restart of the app.

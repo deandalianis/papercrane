@@ -210,14 +210,15 @@ def pause(start, item=None, reason="", by="", keep_going=False, mode="now"):
         return state
 
 
-def pause_for_update(start, update, reason, mode="now"):
+def pause_for_update(start, update, reason, mode="now", again=False):
     """Pause the project for an update, unless someone else has paused it.
 
-    Return whether the pause is the update's. Called again, it changes the mode.
+    Return whether the pause is the update's. With again, only change the mode of a pause
+    that is still there.
     """
     with editing(start) as state:
         before = state.get("all")
-        if before and before.get("update") != update:
+        if before and before.get("update") != update or again and not before:
             return False
         state["all"] = dict(before or {"since": now(), "by": "", "keep_going": False},
                             reason=reason, mode=mode, update=update)
@@ -349,9 +350,11 @@ def item_pause_reason(cwd, branch):
     state = load(cwd)
     if not anything_paused(state):
         return None
-    item = item_of(branch, plane_key(settings))
+    # `git worktree add ../key-13` makes a branch named after the folder.
+    name = re.split(r"[/\\]", branch)[-1] if branch else branch
+    item = item_of(name, plane_key(settings))
     scope, _entry = paused_entry(state, item)
-    if scope is None and item and finishing(state) and not has_branch(cwd, item):
+    if scope is None and item and finishing(state) and not has_branch(cwd, item) and item not in repairs(cwd):
         return ("The project is finishing up (pause-work skill): %s has not been started, so it "
                 "waits until the owner resumes the project." % item)
     if scope == "all":
@@ -361,6 +364,15 @@ def item_pause_reason(cwd, branch):
         return ("%s is paused (pause-work skill): make no worktree for it until the "
                 "owner resumes it." % item)
     return None
+
+
+def repairs(start):
+    """The items that repair the integration branch. Merge trains wait for them, so they may start."""
+    path = store_path(start)
+    with contextlib.suppress(ValueError, AttributeError, TypeError):
+        train = json.loads(_read(os.path.join(os.path.dirname(path), "train.json")) or "{}")
+        return list((train.get("blocked") or {}).get("by") or [])
+    return []
 
 
 def has_branch(start, item):

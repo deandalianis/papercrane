@@ -56,6 +56,13 @@ class UpdateNoticeTest(unittest.TestCase):
         self.assertEqual(self.notice(), "")
         self.assertIn("0.3.3", self.notice(session="s2"))
 
+    def test_says_whether_a_restart_is_needed(self):
+        for root in (self.root, self.new_copy):
+            self.write(os.path.join(root, "hooks", "hooks.json"), '{"hooks": {}}')
+        self.assertIn("nothing has to be restarted", self.notice())
+        self.write(os.path.join(self.new_copy, "hooks", "hooks.json"), '{"hooks": {"Stop": []}}')
+        self.assertIn("once the Claude app is restarted", self.notice(session="s2"))
+
     def test_silent_when_not_newer(self):
         self.install("0.3.2", self.new_copy)
         self.assertEqual(self.notice(), "")

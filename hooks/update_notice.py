@@ -28,8 +28,12 @@ skills you are using (and any you are about to use) from:
 and follow them from now on. The rules shown at session start are in:
   {rules}
 If you started sessions for work items, tell each open one to re-read them too.
-The git guard stays at {old} until this session restarts.
+{hooks}
 """
+
+SAME_HOOKS = "The hooks already follow {new}, so nothing has to be restarted."
+NEW_HOOKS = ("{new} also changes which hooks there are. That takes effect once the Claude app is restarted. Tell "
+             "the owner once, unless a coordinator started you: update-workflow can pause all chats and resume them.")
 
 
 def version_tuple(text):
@@ -73,6 +77,17 @@ def installed_record(config_dir=None):
     return best
 
 
+def needs_restart(install_path, root=PLUGIN_ROOT):
+    """Whether the installed copy has other hooks than the one this chat loaded."""
+    def hooks(folder):
+        try:
+            with open(os.path.join(folder, "hooks", "hooks.json"), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+    return hooks(install_path) != hooks(root)
+
+
 def already_told(session_id, version, marker_dir=None):
     """Record that this session heard about version; return True if it already had."""
     if not session_id:
@@ -109,6 +124,7 @@ def notice_for(event, root=PLUGIN_ROOT, config_dir=None, marker_dir=None):
         new=new,
         skills=os.path.join(install_path, "skills"),
         rules=os.path.join(install_path, "hooks", "session_start.py"),
+        hooks=(NEW_HOOKS if needs_restart(install_path, root) else SAME_HOOKS).format(new=new),
     )
 
 

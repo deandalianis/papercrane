@@ -87,7 +87,12 @@ class PauseStateTest(unittest.TestCase):
         # DRY-12 has a branch, so it runs already. DRY-13 would be new.
         self.assertIsNone(pause_state.item_pause_reason(self.repo, "dry-12-again"))
         self.assertIsNone(pause_state.item_pause_reason(self.repo, None))
-        self.assertIn("has not been started", pause_state.item_pause_reason(self.repo, "dry-13-x"))
+        for name in ("dry-13-x", "../dry-13", "feature/dry-13-x"):
+            self.assertIn("has not been started", pause_state.item_pause_reason(self.repo, name))
+        train = os.path.join(os.path.dirname(pause_state.store_path(self.repo)), "train.json")
+        with open(train, "w", encoding="utf-8") as f:
+            json.dump({"blocked": {"by": ["DRY-13"]}}, f)
+        self.assertIsNone(pause_state.item_pause_reason(self.repo, "dry-13-x"))
         git(self.repo, "pack-refs", "--all")
         self.assertIsNone(pause_state.item_pause_reason(self.repo, "dry-12-again"))
         # The owner may stop everything after all. Keep-going mode is not forgotten.

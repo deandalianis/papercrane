@@ -24,7 +24,7 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `archive-session` skill | Checks a finished session, archives it and removes what it left. |
 | `coordinate-items` skill | Runs several items at once, each in its own session; reads their statuses, archives finished ones at once, sweeps for leftovers and, when told to keep going, keeps starting ready items. |
 | `pause-work` skill | Pauses the whole project or one item at a safe point, or lets running items finish and starts nothing new, and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/dean-agent-workflow/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
-| `update-workflow` skill | Asks before a new version of the plugin or buildq is installed, pauses the running chats in all projects, installs it, and resumes them, also after a restart of the Claude app. Its state is kept by `hooks/update_flow.py`. |
+| `update-workflow` skill | Asks before a new buildq is installed. Pauses the running chats in all projects for that, or for a restart of the Claude app or the PC, and resumes them afterwards. Its state is kept by `hooks/update_flow.py`. |
 | `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
 | `delegate-to-strata` skill | When the project turns it on, sends coding pieces of an item to the local Strata model through `hooks/strata_run.py`; Claude keeps the item, checks the result and reviews it. |
 | `strata-skills/` | Not part of the plugin: skills and rules for everyday chatting with Strata in its own app (explain, rewrite, web search, deep research and more). See its README. |
@@ -59,16 +59,18 @@ Or add this to `~/.claude/settings.json`:
 "extraKnownMarketplaces": {
   "dean-agent-workflow": {
     "source": { "source": "github", "repo": "deandalianis/dean-agent-workflow" },
-    "autoUpdate": false
+    "autoUpdate": true
   }
 },
 "enabledPlugins": { "dean-agent-workflow@dean-agent-workflow": true }
 ```
 
-Keep `autoUpdate` off: otherwise the app installs new versions while chats are working. The
-plugin looks for new versions of itself and of buildq on `main` every six hours and asks
-what to do ([design](docs/superpowers/specs/2027-01-01-update-flow-design.md)). Building
-buildq needs Go.
+With `autoUpdate` on, the app installs new versions by itself. Running chats follow: their
+hooks go through `hooks/run_hook.py`, which uses the newest installed copy, and
+`hooks/update_notice.py` tells them to read the new rules and skills. A restart is needed
+only when `hooks.json` itself changes, and the notice says so. A new buildq is installed only
+after asking, because that waits for running builds and needs Go
+([design](docs/superpowers/specs/2027-01-01-update-flow-design.md)).
 
 Edit the plugin in a clone of its own, not in the installed copy, and push to `main`.
 
