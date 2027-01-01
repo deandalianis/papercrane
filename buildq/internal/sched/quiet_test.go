@@ -1,6 +1,7 @@
 package sched
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -67,4 +68,40 @@ func TestQuietRunsAlone(t *testing.T) {
 	held.Held = true
 	id, why = Next(t0, l, nil, []Job{held, other}, nil)
 	want("on hold", 4, id, why, map[int]string{3: "on hold"})
+}
+
+func TestPlaceOfQuietRuns(t *testing.T) {
+	l := lim()
+	quiet, old, bumped := job(1, "a", 1, 1), job(2, "b", 1, 1), job(3, "c", 1, 1)
+	quiet.Quiet, bumped.Priority = true, 1
+	now := t0.Add(time.Hour) // all have waited long
+	order := func() (ids []int) {
+		for _, j := range Order(now, l, nil, []Job{old, quiet, bumped}, nil) {
+			ids = append(ids, j.ID)
+		}
+		return ids
+	}
+	if got := order(); !slices.Equal(got, []int{3, 1, 2}) {
+		t.Errorf("it may start: got %v", got)
+	}
+	l.Quiet = "somebody is here"
+	if got := order(); !slices.Equal(got, []int{3, 2, 1}) {
+		t.Errorf("it may not: got %v", got)
+	}
+	// Estimates don't wait for the PC to settle, and nothing overlaps with it.
+	l.Quiet = ""
+	in := Starts(now, l, nil, []Job{quiet, old}, nil, map[int]time.Duration{1: time.Minute, 2: time.Minute})
+	if in[1] != 0 || in[2] != time.Minute || len(in) != 2 {
+		t.Errorf("got %v", in)
+	}
+}
+
+func TestLowRAMSaysWhereItGoes(t *testing.T) {
+	l := lim()
+	l.FreeRAM, l.MinFree = 20, 10
+	run := job(1, "a", 1, 9)
+	run.UsedRAM = 1
+	if _, why := Next(t0, l, []Job{run}, []Job{job(2, "b", 1, 4)}, nil); why[2] != "PC is low on RAM: 20 GB free, 10 must stay free and running jobs may still take 8" {
+		t.Errorf("got %q", why[2])
+	}
 }

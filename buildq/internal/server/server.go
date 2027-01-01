@@ -90,6 +90,8 @@ type Job struct {
 	Held      bool      `json:"held"`
 	Priority  int       `json:"priority"`
 	Why       string    `json:"why,omitempty"`
+	Place     int       `json:"place,omitempty"`     // in the order jobs are considered, from 1
+	StartsIn  int       `json:"starts_in,omitempty"` // rough seconds, 0 if nobody can tell
 	Waiters   int       `json:"waiters"`
 	Docker    bool      `json:"docker,omitempty"`
 	Quiet     bool      `json:"quiet,omitempty"`     // it measures performance and runs alone
@@ -111,6 +113,8 @@ type Job struct {
 	heard      hearing
 	cpuTime    time.Duration
 	sampled    time.Time
+	recent     recent
+	squeezed   time.Duration // time in which it may have got less CPU than it asked for
 	slow       time.Duration // time spent in quiet mode
 	vmRAM      uint64        // Docker's machine before this job
 	vmRate     float64
@@ -162,6 +166,7 @@ type Server struct {
 	learned  map[string][]cost
 	sys      proc.System
 	busy     float64
+	pc       recent // the same, evened out
 	wake     chan struct{}
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -394,7 +399,7 @@ func (s *Server) loadHistory() {
 	readJSON("active.json", &active)
 	for _, j := range active {
 		s.nextID = max(s.nextID, j.ID+1)
-		j.State, j.Exit, j.Ended, j.Waiters = Lost, 75, time.Now(), 0
+		j.State, j.Exit, j.Ended, j.Waiters, j.Why, j.Place = Lost, 75, time.Now(), 0, "", 0
 		j.Note = "buildq stopped before this job finished"
 		s.record(j)
 	}
@@ -598,6 +603,7 @@ func (s *Server) sample() {
 			s.cancel(j, fmt.Sprintf("its log grew past %d MB", s.cfg.MaxLogMB))
 		}
 	}
+	s.note(now)
 }
 
 func (s *Server) measure(j *Job, now time.Time) {
@@ -613,40 +619,52 @@ func (s *Server) measure(j *Job, now time.Time) {
 	}
 }
 
+// view is what the scheduler needs to know. The lock must be held.
+func (s *Server) view() (lim sched.Limits, running, queued []sched.Job) {
+	for _, j := range s.sorted() {
+		v := sched.Job{ID: j.ID, Project: j.Main, Dir: j.Dir, Rule: j.Rule, CPU: j.CPU, RAM: j.RAMGB, UsedRAM: j.NowRAMGB,
+			UsedCPU: j.recent.peak(), Priority: j.Priority, Held: j.Held, Quiet: j.Quiet, Docker: j.Docker, Queued: j.Queued, Started: j.Started}
+		if j.State == Running {
+			running = append(running, v)
+		} else if j.State == Queued {
+			queued = append(queued, v)
+		}
+	}
+	lim = sched.Limits{CPU: s.budget.CPU, RAM: s.budget.RAMGB, MinFree: s.budget.MinFreeRAMGB,
+		FreeRAM: float64(s.sys.FreeRAM) / proc.GB, MaxJobs: s.cfg.MaxJobs,
+		RAMWait: time.Duration(s.cfg.RAMWaitMinutes) * time.Minute, StarveWait: 5 * time.Minute}
+	if s.budget.Focus {
+		lim.NoDocker = "Docker can't be slowed down, so it waits for " + s.budget.Name + " to end"
+	}
+	if s.budget.Hold {
+		lim.Paused = "nothing new starts during " + s.budget.Name
+	}
+	if s.cfg.Paused {
+		lim.Paused = "queue is paused"
+	}
+	s.quietLimits(&lim, time.Now())
+	return lim, running, queued
+}
+
 func (s *Server) schedule() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for {
-		var running, queued []sched.Job
-		for _, j := range s.sorted() {
-			v := sched.Job{ID: j.ID, Project: j.Main, Dir: j.Dir, Rule: j.Rule, CPU: j.CPU, RAM: j.RAMGB,
-				UsedRAM: j.NowRAMGB, Priority: j.Priority, Held: j.Held, Quiet: j.Quiet, Docker: j.Docker, Queued: j.Queued}
-			if j.State == Running {
-				running = append(running, v)
-			} else if j.State == Queued {
-				queued = append(queued, v)
-			}
-		}
-		lim := sched.Limits{CPU: s.budget.CPU, RAM: s.budget.RAMGB, MinFree: s.budget.MinFreeRAMGB,
-			FreeRAM: float64(s.sys.FreeRAM) / proc.GB, MaxJobs: s.cfg.MaxJobs,
-			RAMWait: time.Duration(s.cfg.RAMWaitMinutes) * time.Minute, StarveWait: 5 * time.Minute}
-		if s.budget.Focus {
-			lim.NoDocker = "Docker can't be slowed down, so it waits for " + s.budget.Name + " to end"
-		}
-		if s.budget.Hold {
-			lim.Paused = "nothing new starts during " + s.budget.Name
-		}
-		if s.cfg.Paused {
-			lim.Paused = "queue is paused"
-		}
 		now := time.Now()
-		s.quietLimits(&lim, now)
+		lim, running, queued := s.view()
 		id, why := sched.Next(now, lim, running, queued, s.last)
 		s.settle(why, now)
 		for _, j := range s.jobs {
-			j.Why = why[j.ID]
+			j.Why, j.Place = why[j.ID], 0
 		}
 		if id == 0 {
+			place := 0
+			for _, v := range sched.Order(now, lim, running, queued, s.last) {
+				if !v.Held {
+					place++
+					s.jobs[v.ID].Place = place
+				}
+			}
 			return
 		}
 		s.start(s.jobs[id])
@@ -655,7 +673,7 @@ func (s *Server) schedule() {
 
 func (s *Server) start(j *Job) {
 	now := time.Now()
-	j.State, j.Started, j.sampled = Running, now, now
+	j.State, j.Started, j.sampled, j.recent = Running, now, now, recent{at: now}
 	s.last[j.Main] = now
 	j.Slowed = s.budget.Focus
 	j.vmRAM, j.vmRate = s.vm.RAM, s.vmRate
@@ -869,7 +887,7 @@ func tapped(r Submit, copier string) string {
 }
 
 func (s *Server) finish(j *Job, code int, note string) {
-	j.Ended, j.Exit, j.Note, j.Why = time.Now(), code, note, ""
+	j.Ended, j.Exit, j.Note, j.Why, j.Place = time.Now(), code, note, "", 0
 	j.NowCPU, j.NowRAMGB = 0, 0
 	switch {
 	case note == restarting:
@@ -887,6 +905,11 @@ func (s *Server) finish(j *Job, code int, note string) {
 		// Only successful runs show what the whole build needs.
 		k := learnKey(j.Main, j.Rule, j.Command)
 		c := cost{CPU: max(0.5, halfUp(j.AvgCPU)), RAM: max(0.25, j.PeakGB*1.15)}
+		if j.squeezed*10 > j.Ended.Sub(j.Started) {
+			// It may need more than it got. Learning that would let in more jobs
+			// next time, and teach an even smaller number.
+			c.CPU = max(c.CPU, j.CPU)
+		}
 		if j.Docker {
 			// Docker's machine keeps memory it once took, so growth can only
 			// show that the guess was too low.

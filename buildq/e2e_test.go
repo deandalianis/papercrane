@@ -222,6 +222,63 @@ func TestBudgetHoldsAndCanChangeLive(t *testing.T) {
 	}
 }
 
+func TestQueueShowsPlaces(t *testing.T) {
+	e := setup(t, func(c *config.Config) { c.CPU, c.RAMGB = 2, 8 })
+	var cmds []*exec.Cmd
+	for i := 1; i <= 4; i++ {
+		c := e.build(fmt.Sprint("p", i), "2", "1", "60", "1", "0")
+		var out bytes.Buffer
+		c.Stdout, c.Stderr = &out, &out
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		cmds = append(cmds, c)
+		e.until("the next job", func(s server.State) bool { return len(s.Active) == i && count(s, server.Running) == 1 })
+	}
+	id := func(i int) int { return e.state().Active[i].ID }
+	tok, _ := os.ReadFile(config.Path("token"))
+	q, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/jobs/%d/hold", e.port, id(1)), nil)
+	q.Header.Set("Authorization", "Bearer "+string(tok))
+	if r, err := http.DefaultClient.Do(q); err != nil || r.StatusCode != 200 {
+		t.Fatal(r, err)
+	}
+	e.must("bump", fmt.Sprint(id(3)))
+	e.until("the new places", func(s server.State) bool {
+		a := s.Active
+		return a[0].Place == 0 && a[1].Place == 0 && a[2].Place == 2 && a[3].Place == 1
+	})
+	out := e.must("status")
+	var order []string
+	for _, m := range regexp.MustCompile(`(?m)^ *(\d+)  (?:running|waiting)`).FindAllStringSubmatch(out, -1) {
+		order = append(order, m[1])
+	}
+	if want := []string{"1", "4", "3", "2"}; !slices.Equal(order, want) || !strings.Contains(out, "number 1: needs") {
+		t.Errorf("got %v, want %v\n%s", order, want, out)
+	}
+	e.must("stop", "--force")
+	for _, c := range cmds {
+		c.Wait()
+	}
+}
+
+func TestStatusSaysWhenAJobStarts(t *testing.T) {
+	for _, c := range []struct {
+		j    server.Job
+		want string
+	}{
+		{server.Job{Why: "on hold", Held: true}, "on hold"},
+		{server.Job{Why: "x", Place: 3}, "number 3: x"},
+		{server.Job{Why: "x", Place: 3, StartsIn: 20}, "number 3, starts in about 1 min: x"},
+		{server.Job{Why: "x", Place: 3, StartsIn: 290}, "number 3, starts in about 5 min: x"},
+		{server.Job{Place: 1}, "number 1"},
+		{server.Job{Why: "x", StartsIn: 20}, "x"},
+	} {
+		if got := waiting(c.j); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+}
+
 func TestCancelEndsEverythingItStarted(t *testing.T) {
 	e := setup(t, nil)
 	beat := filepath.Join(e.dir, "beat")
