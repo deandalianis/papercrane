@@ -100,16 +100,6 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
     <div><strong>CPU cores</strong> <span class="help" data-about="CPU cores">Reserved is what buildq sets aside for running jobs. Used is what they take right now. After its first minute, a job counts for about what it uses. So more jobs can start, and reserved can pass the budget.</span><div id="cpuTotal"></div></div>
     <div><strong>RAM in GB</strong> <span class="help" data-about="RAM">Reserved is the most RAM buildq expects running jobs to need. Used is what they take right now. Running jobs rarely all need the most at once, so buildq counts four fifths of what they haven't used yet. Reserved can therefore pass the budget a little.</span><div id="ramTotal"></div></div>
   </section>
-  <div class="head"><h2>Running</h2><label class="tick"><input id="groupRunning" type="checkbox"> Group by project</label></div><div id="running"></div>
-  <div class="head"><h2>Waiting</h2><span class="help" id="orderHelp" data-about="the order">.</span><label class="tick"><input id="groupWaiting" type="checkbox"> Group by project</label></div><p id="common" class="lead" hidden></p><div id="waiting"></div>
-  <div class="head"><h2>Finished</h2><span class="help" id="finishedHelp" data-about="finished jobs">.</span></div>
-  <div class="line" role="search">
-    <label>Search finished jobs <input id="search" type="search" placeholder="Project, item, title or command" autocomplete="off" spellcheck="false"></label>
-    <label class="tick"><input id="failedOnly" type="checkbox"> Failed only</label>
-  </div>
-  <p id="found" class="lead" role="status"></p><div id="finished" class="wide"></div>
-  <button id="more" type="button" hidden></button>
-  <div class="head"><h2>Budget</h2></div>
   <section class="yard" aria-label="Overall budget">
     <svg id="map" viewBox="0 0 800 430" role="img" aria-label="Running builds inside the CPU and RAM budget"></svg>
     <div class="controls">
@@ -120,6 +110,15 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
       <p id="note"></p>
     </div>
   </section>
+  <div class="head"><h2>Running</h2><label class="tick"><input id="groupRunning" type="checkbox"> Group by project</label></div><div id="running"></div>
+  <div class="head"><h2>Waiting</h2><span class="help" id="orderHelp" data-about="the order">.</span><label class="tick"><input id="groupWaiting" type="checkbox"> Group by project</label></div><p id="common" class="lead" hidden></p><div id="waiting"></div>
+  <div class="head"><h2>Finished</h2><span class="help" id="finishedHelp" data-about="finished jobs">.</span></div>
+  <div class="line" role="search">
+    <label>Search finished jobs <input id="search" type="search" placeholder="Project, item, title or command" autocomplete="off" spellcheck="false"></label>
+    <label class="tick"><input id="failedOnly" type="checkbox"> Failed only</label>
+  </div>
+  <p id="found" class="lead" role="status"></p><div id="finished" class="wide"></div>
+  <button id="more" type="button" hidden></button>
   <section id="flakySection" hidden><div class="head"><h2>Flaky checks</h2><span class="help" data-about="flaky checks">These failed and then passed on the same code. A failure still counts and always runs again.</span></div><div id="flaky" class="wide"></div></section>
   </div>
   <div id="settingsPage" hidden>

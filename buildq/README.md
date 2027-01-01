@@ -69,7 +69,7 @@ with a rough estimate of when a job starts if past runs allow one.
 - Finished jobs can be searched by project, item, title and command. "Failed only" also
   finds failures that a pipe hid and passes that name failed tests. Both cover only the
   latest 100 finished jobs.
-- The chart and sliders under Budget change the budget that applies right now. The budgets for
+- The chart and sliders at the top change the budget that applies right now. The budgets for
   auto mode, games, projects and repeated checks are under Settings.
 
 ## Auto and manual mode
