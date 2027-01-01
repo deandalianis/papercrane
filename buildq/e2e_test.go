@@ -1361,6 +1361,20 @@ func TestDoctorSaysWhatIsMissing(t *testing.T) {
 	}
 	e.must("install")
 	e.must("enable", "--all")
+	// Another program has the port.
+	e.must("stop", "--force")
+	time.Sleep(1200 * time.Millisecond)
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", e.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &http.Server{Handler: http.NotFoundHandler()}
+	go other.Serve(l)
+	if out, err := e.cmd("", "doctor").CombinedOutput(); err == nil || !strings.Contains(string(out), "used by another program") {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	other.Close()
+	e.must("start")
 	e.must("pause", "90")
 	if out := e.must("doctor"); strings.Contains(out, "FIX") || !strings.Contains(out, "paused until") {
 		t.Fatalf("got %s", out)
@@ -1394,6 +1408,23 @@ func TestPauseForAWhile(t *testing.T) {
 	if c := e.state().Config; !c.Paused || time.Until(c.PausedUntil) < 85*time.Minute || time.Until(c.PausedUntil) > 91*time.Minute {
 		t.Fatalf("after an update: %v %v", c.Paused, c.PausedUntil)
 	}
+	// A resume while an update waits for builds is not undone.
+	e.must("resume")
+	long := e.build("long", "1", "1", "6", "1", "0")
+	long.Start()
+	e.until("running", func(s server.State) bool { return count(s, server.Running) == 1 })
+	e.must("pause", "1h")
+	update := e.cmd("", "install")
+	update.Start()
+	e.until("the update's own pause", func(s server.State) bool { return time.Until(s.Config.PausedUntil) > 2*time.Hour })
+	e.must("resume")
+	if err := update.Wait(); err != nil || long.Wait() != nil {
+		t.Fatal("the update failed", err)
+	}
+	if e.state().Config.Paused {
+		t.Fatal("the update undid the resume")
+	}
+	e.must("pause", "1h")
 	c := e.build("", "1", "1", "0", "1", "0")
 	c.Start()
 	e.until("the reason", func(s server.State) bool {

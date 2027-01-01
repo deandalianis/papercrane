@@ -604,7 +604,7 @@ func (s *Server) sample() {
 		}
 		s.measure(j, now)
 		size := logSize(j.ID)
-		if j.NowCPU >= idleCores || size != j.logged || j.busyAt.IsZero() {
+		if j.NowCPU >= idleCores || size != j.logged || j.busyAt.IsZero() || s.budget.Focus {
 			j.busyAt, j.logged = now, size
 		}
 		if j.Quiet {

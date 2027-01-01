@@ -23,7 +23,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 v
 main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 64px; }
 nav { display: flex; gap: 4px; } nav a { color: var(--ink); padding: 3px 12px; text-decoration: none; border-bottom: 3px solid transparent; } nav a:hover { border-color: var(--line); } nav a[aria-current] { border-color: var(--frame); font-weight: 600; }
 header { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
-@media (min-width: 801px) and (min-height: 600px) { header { position: sticky; top: 0; z-index: 7; margin: -12px 0 4px; padding: 12px 0; background: var(--ground); } }
+@media (min-width: 801px) and (min-height: 600px) { header { position: sticky; top: 0; z-index: 7; margin: -12px 0 4px; padding: 12px 0; background: var(--ground); } html { scroll-padding-top: 90px; } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .menu { position: relative; } .menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 8; display: grid; min-width: 170px; padding: 6px; background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; } .menu > div[hidden] { display: none; } .menu > div button { border: 0; padding: 7px 10px; text-align: left; }
 h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
 h1 { font-size: 30px; }
@@ -123,7 +124,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
 </head>
 <body>
 <main>
-  <header><h1>buildq</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-haspopup="true">Pause</button><div id="pauseMenu" hidden><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button></div></div></header>
+  <header><h1>buildq</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-controls="pauseMenu" aria-expanded="false">Pause</button><div id="pauseMenu" hidden><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button></div></div></header>
   <div id="problem" hidden></div>
   <div id="jobsPage">
   <section id="totals" class="totals" aria-label="Reserved and used by running jobs">
@@ -198,7 +199,7 @@ function sv(tag, attrs, text) {
   return e;
 }
 // A chat is often named after its work item, which the job shows already.
-const chatName = (j) => !j.chat ? '' : j.item && j.chat.toLowerCase().startsWith(j.item.toLowerCase()) ? j.chat.slice(j.item.length).replace(/^[\s:–-]+/, '') || j.chat : j.chat;
+const chatName = (j) => !j.chat ? '' : j.item && j.chat.toLowerCase().startsWith(j.item.toLowerCase()) && !/[\p{L}\d]/u.test(j.chat[j.item.length] || '') ? j.chat.slice(j.item.length).replace(/^[\s:–-]+/, '') || j.chat : j.chat;
 const jobName = (j) => (j.item ? j.item + ': ' : '') + (j.title || j.command);
 const n1 = (x) => (Math.round(x * 10) / 10).toString();
 function span(ms) {
@@ -483,7 +484,7 @@ function drawWaiting() {
     : 'Sorted by priority, then by job number. Projects take turns, so jobs may start in another order.');
   const shared = commonReason(wait), first = shared && wait.find((j) => shared.startsWith(`job ${j.id} `));
   $('common').hidden = !shared;
-  $('common').textContent = shared ? `${wait.filter((j) => j.why === shared).length} of ${wait.length} jobs wait ${first ? `until job ${first.id} has started, because it ${shared.includes('bumped') ? 'was sent ahead' : 'has waited longest'}` : `for the same reason: ${shared}`}.` : '';
+  $('common').textContent = shared ? `${wait.filter((j) => j.why === shared).length} of ${wait.length} jobs wait ${first && /bumped|waited longest/.test(shared) ? `until job ${first.id} has started, because it ${shared.includes('bumped') ? 'was sent ahead' : 'has waited longest'}` : `for the same reason: ${shared}`}.` : '';
   redraw('waiting', wait.length ? rowsOf(wait, 'groupWaiting', 'waiting', shared) : [none('Nothing is waiting.')]);
 }
 // A new user sees how the first build gets here.
@@ -539,7 +540,7 @@ function drawTables() {
   $('flakySection').hidden = !state.flaky.length;
   redraw('flaky', [table(['Project', 'Check', 'Tests that failed', 'Times', 'Last seen', ''], state.flaky.map((f) => {
     const b = el('button', { className: 'plain', textContent: 'Log of the failure' });
-    b.dataset.key = 'log'; b.onclick = () => openLog({ id: f.failed, project: f.project, command: f.check });
+    b.dataset.key = 'log'; b.onclick = () => openLog({ id: f.failed, project: f.project, command: f.check, state: 'failed' });
     return line(f.project + ' ' + f.check, cell(f.project), cell(f.check, 'cmd'), cell((f.tests || []).join(', ') || 'Not named in the output', 'cmd', (f.tests || []).join('\n')), cell(String(f.count)),
       cell(new Date(f.at).toLocaleString()), el('td', {}, b));
   }))]);
@@ -654,31 +655,49 @@ async function openLog(j) {
   aboutLog(j, []); look(-1);
   if (!$('log').open) $('log').showModal();
   await loadLog(true);
-  if (j.state && failed(j) && logJob === j.id) {
-    const r = await fetch(`/api/jobs/${j.id}/tests`);
-    if (r.ok && logJob === j.id) aboutLog(j, await r.json());
-  }
+  await testsOf(j);
+}
+async function testsOf(j) {
+  if (!j.state || !failed(j) || logJob !== j.id) return;
+  const r = await fetch(`/api/jobs/${j.id}/tests`);
+  if (r.ok && logJob === j.id) aboutLog(j, await r.json());
+}
+// Keeps an open log up to date, also when its job ends.
+async function followLog() {
+  const j = logJob && [...state.active, ...state.history].find((o) => o.id === logJob);
+  if (!j || logShown.state !== 'running') return;
+  const ended = j.state !== 'running';
+  logShown = j; aboutLog(j, []);
+  await loadLog(false, ended);
+  if (ended) await testsOf(j);
 }
 function aboutLog(j, tests) {
-  const out = [], result = { passed: 'Passed', failed: `Failed with exit code ${j.exit}`, cancelled: 'Cancelled', lost: 'Lost', running: 'Running' }[j.state];
+  const out = [], result = { passed: 'Passed', failed: j.exit === undefined ? 'Failed' : `Failed with exit code ${j.exit}`, cancelled: 'Cancelled', lost: 'Lost', running: 'Running' }[j.state];
   if (result) {
     const took = j.started ? span((j.ended ? new Date(j.ended) : Date.now()) - new Date(j.started)) : '';
     out.push(el('p', {}, el('b', { className: failed(j) ? 'failed' : j.state, textContent: j.hidden ? `Failed with exit code ${j.hidden}, hidden by a pipe` : result }), took && (j.state === 'running' ? ' for ' : ' after ') + took, j.note ? `. ${j.note[0].toUpperCase()}${j.note.slice(1)}` : ''));
   }
   if (tests.length) out.push(el('p', {}, tests.length === 1 ? 'Failed test: ' : `${tests.length} failed tests: `, tests.slice(0, 5).join(', ') + (tests.length > 5 ? ` and ${tests.length - 5} more` : '')));
-  if (j.state) out.push(el('small', { textContent: `${j.chat ? `Started by the chat "${j.chat}"` : j.session ? 'Started by a chat' : 'Started by hand'}${j.cwd ? ' in ' + j.cwd : ''}` }));
+  if (j.cwd) out.push(el('small', { textContent: `${j.chat ? `Started by the chat "${j.chat}"` : j.session ? 'Started by a chat' : 'Started by hand'}${' in ' + j.cwd}` }));
   $('logAbout').replaceChildren(...out); $('logAbout').hidden = !out.length;
 }
 let logCut = false;
-async function loadLog(first) {
+async function loadLog(first, ended) {
   const job = logJob, r = await fetch(`/api/jobs/${job}/log`), t = (await r.text()).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r\n/g, '\n') || 'No output yet.', p = $('logText');
   if (job !== logJob) return; // another log was opened meanwhile
   const end = first || p.scrollTop + p.clientHeight > p.scrollHeight - 30;
   logCut = r.headers.get('X-Log-Cut') === '1';
-  if (t === p.textContent) return;
-  const top = p.scrollTop, was = here;
-  p.textContent = t; look(was);
-  if (first && logShown.state && failed(logShown) && hits.length) go(0); else p.scrollTop = end ? p.scrollHeight : top;
+  const top = p.scrollTop, at = here, line = (i) => p.textContent.slice(...hits[i]);
+  if (t !== p.textContent) {
+    // The start of a long log drops out while it grows, so find the same place again.
+    const was = at >= 0 && line(at), from = at >= 0 && rangeOf(hits[at]).getBoundingClientRect().top;
+    p.textContent = t; look(-1);
+    if (at >= 0) { for (here = Math.min(at, hits.length - 1); here >= 0 && line(here) !== was;) here--; mark(); }
+    p.scrollTop = end ? p.scrollHeight : top;
+    if (!end && here >= 0) p.scrollTop += rangeOf(hits[here]).getBoundingClientRect().top - from;
+  }
+  // Show what went wrong, unless the user is reading or searching somewhere else.
+  if ((first || ended && end) && !$('find').value && logShown.state && failed(logShown)) go(0);
 }
 // Without a search, Next and Previous go through the lines that look like errors.
 let hits = [], here = -1;
@@ -696,27 +715,29 @@ function look(at) {
       last = bad; from += l.length + 1;
     }
   }
-  here = at < hits.length ? at : -1;
+  here = at;
   mark();
 }
 function rangeOf([a, b]) { const r = document.createRange(), n = $('logText').firstChild; r.setStart(n, a); r.setEnd(n, b); return r; }
-function mark() {
+function mark(say) {
   if (window.Highlight && CSS.highlights) {
     CSS.highlights.set('hit', new Highlight(...($('find').value ? hits.map(rangeOf) : [])));
     CSS.highlights.set('here', new Highlight(...(here >= 0 ? [rangeOf(hits[here])] : [])));
   }
   const what = $('find').value ? 'Match' : 'Error', n = hits.length >= 5000 ? 'over 5000' : hits.length;
   const text = (!hits.length ? ($('find').value ? 'Not found' : '') : here >= 0 ? `${what} ${here + 1} of ${n}` : `${n} ${what.toLowerCase()}${hits.length === 1 ? '' : what === 'Match' ? 'es' : 's'}`) + (logCut ? `${hits.length || $('find').value ? '. ' : ''}Only the end is shown. All of it: buildq log ${logJob}` : '');
-  if ($('findAt').textContent !== text) $('findAt').textContent = text;
+  // A screen reader also hears the line, but only when the user went there.
+  if (say || $('findAt').dataset.text !== text) { $('findAt').dataset.text = text; $('findAt').replaceChildren(text, ...(say ? [el('span', { className: 'sr', textContent: ': ' + lineAt(hits[here][0]) })] : [])); }
   $('findBack').disabled = $('findNext').disabled = !hits.length;
 }
+function lineAt(i) { const t = $('logText').textContent, a = t.lastIndexOf('\n', i - 1) + 1, b = t.indexOf('\n', i); return t.slice(a, b < 0 ? t.length : b).trim().slice(0, 200); }
 function go(i) {
   if (!hits.length) return;
-  here = (i + hits.length) % hits.length; mark();
+  here = (i + hits.length) % hits.length; mark(true);
   const p = $('logText'), r = rangeOf(hits[here]).getBoundingClientRect();
   p.scrollTop += r.top - p.getBoundingClientRect().top - p.clientHeight / 3;
 }
-$('find').oninput = () => { look(-1); go(0); };
+$('find').oninput = () => { look(-1); if ($('find').value) go(0); };
 $('find').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(here + (e.shiftKey ? -1 : 1)); } };
 $('findNext').onclick = () => go(here + 1);
 $('findBack').onclick = () => go(here < 0 ? -1 : here - 1);
@@ -778,6 +799,7 @@ async function load() {
   $('counts').textContent = `${run.length} running, ${wait.length} waiting` + (state.config.paused ? `. Paused${state.config.paused_until ? ' until ' + new Date(state.config.paused_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}, so nothing new starts` : '');
   document.title = run.length + wait.length ? `${run.length} running, ${wait.length} waiting` : 'buildq';
   $('pause').textContent = state.config.paused ? 'Resume' : 'Pause';
+  $('pause').ariaExpanded = state.config.paused ? null : String(!$('pauseMenu').hidden);
   problem(notice || state.error);
   if (!dragging) { drawMap(); drawTotals(); drawControls(); }
   if (undo && !draft) { // it must not change another budget, or undo somebody's later change
@@ -793,7 +815,7 @@ async function load() {
   drawProjects();
   drawFinished();
   tell();
-  if (logJob && run.some((j) => j.id === logJob)) loadLog(false);
+  followLog().catch(() => {}); // the next round tries again
 }
 // Without the service, what is on the page is old: grey it out and let nobody use it.
 let lastSeen = null;

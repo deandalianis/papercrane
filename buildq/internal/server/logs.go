@@ -85,6 +85,16 @@ func Everything(id int, n int64) ([]byte, error) {
 	return append(full, beside(own, full)...), nil
 }
 
+// cut reports whether Everything leaves something out at this size.
+func cut(id int, n int64) bool {
+	for _, p := range []string{logPath(id), fullPath(id)} {
+		if st, err := os.Stat(p); err == nil && st.Size() > n {
+			return true
+		}
+	}
+	return false
+}
+
 // beside returns the lines that went around the pipe, such as errors. Lines that
 // a filter only shortened or numbered are known already.
 func beside(own, full []byte) []byte {

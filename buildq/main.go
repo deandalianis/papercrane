@@ -310,11 +310,20 @@ func drain(c *client.Client) (func(), error) {
 	}
 	resume := func() {}
 	if ends := s.Config.PausedUntil; !s.Config.Paused || !ends.IsZero() {
-		// A pause that ends by itself must not end in the middle of this.
-		if err := c.Call("POST", "/api/settings", map[string]any{"paused": true}, nil); err != nil {
+		if !s.Config.Paused {
+			ends = time.Time{}
+		}
+		// A pause of our own, also in place of one that could end in the middle of
+		// this. It has an end, in case nobody is left to lift it.
+		var mine config.Config
+		if err := c.Call("POST", "/api/settings", map[string]any{"paused": true, "pause_minutes": 24 * 60}, &mine); err != nil {
 			return nil, err
 		}
+		s.Config = mine
 		resume = func() {
+			if !s.Config.Paused || !s.Config.PausedUntil.Equal(mine.PausedUntil) {
+				return // the user resumed or paused meanwhile
+			}
 			back := map[string]any{"paused": false}
 			if left := time.Until(ends); left > 0 {
 				back = map[string]any{"paused": true, "pause_minutes": int(math.Ceil(left.Minutes()))}
@@ -329,10 +338,12 @@ func drain(c *client.Client) (func(), error) {
 	defer signal.Stop(stop)
 	told := -1
 	for {
-		if err := c.Call("GET", "/api/state", nil, &s); err != nil {
+		var now server.State
+		if err := c.Call("GET", "/api/state", nil, &now); err != nil {
 			resume()
 			return nil, err
 		}
+		s = now
 		n := 0
 		for _, j := range s.Active {
 			if j.State == server.Running {

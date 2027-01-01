@@ -61,6 +61,8 @@ func TestHints(t *testing.T) {
 		{job("b", time.Hour, 4*time.Minute), ""},
 		{job("b", time.Hour, 6*time.Minute), "for 6 min"},
 		{&Job{Command: "a", Main: "p", State: Queued}, ""},
+		{&Job{Command: "a", Main: "p", State: Running, Slowed: true, Started: now.Add(-time.Hour), busyAt: now}, ""},
+		{&Job{Command: "a", Main: "p", State: Running, Slowed: true, Started: now.Add(-time.Hour), busyAt: now.Add(-7 * time.Minute)}, "for 7 min"},
 	} {
 		got := s.hint(c.j, now)
 		if (got == "") != (c.want == "") || !strings.Contains(got, c.want) {

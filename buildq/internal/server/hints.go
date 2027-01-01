@@ -69,13 +69,13 @@ const (
 // hint says what is odd about a running job, or returns "". It is only a hint:
 // nothing is stopped for it. The lock must be held.
 func (s *Server) hint(j *Job, now time.Time) string {
-	if j.State != Running || s.budget.Focus || j.Slowed {
+	if j.State != Running || s.budget.Focus {
 		return "" // builds are slowed, so this says nothing
 	}
 	if d := now.Sub(j.busyAt); !j.busyAt.IsZero() && d >= idleLong {
 		return fmt.Sprintf("No CPU use and no output for %d min, so it may be stuck", int(d.Minutes()))
 	}
-	if most := longestRun(s.history, j); most > 0 && now.Sub(j.Started) > max(2*most, most+2*time.Minute) {
+	if most := longestRun(s.history, j); most > 0 && !j.Slowed && now.Sub(j.Started) > max(2*most, most+2*time.Minute) {
 		return fmt.Sprintf("Takes longer than usual: earlier runs took %s at most", about(most))
 	}
 	return ""

@@ -2,9 +2,11 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"os/exec"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/deandalianis/buildq/internal/client"
 	"github.com/deandalianis/buildq/internal/config"
@@ -60,7 +62,11 @@ func doctor() int {
 	}
 
 	var s server.State
-	if c, err := client.Connect(false); err != nil {
+	if _, err := server.Token(); err != nil {
+		fix("Make that file readable, or delete it", "The secret of the service can't be read: %v", err)
+	} else if c, err := client.Connect(false); err != nil && answers(cfg.Port) {
+		fix("If buildq itself hangs, run: buildq stop --force", "The service can't be reached: %v", err)
+	} else if err != nil {
 		note("The service isn't running. It starts with the next build, or with: buildq start")
 	} else if err := c.Call("GET", "/api/state", nil, &s); err != nil {
 		fix("Run: buildq stop, then: buildq start", "The service doesn't answer properly: %v", err)
@@ -98,6 +104,15 @@ func doctor() int {
 	}
 	fmt.Println("\nEverything works. To also test limits and measuring, run: buildq selftest")
 	return 0
+}
+
+// answers reports whether any program listens on a port of this PC.
+func answers(port int) bool {
+	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	if err == nil {
+		c.Close()
+	}
+	return err == nil
 }
 
 // until says when a pause ends by itself, if it does.

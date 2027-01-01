@@ -407,7 +407,7 @@ func (s *Server) log(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	if logSize(id) > most {
+	if cut(id, most) {
 		w.Header().Set("X-Log-Cut", "1") // the page says that the start is missing
 	}
 	w.Write(b)
