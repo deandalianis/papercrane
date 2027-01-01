@@ -101,7 +101,7 @@ func TestLowRAMSaysWhereItGoes(t *testing.T) {
 	l.FreeRAM, l.MinFree = 20, 10
 	run := job(1, "a", 1, 9)
 	run.UsedRAM = 1
-	if _, why := Next(t0, l, []Job{run}, []Job{job(2, "b", 1, 4)}, nil); why[2] != "PC is low on RAM: 20 GB free, 10 must stay free and running jobs may still take 8" {
+	if _, why := Next(t0, l, []Job{run}, []Job{job(2, "b", 1, 4)}, nil); why[2] != "PC is low on RAM: needs 4 GB, 2 can be used now" {
 		t.Errorf("got %q", why[2])
 	}
 }

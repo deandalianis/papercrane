@@ -179,10 +179,7 @@ func Next(now time.Time, lim Limits, running, queued []Job, last map[string]time
 		case len(running) > 0 && ram+needRAM > lim.RAM+eps:
 			reason = fmt.Sprintf("needs %s GB RAM, %s left in the budget", num(needRAM), num(max(0, lim.RAM-ram)))
 		case lim.FreeRAM-unused-needRAM < lim.MinFree && !(len(running) == 0 && now.Sub(j.Queued) > lim.RAMWait):
-			reason = fmt.Sprintf("PC is low on RAM: %s GB free, %s must stay free", num(lim.FreeRAM), num(lim.MinFree))
-			if unused >= 0.5 {
-				reason += fmt.Sprintf(" and running jobs may still take %s", num(unused))
-			}
+			reason = fmt.Sprintf("PC is low on RAM: needs %s GB, %s can be used now", num(needRAM), num(max(0, lim.FreeRAM-unused-lim.MinFree)))
 		}
 		if reason == "" {
 			return j.ID, why

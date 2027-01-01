@@ -18,10 +18,11 @@
     --frame: #ff7d9c; --hatch: #48616b; --bad: #ff9d94; --good: #7fd6a8; }
 }
 * { box-sizing: border-box; }
+html { scrollbar-gutter: stable; } /* both pages keep the same width */
 body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--text); }
 main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 64px; }
 nav { display: flex; gap: 4px; } nav a { color: var(--ink); padding: 3px 12px; text-decoration: none; border-bottom: 3px solid transparent; } nav a:hover { border-color: var(--line); } nav a[aria-current] { border-color: var(--frame); font-weight: 600; }
-header { display: flex; align-items: baseline; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
+header { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
 h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
 h1 { font-size: 30px; }
 h2 { font-size: 20px; margin: 36px 0 8px; }
@@ -37,7 +38,7 @@ svg text { fill: var(--ink); font-size: 13px; }
 svg .axis { fill: var(--soft); }
 #corner { cursor: nwse-resize; }
 .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 40px; background: var(--sheet); padding: 14px 22px; margin-bottom: 3px; }
-.totals strong { font: 600 17px/1.3 var(--head); } .totals small { display: block; color: var(--soft); font-size: 13.5px; }
+.totals .row { display: flex; align-items: center; gap: 8px; } .totals strong { font: 600 17px/1.3 var(--head); } .totals small { display: block; color: var(--soft); font-size: 13.5px; }
 .figures { display: flex; flex-wrap: wrap; gap: 0 26px; margin: 2px 0 6px; color: var(--soft); }
 .figures b { display: block; color: var(--ink); font: 600 26px/1.2 var(--head); font-variant-numeric: tabular-nums; }
 .figures i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; } .figures .budget { width: 3px; background: var(--frame); }
@@ -60,10 +61,10 @@ h3 { font: 600 17px/1.3 var(--head); margin: 16px 0 6px; } h3 small { color: var
 .lead { color: var(--soft); margin: 0 0 10px; max-width: 70ch; }
 .line { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; margin: 10px 0; }
 .line label { color: var(--soft); font-size: 14px; }
-.line input { display: block; }
+.line input { display: block; } .line input, .line select { margin-top: 4px; font-size: 15px !important; }
 input:not([type=range]):not([type=checkbox]), select { font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; padding: 3px 8px; }
 input[type=number] { width: 84px; } input[type=time] { width: 116px; } #gameName, #search { width: min(300px, 80vw); }
-.tick { display: inline-flex; gap: 8px; align-items: center; } .tick input { accent-color: var(--frame); width: 17px; height: 17px; }
+.tick { display: inline-flex; gap: 8px; align-items: center; } .tick input { accent-color: var(--frame); width: 17px; height: 17px; margin: 0; }
 /* A title with its question mark, and its controls at the far end of the same line. */
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 36px 0 8px; } .head h2 { margin: 0; } .head .tick { margin-left: auto; }
 .help { position: relative; display: inline-flex; vertical-align: middle; }
@@ -71,19 +72,26 @@ input[type=number] { width: 84px; } input[type=time] { width: 116px; } #gameName
 .help [role=tooltip] { display: none; position: absolute; z-index: 5; top: 100%; left: 0; width: max-content; max-width: min(340px, calc(100vw - 24px)); padding-top: 6px; }
 .help.open [role=tooltip] { display: block; } .help [role=tooltip] span { display: block; padding: 9px 13px; border-radius: 3px; background: var(--ink); color: var(--sheet); font: 14px/1.45 var(--text); }
 .controls .row { display: flex; align-items: center; gap: 8px; } .controls .row + b { display: block; } .field { margin-bottom: 18px; }
-.pick { color: var(--soft); } .controls .state { margin-bottom: 16px; } .controls #why { color: var(--frame); font: 600 17px/1.3 var(--head); }
+.pick { display: inline-flex; align-items: center; gap: 8px; color: var(--soft); } .controls .state { margin-bottom: 16px; } .controls #why { color: var(--frame); font: 600 17px/1.3 var(--head); }
 .program { display: flex; gap: 16px; align-items: center; background: var(--sheet); padding: 9px 14px; margin-bottom: 3px; }
 .program div { flex: 1; min-width: 0; } .program small { display: block; color: var(--soft); font-size: 13.5px; }
 .empty { color: var(--soft); margin: 4px 0; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { text-align: left; font-weight: 600; color: var(--soft); font-size: 13.5px; }
-th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+td { height: 44px; } /* as high with a button as without */
+td.path { overflow-wrap: anywhere; min-width: 150px; }
+td.num { white-space: nowrap; }
 td.cmd { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#saved { color: var(--soft); font-size: 14px; }
 .passed { color: var(--good); } .failed, .lost, .flaky { color: var(--bad); }
 .wide { overflow-x: auto; }
 .line select { display: block; max-width: 80vw; }
+/* Its own arrow, because the browser's sits against the border. */
+select { appearance: none; padding-right: 30px !important; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%) !important; background-position: right 15px center, right 10px center !important; background-size: 5px 5px !important; background-repeat: no-repeat !important; }
+.set { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0; }
 .offline #jobsPage, .offline #settingsPage { opacity: .45; } button:disabled, select:disabled { opacity: .5; cursor: default; }
-.chart { position: relative; min-width: 0; } .chart .row { display: flex; align-items: center; gap: 8px; padding: 0 0 8px 34px; } .chart strong { font: 600 17px/1.3 var(--head); }
+.chart { position: relative; min-width: 0; } .chart .row { display: flex; align-items: center; gap: 8px; padding: 0 0 8px 10px; } .chart strong { font: 600 17px/1.3 var(--head); }
 #mapTip { position: absolute; z-index: 4; pointer-events: none; max-width: 320px; padding: 9px 13px; border-radius: 3px; background: var(--ink); color: var(--sheet); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 #first { background: var(--sheet); padding: 16px 22px; margin-top: 24px; } #first h2 { margin: 0 0 6px; } #first p { margin: 0 0 8px; max-width: 70ch; } #first code, #first pre { font: 14px Consolas, monospace; }
 #undo { position: fixed; z-index: 6; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 16px; align-items: center; max-width: 94vw; padding: 10px 16px; border-radius: 3px; background: var(--ink); color: var(--sheet); } #undo[hidden] { display: none; } #undo button { color: inherit; border-color: currentColor; } #undo button:hover { background: var(--sheet); color: var(--ink); }
@@ -101,12 +109,12 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
 </head>
 <body>
 <main>
-  <header><h1>buildq</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span><button id="pause">Pause</button></header>
+  <header><h1>buildq</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span></div><button id="pause">Pause</button></header>
   <div id="problem" hidden></div>
   <div id="jobsPage">
   <section id="totals" class="totals" aria-label="Reserved and used by running jobs">
-    <div><strong>CPU cores</strong> <span class="help" data-about="CPU cores">Reserved is what buildq sets aside for running jobs. Used is what they take right now. After its first minute, a job counts for about what it uses. So more jobs can start, and reserved can pass the budget.</span><div id="cpuTotal"></div></div>
-    <div><strong>RAM in GB</strong> <span class="help" id="ramTotalHelp" data-about="RAM">.</span><div id="ramTotal"></div></div>
+    <div><div class="row"><strong>CPU cores</strong><span class="help" data-about="CPU cores">Reserved is what buildq sets aside for running jobs. Used is what they take right now. After its first minute, a job counts for about what it uses. So more jobs can start, and reserved can pass the budget.</span></div><div id="cpuTotal"></div></div>
+    <div><div class="row"><strong>RAM in GB</strong><span class="help" id="ramTotalHelp" data-about="RAM">.</span></div><div id="ramTotal"></div></div>
   </section>
   <section class="yard" aria-label="Overall budget">
     <div class="chart"><div class="row"><strong>Running jobs in the budget</strong><span class="help" data-about="the chart">Each block is a running job: its width is the cores it reserves, its height the RAM. The solid part is what it uses right now. Each block starts where the last one ended, so the end of the stairs is the total. The red corner is the budget, and you can drag it. Other programs use the striped part.</span></div>
@@ -139,14 +147,16 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
     <div class="wide"><table><thead><tr><th scope="col">When</th><th scope="col">Cores</th><th scope="col">RAM in GB</th><th scope="col">Always leave free, in GB</th></tr></thead><tbody id="budgetRows"></tbody></table></div>
     <div class="line"><label>Minutes without input until you're away, 0 for never <input name="away_minutes" type="number" min="0" step="1" required></label><button>Save budgets</button></div>
   </form>
-  <label class="tick"><input id="games" type="checkbox"> Recognise games by themselves</label> <span class="help" data-about="games">Uses the list of games that Windows keeps. While you play, builds move to the last few cores and give way to everything else.</span>
+  <div class="set"><label class="tick"><input id="games" type="checkbox"> Recognize games automatically</label><span class="help" data-about="games">Uses the list of games that Windows keeps. While you play, builds move to the last few cores and give way to everything else.</span></div>
   <div id="gameList"></div>
   <form id="addGame" class="line"><label>Something else counts as a game too <input id="gameName" list="open" placeholder="game.exe" autocomplete="off" required></label><datalist id="open"></datalist><button>Add</button></form>
-  <h2>Projects</h2><div id="projects" class="wide"></div>
+  <h2>Projects</h2>
+  <div class="set"><label class="tick"><input id="allProjects" type="checkbox"> Manage all projects</label><span class="help" data-about="managed projects">Builds and tests of a managed project go through the queue. Turn this off to choose projects one by one.</span></div>
+  <div id="projects" class="wide"></div>
   <div id="startupBox" hidden><h2>Windows</h2>
-  <label class="tick"><input id="startup" type="checkbox"> Start buildq when I sign in to Windows</label> <span class="help" data-about="starting with Windows">Without this, buildq starts with the first build. With it, this page works right after you sign in.</span></div>
+  <div class="set"><label class="tick"><input id="startup" type="checkbox"> Start buildq when I sign in to Windows</label><span class="help" data-about="starting with Windows">Without this, buildq starts with the first build. With it, this page works right after you sign in.</span></div></div>
   <h2>Repeated checks</h2>
-  <label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label> <span id="saved"></span>
+  <div class="set"><label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label><span id="saved"></span></div>
   </div>
   <footer id="version"></footer>
 </main>
@@ -377,10 +387,10 @@ function about(s) {
   const r = Math.round(m / 5) * 5;
   return Math.floor(r / 60) + ' h' + (r % 60 ? ` ${r % 60} min` : '');
 }
-function turn(j) {
+function turn(j, first) {
   const e = el('div', { className: 'turn' });
   if (j.held) e.append(el('b', { textContent: 'On hold' }));
-  else if (j.place) e.append(el('b', { textContent: 'Place ' + j.place }), Number.isFinite(j.starts_in) ? `starts in about ${about(j.starts_in)}` : '');
+  else if (j.place) e.append(el('b', { textContent: first ? 'Goes first' : 'Place ' + j.place }), Number.isFinite(j.starts_in) ? `starts in about ${about(j.starts_in)}` : '');
   return e;
 }
 
@@ -399,7 +409,7 @@ function jobRow(j, shared, grouped) {
   }
   if (run) { const b = el('button', { textContent: 'Cancel' }); b.dataset.key = 'cancel'; b.onclick = () => askCancel(j); acts.append(b); } else add('Cancel', 'cancel');
   const row = el('div', { className: 'job' }, el('i', { style: { background: color(j.main) } }), el('div', { className: 'id', textContent: j.id }),
-    el('div', {}, el('div', { className: 'cmd', textContent: jobName(j), title: j.command + '\n' + j.cwd }), el('small', { textContent: detail })), run ? loadOf(j) : turn(j), acts);
+    el('div', {}, el('div', { className: 'cmd', textContent: jobName(j), title: j.command + '\n' + j.cwd }), el('small', { textContent: detail })), run ? loadOf(j) : turn(j, (shared || '').startsWith(`job ${j.id} `)), acts);
   row.dataset.id = j.id;
   return row;
 }
@@ -454,7 +464,7 @@ function drawWaiting() {
     : 'Sorted by priority, then by job number. Projects take turns, so jobs may start in another order.');
   const shared = commonReason(wait), first = shared && wait.find((j) => shared.startsWith(`job ${j.id} `));
   $('common').hidden = !shared;
-  $('common').textContent = shared ? `${wait.filter((j) => j.why === shared).length} of ${wait.length} jobs wait for the same reason: ${shared}.` + (first ? ` What job ${first.id} waits for: ${first.why}.` : '') : '';
+  $('common').textContent = shared ? `${wait.filter((j) => j.why === shared).length} of ${wait.length} jobs wait ${first ? `until job ${first.id} has started, because it ${shared.includes('bumped') ? 'was sent ahead' : 'has waited longest'}` : `for the same reason: ${shared}`}.` : '';
   redraw('waiting', wait.length ? rowsOf(wait, 'groupWaiting', 'waiting', shared) : [none('Nothing is waiting.')]);
 }
 // A new user sees how the first build gets here.
@@ -501,11 +511,11 @@ function drawTables() {
     const listed = state.config.projects.includes(p.main);
     const b = el('button', { className: 'plain', textContent: listed ? 'Stop managing' : 'Manage' });
     b.dataset.key = 'manage'; b.onclick = () => act('/api/settings', listed ? { disable: p.main } : { enable: p.main });
-    return line(p.main, cell(p.main, 'cmd'), cell(String(p.jobs.length)), cell(span(sum((j) => new Date(j.ended) - new Date(j.started)))),
-      cell(span(sum((j) => new Date(j.started) - new Date(j.queued)))), el('td', {}, ...(state.config.all_projects ? ['All projects are managed'] : [b])));
+    return line(p.main, el('td', { className: 'path' }, ...p.main.split(/(?<=[\\/])/).flatMap((part) => [part, el('wbr')])), cell(String(p.jobs.length)), cell(span(sum((j) => new Date(j.ended) - new Date(j.started))), 'num'),
+      cell(span(sum((j) => new Date(j.started) - new Date(j.queued))), 'num'), ...(state.config.all_projects ? [] : [el('td', {}, b)]));
   });
-  redraw('projects', [rows.length ? table(['Folder', 'Recent jobs', 'Time building', 'Time waiting', ''], rows)
-    : none('No project is managed yet. In a terminal, run: buildq enable <project folder>')]);
+  redraw('projects', [rows.length ? table(['Folder', 'Recent jobs', 'Time building', 'Time waiting', ...(state.config.all_projects ? [] : [''])], rows)
+    : none(state.config.all_projects ? 'Projects show up here after their first build.' : 'No project is managed yet. In a terminal, run: buildq enable <project folder>')]);
   $('flakySection').hidden = !state.flaky.length;
   redraw('flaky', [table(['Project', 'Check', 'Tests that failed', 'Times', 'Last seen', ''], state.flaky.map((f) => {
     const b = el('button', { className: 'plain', textContent: 'Log of the failure' });
@@ -553,8 +563,8 @@ function drawFinished() {
     const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
     const r = j.flaky_job ? cell('Passed, may be flaky', 'flaky') : j.suspect ? cell('Passed, but names failed tests', 'flaky') : j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : j.disturbed ? cell(result + ', PC was busy', j.state === 'passed' ? 'flaky' : j.state) : cell(result, j.state); r.title = [j.note, j.noise, j.flaky_job ? `Failed as job ${j.flaky_job} on the same code` : '', ...(j.tests || [])].filter(Boolean).join('\n');
     const ran = j.started && j.ended;
-    return line(j.id, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : ''),
-      cell(span(new Date(j.started || j.ended) - new Date(j.queued))), cell(ran ? n1(j.peak_gb) + ' GB' : ''), el('td', {}, ...(ran ? [b] : [])));
+    return line(j.id, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : '', 'num'),
+      cell(span(new Date(j.started || j.ended) - new Date(j.queued)), 'num'), cell(ran ? n1(j.peak_gb) + ' GB' : '', 'num'), el('td', {}, ...(ran ? [b] : [])));
   })) : none(all ? 'No finished job matches.' : 'Finished builds show up here.')]);
 }
 $('more').onclick = () => { showAll = !showAll; drawFinished(); };
@@ -563,7 +573,7 @@ $('search').oninput = $('result').onchange = $('project').onchange = () => { if 
 let settingsKey = '', startupBusy = false;
 function drawSettings() {
   const c = state.config, busy = document.activeElement && document.activeElement.closest('#budgets, #addGame');
-  const key = JSON.stringify([c.mode, c.cpu, c.ram_gb, c.min_free_ram_gb, c.gaming, c.away, c.away_minutes, c.detect_games, c.games, c.not_games, c.reuse_minutes]);
+  const key = JSON.stringify([c.mode, c.cpu, c.ram_gb, c.min_free_ram_gb, c.gaming, c.away, c.away_minutes, c.detect_games, c.games, c.not_games, c.reuse_minutes, c.all_projects]);
   const n = state.saved.count;
   $('version').textContent = 'buildq ' + state.version;
   $('startupBox').hidden = !state.startup;
@@ -587,6 +597,7 @@ function drawSettings() {
   $('gameList').replaceChildren(...(c.games || []).map((n) => game(n, 'Counts as a game', 'Remove', { not_game: n })),
     ...(c.not_games || []).map((n) => game(n, "Doesn't count as a game", 'Count it again', { is_game: n })));
   $('games').checked = c.detect_games;
+  $('allProjects').checked = c.all_projects;
   $('reuse').checked = c.reuse_minutes > 0;
 }
 $('budgets').addEventListener('submit', (e) => {
@@ -609,6 +620,7 @@ $('gameName').addEventListener('focus', async () => {
 $('mode').onchange = () => { $('mode').blur(); act('/api/settings', { mode: $('mode').value }); };
 $('notGame').onclick = () => { $('notGame').blur(); act('/api/settings', { not_game: state.budget.name }); };
 $('games').onchange = () => act('/api/settings', { detect_games: $('games').checked });
+$('allProjects').onchange = () => act('/api/settings', { all_projects: $('allProjects').checked });
 $('reuse').onchange = () => act('/api/settings', { reuse_minutes: $('reuse').checked ? 120 : 0 });
 
 let logFrom = null;
