@@ -49,7 +49,8 @@ Claude Code --command--> buildq hook --rewritten--> buildq run --> service
 
 ## Scheduling
 
-Order: bumped jobs, then the project using least CPU, then the project that
+Order: bumped jobs, then jobs that waited over 5 minutes, longest first. The rest
+take turns: the project with the fewest reserved cores, then the project that
 started a job longest ago, then arrival. A job starts when all of these hold:
 
 - its CPU and RAM fit in what is left of the budget
@@ -57,9 +58,49 @@ started a job longest ago, then arrival. A job starts when all of these hold:
   don't use yet
 - the same tool isn't already running in the same folder
 
-Smaller jobs may overtake one that doesn't fit, for at most 5 minutes. A job
-larger than the budget runs alone. If the PC stays low on RAM for 10 minutes and
-nothing is running, one job starts anyway.
+Smaller jobs may overtake one that doesn't fit, for at most 5 minutes. After that,
+only bumped jobs pass the one that has waited longest. A job that can't run anyway
+blocks nobody: one that is on hold, whose folder is busy, or that needs Docker while
+Docker is held back. A job larger than the budget starts only when nothing else
+runs. If the PC stays low on RAM for 10 minutes and nothing is running, one job
+starts anyway.
+
+### Cores that are reserved but not used
+
+Jobs reserve far more CPU than they use, because many steps wait for a disk, a
+server or a timer. So a job keeps its whole reservation for its first minute. After
+that it counts for its highest use in the last minute, evened out over 5 seconds,
+plus half a core.
+
+- **A job that gets busy again** counts for more within seconds, up to what it
+  reserved. Jobs that started in the meantime keep running, so the reservations can
+  add up to more than the budget. The CPU cap holds for all builds together, so they
+  share the budget and get slower. Nothing new starts until the numbers fit again.
+  Going down takes a minute, so a short pause between two steps frees nothing.
+- **Never more than reserved.** A job that takes more than it asked for would
+  otherwise stop the whole queue, which doesn't make it faster.
+- **Low use can also mean that a job gets too little.** While builds step aside for a
+  program, use 90% of their budget, or the whole PC is 95% busy for some seconds, every job
+  counts for its whole reservation, and for a minute after that. Without this, a full
+  budget would look empty and let in more and more jobs. For the same reason a run
+  that was held down for over a tenth of its time never lowers what its command
+  reserves next time.
+- **Docker jobs** always keep their whole reservation. The cap can't slow them down.
+- **RAM** isn't treated this way. It can't be shared by going slower.
+
+The price is that tests with tight time limits may slow down when several jobs get
+busy together.
+
+### Place and estimate
+
+The place of a job is its place in the order above, leaving out jobs on hold. The
+estimate plays the same rules forward with past run times: the middle one of the
+very same command's last 20 runs, or of the same tool's in the project if there are at
+least three. A running job is compared only with runs that took longer than it has so
+far. A job without past runs counts as one that never ends, so there is no estimate
+for a job that has to wait for it. There is none either while the queue is paused or
+builds step aside. New jobs count for their whole reservation in this, so the
+estimate tends to be late, and it knows nothing of jobs that are yet to come.
 
 A command that ran before uses the largest of its last five successful
 measurements. A new command uses its rule's guess for RAM. For CPU it goes by the

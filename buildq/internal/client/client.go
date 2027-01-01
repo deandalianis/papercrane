@@ -492,7 +492,11 @@ func (c *Client) follow(id, hold int, output bool) (int, *server.Job) {
 			case server.Queued:
 				if !told && last.Why != "" {
 					told = true
-					say("job %d is number %d in the queue: %s", id, e.Position, last.Why)
+					if e.Position > 0 {
+						say("job %d is number %d in the queue: %s", id, e.Position, last.Why)
+					} else {
+						say("job %d is waiting: %s", id, last.Why)
+					}
 				}
 			case server.Running:
 			default:

@@ -47,6 +47,15 @@ When it works well, turn on more projects, a parent folder, or everything with
 The budget covers all builds together. The CPU limit applies at once, also to
 running builds. The RAM limit holds back new builds.
 
+After its first minute, a build counts for the cores it really uses, not for all it
+reserved, so more builds can run at once. If several get busy together, they share the
+budget and each gets slower.
+
+Projects take turns. Once a job has waited 5 minutes, only jobs that were bumped or
+sent with `BUILDQ_FIRST=1` may pass it, unless it is on hold or can't run yet
+because its folder is busy or Docker is held back. `buildq status` lists the queue in order,
+with a rough estimate of when a job starts if past runs allow one.
+
 ## Modes and programs that come first
 
 What builds may use is decided in this order:
@@ -182,7 +191,8 @@ may also be shown again while nothing changed.
 - A project with its own queue inside its test command keeps its place in buildq while
   it waits there. Such a queue can step aside when `BUILDQ_JOB` is set, which buildq
   does for every job.
-- Tests with tight time limits may fail while builds are slowed down.
+- Tests with tight time limits may fail while builds are slowed down, or when several
+  builds get busy at the same time.
 - Dev servers and watchers are never queued, and neither is a command line that
   contains one.
 - Shell aliases and functions from your profile don't exist inside queued jobs.

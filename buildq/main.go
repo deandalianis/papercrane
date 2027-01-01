@@ -4,13 +4,16 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -491,6 +494,17 @@ func status(s server.State, full bool) {
 		}
 	}
 	fmt.Printf("%d running, %d waiting.\n", running, len(s.Active)-running)
+	// What runs, then the queue in order, then what is on hold.
+	rank := func(j server.Job) int {
+		switch {
+		case j.State == server.Running:
+			return 0
+		case j.Place == 0:
+			return math.MaxInt
+		}
+		return j.Place
+	}
+	slices.SortStableFunc(s.Active, func(a, b server.Job) int { return cmp.Compare(rank(a), rank(b)) })
 	for _, j := range s.Active {
 		name := j.Name()
 		if r := []rune(name); len(r) > 80 {
@@ -499,12 +513,27 @@ func status(s server.State, full bool) {
 		if j.State == server.Running {
 			fmt.Printf("%5d  running %-7s %-18s %.1f cores %.1f GB  %s\n", j.ID, time.Since(j.Started).Round(time.Second), j.Project, j.NowCPU, j.NowRAMGB, name)
 		} else {
-			fmt.Printf("%5d  waiting %-7s %-18s %s\n         %s\n", j.ID, time.Since(j.Queued).Round(time.Second), j.Project, name, j.Why)
+			fmt.Printf("%5d  waiting %-7s %-18s %s\n         %s\n", j.ID, time.Since(j.Queued).Round(time.Second), j.Project, name, waiting(j))
 		}
 		if full {
 			fmt.Println("         " + strings.ReplaceAll(strings.TrimSpace(j.Command), "\n", "\n         "))
 		}
 	}
+}
+
+// waiting says where a job is in the queue, when it may start and why it waits.
+func waiting(j server.Job) string {
+	if j.Place == 0 {
+		return j.Why
+	}
+	s := fmt.Sprintf("number %d", j.Place)
+	if j.StartsIn > 0 {
+		s += fmt.Sprintf(", starts in about %d min", max(1, (j.StartsIn+30)/60))
+	}
+	if j.Why != "" {
+		s += ": " + j.Why
+	}
+	return s
 }
 
 func describe(s server.State) string {

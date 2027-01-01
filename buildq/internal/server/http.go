@@ -32,7 +32,7 @@ const Version = "1.4.0"
 // Event is one line of a job's output stream.
 type Event struct {
 	Job      *Job   `json:"job,omitempty"`
-	Position int    `json:"position,omitempty"`
+	Position int    `json:"position,omitempty"` // the job's place, 0 if it is on hold
 	Out      []byte `json:"out,omitempty"`
 }
 
@@ -201,8 +201,11 @@ func (s *Server) State() State {
 	if st.Error == "" {
 		st.Error = s.warning
 	}
+	in := s.startsIn()
 	for _, j := range s.sorted() {
-		st.Active = append(st.Active, *j)
+		v := *j
+		v.StartsIn = in[j.ID]
+		st.Active = append(st.Active, v)
 	}
 	for i := len(s.history) - 1; i >= 0 && len(st.History) < 100; i-- {
 		st.History = append(st.History, *s.history[i])
@@ -426,7 +429,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	buf := make([]byte, 64<<10)
 	for {
 		s.mu.Lock()
-		snap, pos := *j, s.position(j)
+		snap := *j
 		s.mu.Unlock()
 		if output && snap.State != Queued {
 			if f == nil {
@@ -442,9 +445,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if k := fmt.Sprint(snap.State, pos, snap.Why); k != seen || snap.done() {
+		if k := fmt.Sprint(snap.State, snap.Place, snap.Why); k != seen || snap.done() {
 			seen = k
-			if !send(Event{Job: &snap, Position: pos}) || snap.done() {
+			if !send(Event{Job: &snap, Position: snap.Place}) || snap.done() {
 				return
 			}
 		}
@@ -454,19 +457,6 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(150 * time.Millisecond):
 		}
 	}
-}
-
-func (s *Server) position(j *Job) int {
-	if j.State != Queued {
-		return 0
-	}
-	pos := 1
-	for _, o := range s.jobs {
-		if o.State == Queued && !o.Held && (o.Priority > j.Priority || o.Priority == j.Priority && o.ID < j.ID) {
-			pos++
-		}
-	}
-	return pos
 }
 
 // Serve listens on localhost until Stop is called.
