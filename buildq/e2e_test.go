@@ -921,8 +921,13 @@ func TestWaitingJobsSurviveWithoutTheirCommand(t *testing.T) {
 	before := e.state().Active
 	e.must("bump", fmt.Sprint(before[1].ID))
 	e.must("hold", fmt.Sprint(before[0].ID))
-	// Somebody asks for a result while the service is away.
-	e.must("stop", "--force")
+	// Somebody asks for a result while the service is away for an update.
+	b, _ := os.ReadFile(config.Path("token"))
+	q, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/shutdown?force=1&keep=1", e.port), nil)
+	q.Header.Set("Authorization", "Bearer "+string(b))
+	if r, err := http.DefaultClient.Do(q); err != nil || r.StatusCode != 200 {
+		t.Fatal(err)
+	}
 	w := e.cmd("", "wait", fmt.Sprint(before[1].ID))
 	var out bytes.Buffer
 	w.Stdout, w.Stderr = &out, &out
@@ -972,6 +977,9 @@ func TestPauseOneProject(t *testing.T) {
 	}
 	if out := e.must("status"); !strings.Contains(out, "Paused project: one") {
 		t.Fatal(out)
+	}
+	if b, err := e.cmd("one", "pause", "1h", "--project").CombinedOutput(); err == nil || e.state().Config.Paused {
+		t.Fatalf("it paused everything\n%s", b)
 	}
 	e.must("bump", fmt.Sprint(s.Active[0].ID)) // doesn't lift the pause
 	time.Sleep(1500 * time.Millisecond)

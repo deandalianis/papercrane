@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"time"
 
@@ -49,12 +51,20 @@ func (s *Server) keep() error {
 	return nil
 }
 
-// takeBack puts the jobs that keep wrote down back in the queue. The file holds
-// the environment of each command, so it never stays around.
-func (s *Server) takeBack() {
+// takeBack puts the jobs that keep wrote down back in the queue, except those
+// that known says are newer elsewhere.
+func (s *Server) takeBack(known map[int]bool) {
 	var k kept
-	readJSON("waiting.json", &k)
-	os.Remove(config.Path("waiting.json"))
+	for range 10 {
+		b, err := os.ReadFile(config.Path("waiting.json"))
+		if err == nil {
+			json.Unmarshal(b, &k)
+		}
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond) // a virus scanner has it
+	}
 	now := time.Now()
 	for _, o := range k.Jobs {
 		j := o.Job
@@ -62,6 +72,9 @@ func (s *Server) takeBack() {
 			continue
 		}
 		s.nextID = max(s.nextID, j.ID+1)
+		if known[j.ID] {
+			continue
+		}
 		j.Waiters, j.Why, j.Place = 0, "", 0
 		if age := now.Sub(k.At); age < 0 || age > keepFor {
 			j.State, j.Exit, j.Ended, j.Note = Lost, 75, now, "buildq was stopped while this job waited"
@@ -70,5 +83,16 @@ func (s *Server) takeBack() {
 		}
 		j.req, j.lastSeen = o.Request, now
 		s.jobs[j.ID] = j
+	}
+}
+
+// Forget deletes the file of waiting jobs. It holds the environment of each
+// command, so it goes as soon as it has been read.
+func Forget() {
+	for range 10 {
+		if err := os.Remove(config.Path("waiting.json")); err == nil || errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }

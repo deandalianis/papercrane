@@ -519,6 +519,11 @@ func (c *Client) stream(ctx context.Context, id int, output bool, last **server.
 		defer r.Body.Close()
 		if r.StatusCode != http.StatusOK {
 			b, _ := io.ReadAll(r.Body)
+			if r.StatusCode == http.StatusNotFound && *last != nil && (*last).State == server.Queued {
+				// The new service doesn't know it, so it never ran.
+				(*last).State, (*last).Note = server.Lost, "buildq restarted and lost it"
+				return StillGoing, true
+			}
 			say("%s", strings.TrimSpace(string(b)))
 			*last = nil
 			return 1, true

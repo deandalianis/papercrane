@@ -53,6 +53,9 @@ func TestWeek(t *testing.T) {
 	if len(w.Tests) != 1 || w.Tests[0].What != "T" {
 		t.Fatalf("got %+v", w.Tests)
 	}
+	if w := summary([]ran{{At: day(30), State: began}, list[4]}, now); !w.Since.Equal(day(30)) || w.Before == nil || w.Total.Jobs != 1 {
+		t.Fatalf("it forgot when the record began: %+v", w)
+	}
 	if w := summary(list[2:], now); w.Before != nil || !w.Since.Equal(day(6)) {
 		t.Fatalf("it compares with days nobody knows: %+v", w)
 	}
@@ -71,10 +74,12 @@ func TestWeekIsKept(t *testing.T) {
 	hidden := job(5, 0, Passed)
 	hidden.Hidden = 1
 	s.record(hidden)
+	lost := job(6, 0, Lost) // perhaps the PC was off for days
+	s.record(lost)
 	s.remember(ran{At: now.Add(-20 * 24 * time.Hour), State: Passed})
 	again := &Server{}
 	again.loadWeek()
-	if len(again.week) != 3 || again.week[2].State != Failed || again.week[0].Took != 60 || again.week[0].Waited != 60 {
+	if len(again.week) != 4 || again.week[0].State != began || again.week[3].State != Failed || again.week[1].Took != 60 || again.week[1].Waited != 60 {
 		t.Fatalf("got %+v", again.week)
 	}
 }
@@ -86,10 +91,10 @@ func TestOldWaitingJobsAreNotStarted(t *testing.T) {
 		active int
 	}{{time.Minute, 1}, {time.Hour, 0}} {
 		now := time.Now()
-		config.WriteJSON(config.Path("waiting.json"), kept{At: now.Add(-c.age), Jobs: []keptJob{{&Job{ID: 7, Command: "make", State: Queued, Queued: now}, Submit{Command: "make", Env: []string{"A=b"}}}}})
+		config.WriteJSON(config.Path("waiting.json"), kept{At: now.Add(-c.age), Jobs: []keptJob{{&Job{ID: 7, Command: "make", State: Queued, Queued: now}, Submit{Command: "make", Env: []string{"A=b"}}}, {&Job{ID: 9, State: Queued}, Submit{}}}})
 		s := &Server{cfg: config.Default(16), jobs: map[int]*Job{}, nextID: 1}
-		s.takeBack()
-		if len(s.jobs) != c.active || len(s.history) != 1-c.active || s.nextID != 8 {
+		s.takeBack(map[int]bool{9: true})
+		if len(s.jobs) != c.active || len(s.history) != 1-c.active || s.nextID != 10 {
 			t.Fatalf("after %v: %d active, %+v", c.age, len(s.jobs), s.history)
 		}
 		if j := s.jobs[7]; j != nil && (len(j.req.Env) != 1 || j.lastSeen.IsZero()) {

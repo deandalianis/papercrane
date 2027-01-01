@@ -21,6 +21,7 @@ const (
 	weekKeep = 15 * 24 * time.Hour // this week and the one before
 	weekMost = 10                  // rows in each list
 	reused   = "reused"            // a check that wasn't run, because it had passed
+	began    = "began"             // not a job: when this record began, always the first line
 )
 
 // ran is one finished job. Times are in seconds.
@@ -37,7 +38,7 @@ type ran struct {
 
 // Week is what builds did in the last seven days, today included.
 type Week struct {
-	Since    time.Time `json:"since"` // the first job known at all
+	Since    time.Time `json:"since"` // when this record began
 	From     time.Time `json:"from"`
 	Total    Tally     `json:"total"`
 	Before   *Tally    `json:"before,omitempty"` // the seven days before, if all of them are known
@@ -103,7 +104,7 @@ func brief(title string) string {
 }
 
 func ranOf(j *Job) (ran, bool) {
-	if j.Started.IsZero() || j.Ended.IsZero() {
+	if j.Started.IsZero() || j.Ended.IsZero() || j.State == Lost { // nobody knows when a lost one ended
 		return ran{}, false
 	}
 	r := ran{At: j.Ended, Main: j.Main, Project: j.Project, What: brief(cmp.Or(j.Title, j.Command)), State: j.State,
@@ -127,6 +128,13 @@ func (s *Server) loadWeek() {
 				s.week = append(s.week, r)
 			}
 		}
+		first := ran{At: time.Now(), State: began}
+		for _, r := range s.week {
+			if r.At.Before(first.At) {
+				first.At = r.At
+			}
+		}
+		s.week = append([]ran{first}, s.week...)
 		s.trimWeek(time.Now())
 		s.writeWeek()
 		return
@@ -148,7 +156,7 @@ func (s *Server) loadWeek() {
 // trimWeek drops lines that no summary needs any more.
 func (s *Server) trimWeek(now time.Time) bool {
 	n := len(s.week)
-	s.week = slices.DeleteFunc(s.week, func(r ran) bool { return now.Sub(r.At) > weekKeep })
+	s.week = slices.DeleteFunc(s.week, func(r ran) bool { return r.State != began && now.Sub(r.At) > weekKeep })
 	return len(s.week) != n
 }
 
@@ -164,7 +172,7 @@ func (s *Server) writeWeek() {
 // remember adds a line. The lock must be held.
 func (s *Server) remember(r ran) {
 	s.week = append(s.week, r)
-	if now := time.Now(); now.Sub(s.week[0].At) > weekKeep+24*time.Hour { // about once a day
+	if now := time.Now(); len(s.week) > 1 && now.Sub(s.week[1].At) > weekKeep+24*time.Hour { // about once a day
 		s.trimWeek(now)
 		s.writeWeek()
 		return
@@ -209,6 +217,8 @@ func summary(list []ran, now time.Time) Week {
 			w.Since = r.At
 		}
 		switch {
+		case r.State == began:
+			continue
 		case r.At.Before(before) || r.At.After(now):
 			continue
 		case r.At.Before(from):

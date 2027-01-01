@@ -411,20 +411,22 @@ func (s *Server) loadHistory() {
 	}
 	s.trim()
 	s.loadWeek()
-	s.takeBack()
 	// Jobs that were active when the service died are gone.
 	var active []*Job
 	readJSON("active.json", &active)
+	known := map[int]bool{}
+	for _, j := range append(slices.Clone(s.history), active...) {
+		known[j.ID] = true
+	}
+	s.takeBack(known)
 	for _, j := range active {
-		if s.jobs[j.ID] != nil {
-			continue // it was kept
-		}
 		s.nextID = max(s.nextID, j.ID+1)
 		j.State, j.Exit, j.Ended, j.Waiters, j.Why, j.Place = Lost, 75, time.Now(), 0, "", 0
 		j.Note = "buildq stopped before this job finished"
 		s.record(j)
 	}
 	s.saveActive()
+	Forget()
 	old, _ := os.ReadDir(config.Path("tmp"))
 	for _, e := range old {
 		os.Remove(config.Path("tmp", e.Name()))
@@ -1000,17 +1002,19 @@ func (s *Server) find(id int) *Job {
 	return nil
 }
 
-// Stop ends the service. Without force it refuses while jobs are active.
-func (s *Server) Stop(force bool) error {
+// Stop ends the service. Without force it refuses while jobs are active. With
+// keep, as for an update, the next service takes over the waiting ones.
+func (s *Server) Stop(force, keep bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if n := len(s.jobs); n > 0 && !force {
 		return fmt.Errorf("%d jobs are still active; use --force to end them", n)
 	}
-	// The next service takes over the waiting jobs, and their commands find them there.
-	err := s.keep()
+	if keep {
+		keep = s.keep() == nil
+	}
 	for _, j := range s.sorted() {
-		if j.State == Queued && err != nil {
+		if j.State == Queued && !keep {
 			s.finish(j, 75, restarting) // the waiting command puts itself back in the queue
 			continue
 		}

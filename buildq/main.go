@@ -120,6 +120,7 @@ func run(args []string) int {
 		if err != nil {
 			return fail(err)
 		}
+		server.Forget()
 		fmt.Println("Removed the hook from", hook.UserSettings())
 		if backup != "" {
 			fmt.Println("Backup:", backup)
@@ -254,6 +255,31 @@ func install(args []string) int {
 	return 0
 }
 
+// startNew starts the installed program. A build that came in during the update
+// may have started the old one again, so that one is replaced.
+func startNew(dst string) error {
+	for range 3 {
+		if exec.Command(dst, "start").Run() != nil {
+			break
+		}
+		c, err := client.Connect(false)
+		if err != nil {
+			break
+		}
+		v := ""
+		if err := c.Call("GET", "/healthz", nil, &v); err == nil && v == "buildq "+server.Version {
+			return nil
+		}
+		var s server.State
+		if err := c.Call("GET", "/api/state", nil, &s); err != nil || slices.ContainsFunc(s.Active, func(j server.Job) bool { return j.State == server.Running }) {
+			return fmt.Errorf("the new program is in place, but the old one is still running builds; when they are done, run: buildq stop, then: buildq start")
+		}
+		c.Call("POST", "/api/shutdown?force=1&keep=1", nil, nil)
+		time.Sleep(2 * time.Second)
+	}
+	return fmt.Errorf("the service didn't start; try: %s start", dst)
+}
+
 // place copies the program, adds the hook and starts the service.
 func place(path bool) int {
 	src, dst := client.Exe(), config.Program()
@@ -297,8 +323,8 @@ func place(path bool) int {
 			fmt.Println("Added to your user PATH. Open a new terminal to use it.")
 		}
 	}
-	if err := exec.Command(dst, "start").Run(); err != nil {
-		fmt.Println("The service didn't start. Try:", dst, "start")
+	if err := startNew(dst); err != nil {
+		fmt.Println(err)
 	}
 	cfg, _ := config.Load(config.Default(float64(proc.ReadSystem().TotalRAM) / proc.GB))
 	fmt.Printf("\nOverall budget: %g of %d CPU cores, %g GB RAM.\n", cfg.CPU, runtime.NumCPU(), cfg.RAMGB)
@@ -368,7 +394,7 @@ func drain(c *client.Client) (func(), error) {
 		case <-time.After(time.Second):
 		}
 	}
-	if err := c.Call("POST", "/api/shutdown?force=1", nil, nil); err != nil {
+	if err := c.Call("POST", "/api/shutdown?force=1&keep=1", nil, nil); err != nil {
 		resume()
 		return nil, err
 	}
@@ -489,6 +515,9 @@ func control(name string, args []string) int {
 				fmt.Printf("Paused %s. Its running jobs carry on, new ones wait.\n", p.Name)
 			}
 			return 0
+		}
+		if slices.Contains(args, "--project") {
+			return fail(fmt.Errorf("a pause of one project has no time limit; put --project first: buildq %s --project [folder]", name))
 		}
 		v := map[string]any{"paused": name == "pause"}
 		if name == "pause" && len(args) > 0 {

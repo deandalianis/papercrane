@@ -471,8 +471,9 @@ function pauseButton(main) {
 }
 function drawParked() {
   const list = state.config.paused_projects || [];
-  $('parked').hidden = !list.length;
   if (pressed('parked')) return;
+  if (!list.length && $('parked').contains(document.activeElement)) $('pause').focus({ preventScroll: true }); // its button goes away
+  $('parked').hidden = !list.length;
   redraw('parked', list.map((main) => { const p = el('p', {}, el('span', { textContent: `${projectName(main)} is paused. Its running jobs carry on, and new ones wait.` }), pauseButton(main)); p.dataset.id = main; return p; }));
 }
 const none = (text) => el('p', { className: 'empty', textContent: text });
@@ -827,10 +828,10 @@ function openPage() {
 async function drawWeek() {
   if ($('weekPage').hidden || Date.now() - weekAt < 60000) return;
   weekAt = Date.now();
-  const r = await fetch('/api/week');
-  if (!r.ok) { weekAt = 0; return; }
+  const r = await fetch('/api/week').catch(() => null);
+  if (!r?.ok) { weekAt = 0; return; }
   const w = await r.json(), t = w.total, big = (v, text) => el('div', {}, el('b', { textContent: v }), text), share = (a, b) => b ? Math.round(a / b * 100) + '%' : '0%';
-  const time = (s) => s < 3600 ? about(s) : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+  const time = (s) => s < 60 ? Math.round(s) + ' s' : s < 3600 ? about(s) : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
   const notes = [];
   if (new Date(w.since) > new Date(w.from)) notes.push(`buildq has kept this record since ${new Date(w.since).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`);
   if (w.before) notes.push(`The 7 days before: ${w.before.jobs} jobs, ${time(w.before.took)} building, ${share(w.before.failed, w.before.jobs)} failed.`);

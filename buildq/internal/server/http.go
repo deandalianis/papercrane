@@ -169,7 +169,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/settings", s.guard(false, s.settings))
 	m.HandleFunc("POST /api/startup", s.guard(false, s.startup))
 	m.HandleFunc("POST /api/shutdown", s.guard(true, func(w http.ResponseWriter, r *http.Request) {
-		err := s.Stop(r.URL.Query().Get("force") == "1")
+		err := s.Stop(r.URL.Query().Get("force") == "1", r.URL.Query().Get("keep") == "1")
 		reply(w, map[string]bool{"ok": true}, err)
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
