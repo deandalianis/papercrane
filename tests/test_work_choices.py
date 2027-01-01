@@ -11,7 +11,7 @@ import unittest
 HOOKS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks")
 sys.path.insert(0, HOOKS)
 
-from work_choices import DEFAULTS, choices, table  # noqa: E402
+from work_choices import DEFAULTS, choices, ratings, table  # noqa: E402
 
 
 class WorkChoices(unittest.TestCase):
@@ -41,6 +41,12 @@ class WorkChoices(unittest.TestCase):
         self.assertEqual(rows["Read-only helper"][2], ("haiku", "low"))
         self.assertEqual(rows["Review after a rebase"][2], ("haiku", "low"))
 
+    def test_who_may_change_a_rating(self):
+        self.assertEqual(ratings({}, {}), ("auto", []))
+        self.assertEqual(ratings({}, {"ratings": "lower"}), ("lower", []))
+        self.assertEqual(ratings({"Ratings": "ask (money)"}, {"ratings": "lower"}), ("ask", []))
+        self.assertEqual(ratings({"Ratings": "maybe"}, {"ratings": []}), ("auto", ["Ratings: maybe"]))
+
     def test_nonsense_is_ignored(self):
         bad = {"easy": {"model": "gpt", "effort": 3}, "medium": "x", "hard": None, "items": True}
         self.assertEqual(choices({}, bad)[:2], (DEFAULTS, 0))
@@ -63,6 +69,7 @@ class WorkChoices(unittest.TestCase):
         out = run()
         self.assertIn("| Item session | sonnet, medium | opus, low | opus, max |", out)
         self.assertIn("at once in this project: 3", out)
+        self.assertIn("Ratings: a coordinator may change one by itself, higher or lower", out)
         with open(config, "w", encoding="utf-8") as handle:
             handle.write("{broken")
         self.assertIn("no limit", run())

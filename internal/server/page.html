@@ -187,6 +187,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <div class="head"><h2>Claude sessions</h2><span class="help" data-about="Claude sessions">For projects that use the deanery plugin. Every work item is rated easy, medium or hard. Its session and its code reviewer get the model and effort chosen here. New sessions use a change at once, running ones keep what they have. A project can choose its own in AGENTS.md.</span></div>
   <div class="wide"><table><thead><tr><th scope="col">Work items</th><th scope="col">Model</th><th scope="col">Effort</th></tr></thead><tbody id="levels"></tbody></table></div>
   <div class="set"><label class="pick">Most items at once in a project <select id="items"><option value="0">no limit</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option>15</option><option>20</option></select></label><span class="help" data-about="items at once">A chat that coordinates a project starts no more sessions than this. Without a limit it judges by what the items would change.</span></div>
+  <div class="set"><label class="pick">A coordinator may change a rating <select id="ratings"><option value="auto">higher or lower</option><option value="lower">only lower</option><option value="ask">only after asking me</option></select></label><span class="help" data-about="changing a rating">A coordinator is a chat that runs several items. If it finds that an item is easier or harder than rated, it corrects the rating before work starts and tells you why. Sessions that fail twice always move to the hard row.</span></div>
   <div class="set"><button id="levelDefaults" type="button">Use the defaults</button></div>
   <h2>Builds</h2>
   <div class="set"><label class="pick">Most builds at once <select id="maxJobs"><option value="0">no limit</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option>15</option><option>20</option></select></label><span class="help" data-about="builds at once">The budgets of cores and RAM already decide how many builds fit. Set a limit only if you want fewer.</span></div>
@@ -670,6 +671,7 @@ function drawSettings() {
   choose($('agents'), c.agents);
   choose($('maxJobs'), c.max_jobs);
   choose($('items'), c.workflow.items);
+  $('ratings').value = c.workflow.ratings || 'auto';
   $('levels').replaceChildren(...['easy', 'medium', 'hard'].map((level) => {
     const pick = (what, options) => {
       const s = el('select', {}, ...options.map(([value, textContent]) => el('option', { value, textContent })));
@@ -704,7 +706,8 @@ $('demanding').onchange = () => act('/api/settings', { detect_demanding: $('dema
 $('allProjects').onchange = () => act('/api/settings', { all_projects: $('allProjects').checked });
 $('maxJobs').onchange = () => { $('maxJobs').blur(); act('/api/settings', { max_jobs: Number($('maxJobs').value) }); };
 $('items').onchange = () => { $('items').blur(); act('/api/settings', { workflow: { ...state.config.workflow, items: Number($('items').value) } }); };
-$('levelDefaults').onclick = () => act('/api/settings', { workflow: { easy: { model: 'sonnet', effort: 'medium' }, medium: { model: 'sonnet', effort: 'medium' }, hard: { model: 'opus', effort: 'high' }, items: 0 } });
+$('ratings').onchange = () => { $('ratings').blur(); act('/api/settings', { workflow: { ...state.config.workflow, ratings: $('ratings').value } }); };
+$('levelDefaults').onclick = () => act('/api/settings', { workflow: { easy: { model: 'sonnet', effort: 'medium' }, medium: { model: 'sonnet', effort: 'medium' }, hard: { model: 'opus', effort: 'high' }, items: 0, ratings: 'auto' } });
 $('agents').onchange = () => { $('agents').blur(); act('/api/settings', { agents: Number($('agents').value) }); };
 $('reuse').onchange = () => act('/api/settings', { reuse_minutes: $('reuse').checked ? 120 : 0 });
 

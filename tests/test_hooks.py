@@ -420,7 +420,7 @@ class HookProcessTest(unittest.TestCase):
         self.assertIn("exit code 75", out)
         self.assertIn(os.path.join(HOOKS, "work_choices.py"), out)
         self.assertIn("`model: haiku`", out)
-        self.assertIn("don't raise it before the work starts", out)
+        self.assertIn("alone doesn't make an item hard", out)
         self.assertIn("Don't start it again", out)
 
     def test_session_start_explains_deanery_only_where_it_is_installed(self):

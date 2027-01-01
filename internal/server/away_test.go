@@ -117,7 +117,7 @@ func TestWorkflowSettingsAreSaved(t *testing.T) {
 		s.settings(w, httptest.NewRequest("POST", "/api/settings", strings.NewReader(body)))
 		return w.Code
 	}
-	const good = `{"agents": 2, "max_jobs": 3, "workflow": {"easy": {"model": "haiku", "effort": "low"}, "medium": {"model": "sonnet", "effort": "medium"}, "hard": {"model": "fable", "effort": "max"}, "items": 4}}`
+	const good = `{"agents": 2, "max_jobs": 3, "workflow": {"easy": {"model": "haiku", "effort": "low"}, "medium": {"model": "sonnet", "effort": "medium"}, "hard": {"model": "fable", "effort": "max"}, "items": 4, "ratings": "lower"}}`
 	if code := set(good); code != 200 {
 		t.Fatal(code)
 	}
@@ -125,7 +125,7 @@ func TestWorkflowSettingsAreSaved(t *testing.T) {
 		t.Error("a wrong model was accepted")
 	}
 	c, err := config.Load(config.Default(64))
-	if err != nil || c.Agents != 2 || c.MaxJobs != 3 || c.Workflow.Items != 4 || c.Workflow.Hard.Model != "fable" || c.Workflow.Easy.Model != "haiku" {
+	if err != nil || c.Agents != 2 || c.MaxJobs != 3 || c.Workflow.Items != 4 || c.Workflow.Ratings != "lower" || c.Workflow.Hard.Model != "fable" || c.Workflow.Easy.Model != "haiku" {
 		t.Errorf("got %+v, %v", c.Workflow, err)
 	}
 }

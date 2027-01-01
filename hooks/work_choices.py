@@ -20,6 +20,12 @@ MODELS = ("haiku", "sonnet", "opus", "fable")  # from the smallest to the strong
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULTS = {"easy": ("sonnet", "medium"), "medium": ("sonnet", "medium"), "hard": ("opus", "high")}
 ITEMS_SETTING = "Items at once"
+RATINGS_SETTING = "Ratings"
+RATINGS = {
+    "auto": "a coordinator may change one by itself, higher or lower",
+    "lower": "a coordinator may lower one by itself, and asks the owner before it raises one",
+    "ask": "a coordinator asks the owner before it changes one",
+}
 
 
 def queue_config():
@@ -69,6 +75,19 @@ def choices(settings, saved):
     return levels, items, unknown
 
 
+def ratings(settings, saved):
+    """Return ("auto", "lower" or "ask", what was not understood)."""
+    chosen = saved.get("ratings")
+    chosen = chosen if isinstance(chosen, str) and chosen in RATINGS else "auto"
+    value = (settings or {}).get(RATINGS_SETTING, "").strip()
+    if not value:
+        return chosen, []
+    word = re.match(r"[a-z]*", value.lower()).group()
+    if word in RATINGS:
+        return word, []
+    return chosen, ["%s: %s" % (RATINGS_SETTING, value)]
+
+
 def table(levels):
     """Return [(who, [(model, effort) for each level])] for everyone the workflow starts."""
     def lower(effort):
@@ -97,7 +116,9 @@ def report(settings, saved):
         lines.append("| %s | %s |" % (who, " | ".join("%s, %s" % cell for cell in cells)))
     lines.append("")
     lines.append("Most items at once in this project: %s" % (items or "no limit"))
-    for value in unknown:
+    rule, more = ratings(settings, saved)
+    lines.append("Ratings: %s" % RATINGS[rule])
+    for value in unknown + more:
         lines.append("Not understood in AGENTS.md, so ignored: %s" % value)
     return "\n".join(lines) + "\n"
 

@@ -66,6 +66,8 @@ type Workflow struct {
 	Medium Level `json:"medium"`
 	Hard   Level `json:"hard"`
 	Items  int   `json:"items"` // most items at once in a project, 0 for no limit
+	// Whether a coordinator may change a rating by itself: auto, lower or ask.
+	Ratings string `json:"ratings"`
 }
 
 // Level is the model and effort for one difficulty.
@@ -86,6 +88,9 @@ func (w Workflow) validate() error {
 	if w.Items < 0 || w.Items > 100 {
 		return errors.New("items must be between 0 and 100")
 	}
+	if !slices.Contains([]string{"", "auto", "lower", "ask"}, w.Ratings) { // empty is auto
+		return fmt.Errorf("ratings is auto, lower or ask, not %q", w.Ratings)
+	}
 	return nil
 }
 
@@ -100,7 +105,7 @@ func Default(ramGB float64) Config {
 		Away:            Amount{math.Max(1, cores-1), math.Max(1, math.Floor(ramGB*0.75)), free},
 		Demanding:       Amount{math.Max(1, math.Floor(cores/6)), math.Max(1, math.Floor(ramGB*0.2)), free},
 		DetectDemanding: true, ReuseMinutes: 120, Agents: 1,
-		Workflow: Workflow{Easy: Level{"sonnet", "medium"}, Medium: Level{"sonnet", "medium"}, Hard: Level{"opus", "high"}},
+		Workflow: Workflow{Easy: Level{"sonnet", "medium"}, Medium: Level{"sonnet", "medium"}, Hard: Level{"opus", "high"}, Ratings: "auto"},
 		Port:     7717, CPU: normal.CPU, RAMGB: normal.RAMGB, MinFreeRAMGB: normal.MinFreeRAMGB,
 		LowPriority: true, RunLimitMinutes: 60, OrphanMinutes: 15, RAMWaitMinutes: 10,
 		KeepLogs: 200, MaxLogMB: 500, Projects: []string{},

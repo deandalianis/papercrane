@@ -121,8 +121,8 @@ Core rules:
   **Difficulty** line (coordinate-items/model-and-effort.md). The owner chooses them; see
   the current ones just before you start one:
   python "{choices_tool}"
-  The rating decides: don't raise it before the work starts, not for money or sign-in code
-  either (that gets a stronger reviewer). After a first failed review or test round only the
+  A coordinator may correct a wrong rating before the work starts, as the "Ratings" line there
+  says. Money or sign-in code alone doesn't make an item hard: it gets a stronger reviewer. After a first failed review or test round only the
   effort goes up, and a stronger model comes after a second.
 - An agent that only searches, reads or lists files gets `model: haiku`, `effort: low`
   (`sonnet` for a hard item). Without `model` it runs on yours, which costs far more.

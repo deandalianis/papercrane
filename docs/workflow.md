@@ -141,8 +141,12 @@ code reviewer run on, and how much they think. Choose on the status page under S
 
 An item keeps the model of its rating. If a review finds serious problems or its tests keep
 failing, the same model tries again with high effort. Only after a second failed round does it
-move to the hard row. Changes to money, sign-in, rights or private data get the reviewer of a hard item, but
-not a stronger writer.
+move to the hard row. Changes to money, sign-in, rights or private data get the reviewer of a
+hard item, but not a stronger writer.
+
+A chat that coordinates several items may correct a rating before the work starts, higher or lower, and
+tells you why. On the page you can allow only lower ones, or have it ask you first (`auto`,
+`lower` or `ask` in a project's settings).
 
 The easy row is the least that an item gets, and the hard row the most, also when a session
 struggles. Helpers that only read use a smaller model. There is no limit on how many items run
@@ -154,6 +158,7 @@ A project can choose its own in its Workflow settings. What it leaves out comes 
 - Easy items: Haiku, medium
 - Hard items: Opus, xhigh
 - Items at once: 3
+- Ratings: ask
 ```
 
 Running sessions keep what they have. A session can't get a stronger model or more effort than

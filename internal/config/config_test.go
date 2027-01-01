@@ -148,6 +148,7 @@ func TestWorkflowChoices(t *testing.T) {
 		func(w *Workflow) { w.Easy.Model = "gpt" },
 		func(w *Workflow) { w.Hard.Effort = "" },
 		func(w *Workflow) { w.Items = -1 },
+		func(w *Workflow) { w.Ratings = "maybe" },
 	} {
 		b := def
 		if edit(&b.Workflow); b.Validate() == nil {

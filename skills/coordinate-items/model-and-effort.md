@@ -25,8 +25,12 @@ An item isn't hard because it touches money, sign-in, rights or private data. Th
 stronger *reviewer* (see below), not a stronger writer. It is hard when something in the
 "hard" row is true of it.
 
-The rating in the item decides. A coordinator doesn't raise it before the work starts. If you
-think it is wrong, tell the owner in one line and go by the owner's answer.
+A coordinator checks the rating before it starts an item, because the code may have changed since.
+If another row above fits better, change the rating, higher or lower: correct the
+**Difficulty** line (that line only) with the fact from that row that is true of the item, and tell
+the owner in one line. "It is about money" or "it may be tricky" is no such fact.
+The owner may have limited this: the "Ratings" line that `work_choices.py` prints says what
+you may change by yourself. For the rest, ask the owner first.
 
 ## Pick the model and effort
 
@@ -40,7 +44,8 @@ python "<plugin>/hooks/work_choices.py"
 ```
 
 "Merge train" goes by the hardest item in it. A "Read-only helper" searches, lists or
-summarises files. The last line says how many items may run at once.
+summarises files. The lines below the table say how many items may run at once, and whether a
+coordinator may change a rating.
 
 - Without other choices, easy and medium items get Sonnet at `medium` and hard ones Opus at
   `high`. More effort on an easier item costs more without better results, and "Change
