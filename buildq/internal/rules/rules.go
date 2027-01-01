@@ -445,6 +445,9 @@ func (s *Set) one(n string) Result {
 	for _, r := range s.rules {
 		if m := r.match.FindStringIndex(n); m != nil {
 			if r.exclude != nil && r.exclude.MatchString(n) {
+				if r.Quiet { // not a measurement, but it may still be a build
+					continue
+				}
 				return Result{}
 			}
 			return Result{Heavy: true, Rule: r.Name, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share, Reuse: r.Reuse, Quiet: r.Quiet, check: r.Check, Limit: r.LimitMinutes,

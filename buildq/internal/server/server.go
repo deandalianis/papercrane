@@ -219,6 +219,13 @@ func New(exe, token string) (*Server, error) {
 		if err := s.save(); err != nil {
 			return nil, err
 		}
+	} else if s.cfg.Upgraded && s.cfgError == "" {
+		// Store the new form once, and keep the old file for an older buildq.
+		if b, err := os.ReadFile(config.Path("config.json")); err == nil && config.WriteFile(config.Path("config-1.4.json"), b) == nil {
+			if err := s.save(); err != nil {
+				return nil, err
+			}
+		}
 	}
 	root, err := proc.NewRoot()
 	if err != nil {
@@ -247,7 +254,10 @@ func (s *Server) look() {
 		games = map[string]string{}
 	}
 	for _, g := range s.cfg.Games {
-		g = strings.TrimSuffix(strings.TrimSpace(g), ".exe")
+		g = strings.TrimSpace(g)
+		if strings.HasSuffix(strings.ToLower(g), ".exe") {
+			g = g[:len(g)-4]
+		}
 		games[strings.ToLower(g)] = g
 	}
 	vm := proc.Process{}
@@ -314,7 +324,7 @@ func (s *Server) applyCaps() {
 func (s *Server) setCaps() {
 	c := proc.Caps{Cores: min(s.budget.CPU, float64(runtime.NumCPU())), LowPriority: s.cfg.LowPriority, Focus: s.budget.Focus}
 	if s.quietRuns() && !s.budget.Focus {
-		c.Cores, c.LowPriority = float64(runtime.NumCPU()), false
+		c.Cores, c.LowPriority = float64(runtime.NumCPU()), s.cfg.LowPriority && !s.away
 	}
 	if s.cfg.HardRAMLimit {
 		// Never below the normal budget: a game must not make builds crash.
@@ -465,12 +475,12 @@ func (s *Server) Add(r Submit) (id int, joined bool, err error) {
 			continue
 		}
 		// Not started yet, same folder: it will see the same code either way.
+		if j.Quiet != r.Quiet {
+			continue // one of them may wait for hours
+		}
 		same := j.State == Queued && config.Same(j.Cwd, r.Cwd)
 		if same && r.First {
 			j.Priority = max(j.Priority, 1)
-		}
-		if same {
-			j.Quiet = j.Quiet || r.Quiet
 		}
 		shared := r.ShareKey != "" && r.ShareKey == j.req.ShareKey && config.Same(j.Main, p.Main)
 		if same || shared {
@@ -542,7 +552,8 @@ func (s *Server) sample() {
 	now := time.Now()
 	gap := now.Sub(s.vmAt)
 	s.look()
-	if s.choose() {
+	was := s.away
+	if s.choose() || was != s.away && s.quietRuns() {
 		s.setCaps()
 	}
 	dockers := 0
@@ -830,8 +841,8 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 // A command that sets its own exit trap would replace ours.
 var ownTrap = regexp.MustCompile(`(?s)\btrap\b.*?\b(?:EXIT|0)\b`)
 
-// These must come first in a PowerShell script.
-var mustLead = regexp.MustCompile(`(?i)^\s*(using\s|param\s*\(|\[CmdletBinding)`)
+// These must come first in a PowerShell script, after comments at most.
+var mustLead = regexp.MustCompile(`(?is)^(\s|#[^\n]*\n|<#.*?#>)*(using\s|param\s*\(|\[CmdletBinding)`)
 
 // utf8Output makes a PowerShell script write UTF-8. A job's console starts with
 // the old code page of the PC, which turns most other letters into question marks.

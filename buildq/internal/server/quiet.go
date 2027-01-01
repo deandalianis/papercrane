@@ -73,8 +73,9 @@ func (s *Server) quietLimits(lim *sched.Limits, now time.Time) {
 
 // settle notes when a quiet run is next and nothing else runs any more.
 func (s *Server) settle(why map[int]string, now time.Time) {
-	for _, w := range why {
-		if w != sched.Settling {
+	for id, w := range why {
+		lowRAM := strings.HasPrefix(w, "PC is low on RAM") && s.jobs[id] != nil && s.jobs[id].Quiet
+		if w != sched.Settling && !lowRAM {
 			continue
 		}
 		if s.quiet.calm.IsZero() {

@@ -318,6 +318,9 @@ func TestMeasurementsAreQuiet(t *testing.T) {
 			t.Errorf("%s: got %+v", cmd, r)
 		}
 	}
+	if r := set.Classify("cargo bench --no-run", "bash"); r.Rule != "cargo" {
+		t.Errorf("building benchmarks is still a build, got %+v", r)
+	}
 	if r := set.Measure("cd x && node skipped.js 2>&1", "bash"); !r.Heavy || !r.Quiet || r.Rest != "node skipped.js 2>&1" || r.Title != "node skipped.js" {
 		t.Errorf("a marked command must be queued, got %+v", r)
 	}

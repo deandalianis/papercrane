@@ -18,6 +18,7 @@ import (
 
 // Config is the user's config.json.
 type Config struct {
+	Upgraded        bool         `json:"-"` // it was read from a file of version 1.4 or older
 	Port            int          `json:"port"`
 	CPU             float64      `json:"cpu"`
 	RAMGB           float64      `json:"ram_gb"`
@@ -176,7 +177,7 @@ func Load(def Config) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return def, fmt.Errorf("config.json: %w", err)
 	}
-	c.upgrade(b)
+	c.Upgraded = c.upgrade(b)
 	if err := c.Validate(); err != nil {
 		return def, fmt.Errorf("config.json: %w", err)
 	}
@@ -185,29 +186,38 @@ func Load(def Config) (Config, error) {
 
 // upgrade reads the settings of version 1.4 and older. Its largest mode, the one
 // for the night, becomes the budget for being away, and programs that came first
-// count as games.
-func (c *Config) upgrade(file []byte) {
+// count as games. What the file already says in the new way stays.
+func (c *Config) upgrade(file []byte) bool {
+	var has map[string]json.RawMessage
 	var old struct {
-		Away       *Amount
 		Modes      []Amount
 		Quiet      *Amount
 		Programs   []struct{ Name string }
 		Fullscreen *bool `json:"fullscreen_games"`
 	}
-	if json.Unmarshal(file, &old) != nil || old.Away != nil {
-		return
+	if json.Unmarshal(file, &has) != nil || json.Unmarshal(file, &old) != nil || has["away"] != nil {
+		return false
 	}
-	c.Mode = "auto"
+	if c.Mode != "manual" {
+		c.Mode = "auto"
+	}
 	c.Away.MinFreeRAMGB = min(c.Away.MinFreeRAMGB, c.MinFreeRAMGB)
-	c.Manual = Amount{c.CPU, c.RAMGB, c.MinFreeRAMGB}
-	if old.Quiet != nil {
-		c.Gaming.CPU, c.Gaming.RAMGB = old.Quiet.CPU, old.Quiet.RAMGB
+	if has["manual"] == nil {
+		c.Manual = Amount{c.CPU, c.RAMGB, c.MinFreeRAMGB}
 	}
-	c.Gaming.MinFreeRAMGB = c.MinFreeRAMGB
+	if has["gaming"] == nil {
+		if old.Quiet != nil {
+			c.Gaming.CPU = old.Quiet.CPU
+			if old.Quiet.RAMGB > 0 {
+				c.Gaming.RAMGB = old.Quiet.RAMGB
+			}
+		}
+		c.Gaming.MinFreeRAMGB = c.MinFreeRAMGB
+	}
 	for _, p := range old.Programs {
 		c.Games = append(c.Games, p.Name)
 	}
-	if old.Fullscreen != nil {
+	if old.Fullscreen != nil && has["detect_games"] == nil {
 		c.DetectGames = *old.Fullscreen
 	}
 	for i, m := range old.Modes {
@@ -215,6 +225,7 @@ func (c *Config) upgrade(file []byte) {
 			c.Away.CPU, c.Away.RAMGB = m.CPU, m.RAMGB
 		}
 	}
+	return true
 }
 
 // Save validates and writes config.json.

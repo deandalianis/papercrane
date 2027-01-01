@@ -160,7 +160,8 @@ command that measures speed (PowerShell: `$env:BUILDQ_QUIET=1;` first), or add `
 to its rule. `cargo bench`, `go test -bench`, hyperfine and k6 are recognized by themselves.
 
 Such a run waits until you are away, lets the running builds end and then has the PC to
-itself, without a CPU cap or lowered priority. To run it at once, bump it or add `BUILDQ_FIRST=1`.
+itself, without a CPU cap or lowered priority. If you come back meanwhile it goes on, but your
+own programs go first again. To run it at once, bump it or add `BUILDQ_FIRST=1`.
 Several of them run one after another. After 30 minutes the other jobs get a turn of 30
 minutes. It can wait for hours, so agents should start it in the background.
 

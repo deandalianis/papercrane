@@ -1,11 +1,13 @@
 package server
 
 import (
+	"os"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/deandalianis/buildq/internal/config"
 	"github.com/deandalianis/buildq/internal/proc"
 	"github.com/deandalianis/buildq/internal/sched"
 )
@@ -77,5 +79,55 @@ func TestQuietRunsTakeTurnsWithTheOthers(t *testing.T) {
 	delete(s.jobs, 1)
 	if reason() != "" {
 		t.Errorf("nothing else waits, got %q", reason())
+	}
+}
+
+func TestQuietAndUsualRunsStayApart(t *testing.T) {
+	t.Setenv("BUILDQ_HOME", t.TempDir())
+	s, err := New("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Submit{Command: "x", Shell: "bash", Cwd: t.TempDir()}
+	add := func(quiet bool) (int, bool) {
+		r.Quiet = quiet
+		id, joined, err := s.Add(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, joined
+	}
+	a, _ := add(true)
+	b, joined := add(false)
+	if joined || s.jobs[b].Quiet {
+		t.Error("a usual run must not wait with a quiet one")
+	}
+	if id, joined := add(true); !joined || id != a {
+		t.Error("the same quiet run is queued twice")
+	}
+}
+
+func TestPowerShellScriptsThatNeedTheirFirstLine(t *testing.T) {
+	for script, first := range map[string]bool{
+		"param($a)\nx": true, "# a note\n\nparam ($a)": true, "<# long\nnote #>\nusing namespace System": true, "[CmdletBinding()] param()": true,
+		"npm test": false, "# a note\nnpm test": false, "x; param": false,
+	} {
+		if (utf8Output(script) == "") != first {
+			t.Errorf("%q: got %q", script, utf8Output(script))
+		}
+	}
+}
+
+func TestAnOldConfigIsStoredInTheNewForm(t *testing.T) {
+	t.Setenv("BUILDQ_HOME", t.TempDir())
+	const old = `{"cpu": 3, "ram_gb": 5, "programs": [{"name": "GAME.EXE", "cpu": 1, "ram_gb": 1}]}`
+	os.WriteFile(config.Path("config.json"), []byte(old), 0o600)
+	if _, err := New("", ""); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(config.Path("config.json"))
+	kept, _ := os.ReadFile(config.Path("config-1.4.json"))
+	if !strings.Contains(string(b), `"away"`) || !strings.Contains(string(b), "GAME.EXE") || string(kept) != old {
+		t.Errorf("got %s and %s", b, kept)
 	}
 }

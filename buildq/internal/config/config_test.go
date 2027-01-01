@@ -123,6 +123,9 @@ func TestOldModesBecomeTheBudgetForBeingAway(t *testing.T) {
 	if again, err := Load(Default(64)); err != nil || again.Mode != "manual" || again.Away.CPU != 9 {
 		t.Errorf("got %+v %v", again, err)
 	}
+	if c := load(`{"cpu": 5, "ram_gb": 20, "mode": "manual", "manual": {"cpu": 2, "ram_gb": 3}, "detect_games": true, "fullscreen_games": false, "quiet": {"cpu": 4}}`); c.Mode != "manual" || c.Manual.CPU != 2 || !c.DetectGames || c.Gaming.CPU != 4 || c.Gaming.RAMGB != Default(64).Gaming.RAMGB {
+		t.Errorf("what the file says in the new way must stay, got %+v", c)
+	}
 	if c := load(`{"cpu": 5, "modes": []}`); c.Mode != "auto" || c.Away != Default(64).Away || c.Manual.CPU != 5 {
 		t.Errorf("got %+v", c)
 	}
