@@ -95,6 +95,7 @@ func setup(t *testing.T, edit func(*config.Config)) *env {
 	home, dir := t.TempDir(), t.TempDir()
 	t.Setenv("BUILDQ_HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "claude"))
+	t.Setenv("BUILDQ_START_MENU", filepath.Join(home, "menu"))
 	c := config.Default(64)
 	c.Port, c.CPU, c.RAMGB, c.MinFreeRAMGB = port, float64(runtime.NumCPU()), 8, 0
 	// What somebody does on this PC must not change results.
@@ -570,6 +571,31 @@ func TestInstallKeepsOtherSettings(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); string(b) != `{broken` {
 		t.Fatal("a broken file was changed")
+	}
+}
+
+// Setup without questions, then the switch for starting with Windows in the
+// command line, and uninstall.
+func TestGuidedSetup(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the shortcuts are for Windows")
+	}
+	e := setup(t, nil)
+	link := filepath.Join(os.Getenv("BUILDQ_START_MENU"), "Startup", "buildq.lnk")
+	there := func() bool { _, err := os.Stat(link); return err == nil }
+	out := e.must("setup", "--yes", "--no-path", "--no-page")
+	if c, err := config.Load(config.Default(16)); err != nil || !c.AllProjects || !there() {
+		t.Fatalf("all projects %v, starts with Windows %v: %s", c.AllProjects, there(), out)
+	}
+	if out := e.must("startup", "off"); there() || !strings.Contains(out, "first build") {
+		t.Fatalf("still on: %s", out)
+	}
+	if out := e.must("startup", "on"); !there() || !strings.Contains(out, "when you sign in") {
+		t.Fatalf("not on: %s", out)
+	}
+	e.must("uninstall")
+	if there() {
+		t.Fatal("uninstall left the shortcut")
 	}
 }
 

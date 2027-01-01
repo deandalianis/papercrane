@@ -24,14 +24,18 @@ import (
 	"github.com/deandalianis/buildq/internal/proc"
 	"github.com/deandalianis/buildq/internal/server"
 	"github.com/deandalianis/buildq/internal/snap"
+	"github.com/deandalianis/buildq/internal/startup"
 )
 
 const usage = `buildq queues heavy builds and tests so they don't fight over your PC.
 
 Set up
+  setup [--yes]           do all of it, step by step (--yes takes every suggestion;
+                          --no-path and --no-page leave out PATH and the page)
   install [--path]        copy buildq in place and add the Claude Code hook
                           (--path also adds it to your user PATH)
-  uninstall               remove the hook
+  uninstall               remove the hook and the shortcuts
+  startup [on|off]        start the service when you sign in to Windows
   enable [folder|--all]   manage a project (default: this folder) or all of them
   disable [folder|--all]  stop managing it
 
@@ -67,6 +71,12 @@ func fail(err error) int {
 
 func run(args []string) int {
 	if len(args) == 0 {
+		if proc.OwnWindow() { // opened from Explorer
+			code := guided(nil)
+			fmt.Print("\nPress Enter to close this window.")
+			bufio.NewReader(os.Stdin).ReadString('\n')
+			return code
+		}
 		fmt.Print(usage)
 		return 0
 	}
@@ -92,6 +102,10 @@ func run(args []string) int {
 		return queue(args)
 	case "check":
 		return check(args)
+	case "setup":
+		return guided(args)
+	case "startup":
+		return startupCommand(args)
 	case "install":
 		return install(args)
 	case "uninstall":
@@ -102,6 +116,9 @@ func run(args []string) int {
 		fmt.Println("Removed the hook from", hook.UserSettings())
 		if backup != "" {
 			fmt.Println("Backup:", backup)
+		}
+		if err := startup.Remove(); err != nil {
+			fmt.Println("A shortcut is still in the Start menu:", err)
 		}
 		fmt.Println("Settings and logs are still in", config.Home())
 	case "wait":
@@ -219,12 +236,28 @@ func check(args []string) int {
 }
 
 func install(args []string) int {
-	src := client.Exe()
+	if code := place(len(args) > 0 && args[0] == "--path"); code != 0 {
+		return code
+	}
+	cfg, _ := config.Load(config.Default(16))
+	if !cfg.AllProjects && len(cfg.Projects) == 0 {
+		fmt.Println("No project is managed until you turn one on:\n  buildq enable <project folder>\nThen restart the Claude Code sessions in that project.")
+	}
+	return 0
+}
+
+// installed is where the program is kept.
+func installed() string {
 	name := "buildq"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	dst := config.Path("bin", name)
+	return config.Path("bin", name)
+}
+
+// place copies the program, adds the hook and starts the service.
+func place(path bool) int {
+	src, dst := client.Exe(), installed()
 	resume := func() {}
 	if c, err := client.Connect(false); err == nil {
 		if resume, err = drain(c); err != nil {
@@ -258,7 +291,7 @@ func install(args []string) int {
 	if backup != "" {
 		fmt.Println("Backup of your old settings:", backup)
 	}
-	if len(args) > 0 && args[0] == "--path" {
+	if path {
 		if err := addToPath(filepath.Dir(dst)); err != nil {
 			fmt.Println("Your PATH wasn't changed:", err)
 		} else {
@@ -270,9 +303,6 @@ func install(args []string) int {
 	}
 	cfg, _ := config.Load(config.Default(float64(proc.ReadSystem().TotalRAM) / proc.GB))
 	fmt.Printf("\nOverall budget: %g of %d CPU cores, %g GB RAM.\n", cfg.CPU, runtime.NumCPU(), cfg.RAMGB)
-	if !cfg.AllProjects && len(cfg.Projects) == 0 {
-		fmt.Println("No project is managed until you turn one on:\n  buildq enable <project folder>\nThen restart the Claude Code sessions in that project.")
-	}
 	return 0
 }
 

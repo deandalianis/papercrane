@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>buildq</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314303b'/%3E%3Cpath d='M3 13V9h4V6h3V3h3v10z' fill='%235fb3c6'/%3E%3C/svg%3E">
 <style>
 :root {
   color-scheme: light dark;
@@ -80,6 +81,13 @@ th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical
 td.cmd { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .passed { color: var(--good); } .failed, .lost, .flaky { color: var(--bad); }
 .wide { overflow-x: auto; }
+.line select { display: block; max-width: 80vw; }
+.offline #jobsPage, .offline #settingsPage { opacity: .45; } button:disabled, select:disabled { opacity: .5; cursor: default; }
+.chart { position: relative; min-width: 0; } .chart .row { display: flex; align-items: center; gap: 8px; padding: 0 0 8px 34px; } .chart strong { font: 600 17px/1.3 var(--head); }
+#mapTip { position: absolute; z-index: 4; pointer-events: none; max-width: 320px; padding: 9px 13px; border-radius: 3px; background: var(--ink); color: var(--sheet); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+#first { background: var(--sheet); padding: 16px 22px; margin-top: 24px; } #first h2 { margin: 0 0 6px; } #first p { margin: 0 0 8px; max-width: 70ch; } #first code, #first pre { font: 14px Consolas, monospace; }
+#undo { position: fixed; z-index: 6; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 16px; align-items: center; max-width: 94vw; padding: 10px 16px; border-radius: 3px; background: var(--ink); color: var(--sheet); } #undo[hidden] { display: none; } #undo button { color: inherit; border-color: currentColor; } #undo button:hover { background: var(--sheet); color: var(--ink); }
+footer { margin-top: 48px; color: var(--soft); font-size: 13.5px; }
 dialog { width: min(1000px, 94vw); height: 84vh; border: 0; padding: 0; background: var(--sheet); color: var(--ink); }
 dialog::backdrop { background: rgb(10 25 32 / .6); }
 dialog form { display: flex; justify-content: space-between; gap: 16px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
@@ -101,21 +109,25 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
     <div><strong>RAM in GB</strong> <span class="help" id="ramTotalHelp" data-about="RAM">.</span><div id="ramTotal"></div></div>
   </section>
   <section class="yard" aria-label="Overall budget">
-    <svg id="map" viewBox="0 0 800 430" role="img" aria-label="Running builds inside the CPU and RAM budget"></svg>
+    <div class="chart"><div class="row"><strong>Running jobs in the budget</strong><span class="help" data-about="the chart">Each block is a running job: its width is the cores it reserves, its height the RAM. The solid part is what it uses right now. Each block starts where the last one ended, so the end of the stairs is the total. The red corner is the budget, and you can drag it. Other programs use the striped part.</span></div>
+    <svg id="map" viewBox="0 0 800 430" role="img" aria-label="Running builds inside the CPU and RAM budget"></svg><div id="mapTip" aria-hidden="true" hidden></div></div>
     <div class="controls">
       <div class="row state"><p id="why"></p><span class="help" id="whyHelp" data-about="this budget">.</span></div><button id="notGame" type="button" hidden>This is not a game</button>
       <div class="field"><div class="row"><label for="cpu">CPU for all builds</label><span class="help" id="cpuHelp" data-about="the CPU limit">.</span></div><b id="cpuText"></b><input id="cpu" type="range" min="1" step="1"></div>
       <div class="field"><div class="row"><label for="ram">RAM for all builds</label><span class="help" id="ramHelp" data-about="the RAM limit">.</span></div><b id="ramText"></b><input id="ram" type="range" min="1" step="1"></div>
       <div class="field"><div class="row"><label for="free">Always leave free</label><span class="help" data-about="RAM to leave free">No new build starts if it would probably leave less RAM than this for your other programs. Even if all builds need the most at once, three quarters of it stay free, unless a build takes more than it reserved.</span></div><b id="freeText"></b><input id="free" type="range" min="0" step="1"></div>
       <p id="note"></p>
+      <div id="undo" hidden><span id="undoText" role="status"></span><button id="undoButton" type="button">Undo</button></div>
     </div>
   </section>
+  <section id="first" hidden></section>
   <div class="head"><h2>Running</h2><label class="tick"><input id="groupRunning" type="checkbox"> Group by project</label></div><div id="running"></div>
   <div class="head"><h2>Waiting</h2><span class="help" id="orderHelp" data-about="the order">.</span><label class="tick"><input id="groupWaiting" type="checkbox"> Group by project</label></div><p id="common" class="lead" hidden></p><div id="waiting"></div>
   <div class="head"><h2>Finished</h2><span class="help" id="finishedHelp" data-about="finished jobs">.</span></div>
   <div class="line" role="search">
     <label>Search finished jobs <input id="search" type="search" placeholder="Project, item, title or command" autocomplete="off" spellcheck="false"></label>
-    <label class="tick"><input id="failedOnly" type="checkbox"> Failed only</label>
+    <label>Result <select id="result"><option value="">All</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="stopped">Cancelled or lost</option></select></label>
+    <label>Project <select id="project"><option value="">All</option></select></label>
   </div>
   <p id="found" class="lead" role="status"></p><div id="finished" class="wide"></div>
   <button id="more" type="button" hidden></button>
@@ -131,9 +143,12 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <div id="gameList"></div>
   <form id="addGame" class="line"><label>Something else counts as a game too <input id="gameName" list="open" placeholder="game.exe" autocomplete="off" required></label><datalist id="open"></datalist><button>Add</button></form>
   <h2>Projects</h2><div id="projects" class="wide"></div>
+  <div id="startupBox" hidden><h2>Windows</h2>
+  <label class="tick"><input id="startup" type="checkbox"> Start buildq when I sign in to Windows</label> <span class="help" data-about="starting with Windows">Without this, buildq starts with the first build. With it, this page works right after you sign in.</span></div>
   <h2>Repeated checks</h2>
   <label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label> <span id="saved"></span>
   </div>
+  <footer id="version"></footer>
 </main>
 <dialog id="ask" aria-labelledby="askTitle" aria-describedby="askText"><form method="dialog"><strong id="askTitle"></strong></form><p id="askText"></p><div class="line"><button id="keep" type="button">Keep it running</button><button id="stop" type="button">Cancel the job</button></div></dialog>
 <dialog id="log"><form method="dialog"><strong id="logTitle"></strong><button>Close</button></form><details><summary>Command</summary><pre id="logCommand" tabindex="0"></pre></details><pre id="logText" tabindex="0"></pre></dialog>
@@ -199,11 +214,25 @@ async function act(path, data) {
 }
 async function saveBudget() {
   const mine = ++saving;
+  const was = { ...amounts(state.budget), kind: state.budget.kind }, now = draft;
   try {
-    await post('/api/settings', draft);
+    await post('/api/settings', now);
+    offerUndo(was, now);
   } catch (e) { problem(e.message); }
   if (mine === saving && !dragging) { draft = null; load(); }
 }
+const amounts = (b) => ({ cpu: b.cpu, ram_gb: b.ram_gb, min_free_ram_gb: b.min_free_ram_gb });
+// A slider acts at once, so a slip can be taken back: to before the first of several changes in a row.
+let undo = null, undoTimer = 0;
+function endUndo() { clearTimeout(undoTimer); undo = null; $('undo').hidden = true; }
+function offerUndo(was, now) {
+  undo = undo || was;
+  if (Object.keys(amounts(now)).every((k) => now[k] === undo[k])) { endUndo(); return; }
+  $('undo').hidden = false;
+  $('undoText').textContent = `Budget changed: ${n1(now.cpu)} cores, ${n1(now.ram_gb)} GB RAM, ${n1(now.min_free_ram_gb)} GB left free.`;
+  clearTimeout(undoTimer); undoTimer = setTimeout(endUndo, 15000);
+}
+$('undoButton').onclick = () => { const back = amounts(undo); endUndo(); $('cpu').focus({ preventScroll: true }); act('/api/settings', back); };
 const budget = () => draft || { cpu: Math.min(state.budget.cpu, state.cores), ram_gb: state.budget.ram_gb, min_free_ram_gb: state.budget.min_free_ram_gb };
 
 const L = 46, T = 14, W = 736, H = 372;
@@ -234,8 +263,7 @@ function drawMap() {
   for (const j of run) {
     const g = Math.max(j.ram_gb, j.now_ram_gb), x0 = x(c0), y1 = y(g0 + g);
     const w = Math.max(3, x(c0 + j.cpu) - x0), h = Math.max(3, y(g0) - y1), k = color(j.main);
-    const box = sv('g', {});
-    box.append(sv('title', {}, `Job ${j.id}, ${j.project}: ${jobName(j)}\nReserved ${n1(j.cpu)} cores and ${n1(j.ram_gb)} GB, using ${n1(j.now_cpu)} cores and ${n1(j.now_ram_gb)} GB`));
+    const box = sv('g', { 'data-job': j.id });
     box.append(sv('rect', { x: x0, y: y1, width: w, height: h, fill: k, 'fill-opacity': .28, stroke: k, 'stroke-width': 1.5 }));
     const uw = Math.min(w, j.now_cpu / cores * W), uh = Math.min(h, j.now_ram_gb / gb * H);
     box.append(sv('rect', { x: x0, y: y1 + h - uh, width: uw, height: uh, fill: k }));
@@ -251,14 +279,29 @@ function drawMap() {
   grip.append(sv('circle', { cx: bx, cy: by, r: 22, fill: 'transparent' }), sv('circle', { cx: bx, cy: by, r: 8, fill: 'var(--frame)' }));
   out.push(grip);
   svg.replaceChildren(...out);
+  drawTip();
 }
+// Names the block under the pointer. It stays while the map redraws.
+let over = 0, overAt = [0, 0];
+function drawTip() {
+  const tip = $('mapTip'), j = !dragging && over && running().find((o) => o.id === over);
+  tip.hidden = !j;
+  if (!j) return;
+  tip.replaceChildren(el('b', { textContent: `Job ${j.id}, ${j.project}` }), el('div', { textContent: jobName(j).length > 120 ? jobName(j).slice(0, 117) + '...' : jobName(j) }),
+    el('div', { textContent: `${n1(j.cpu)} cores reserved, ${n1(j.now_cpu)} used` }), el('div', { textContent: `${n1(j.ram_gb)} GB reserved, ${n1(j.now_ram_gb)} used` }));
+  const r = tip.parentNode.getBoundingClientRect();
+  tip.style.left = Math.max(0, Math.min(overAt[0] - r.left + 14, r.width - tip.offsetWidth)) + 'px';
+  tip.style.top = overAt[1] - r.top + 18 + 'px';
+}
+function pointAt(e) { const g = e.target.closest('[data-job]'); over = g ? Number(g.dataset.job) : 0; overAt = [e.clientX, e.clientY]; drawTip(); }
+$('map').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { over = 0; drawTip(); } });
 $('map').addEventListener('pointerdown', (e) => {
-  if (!e.target.closest('#corner')) return;
+  if (!e.target.closest('#corner')) { pointAt(e); return; }
   dragging = true; draft = budget();
   $('map').setPointerCapture(e.pointerId);
 });
 $('map').addEventListener('pointermove', (e) => {
-  if (!dragging) return;
+  if (!dragging) { pointAt(e); return; }
   const r = $('map').getBoundingClientRect(), k = 800 / r.width;
   const c = ((e.clientX - r.left) * k - L) / W * mapCores(), g = (T + H - (e.clientY - r.top) * k) / H * state.total_gb;
   draft = { ...draft, cpu: Math.min(state.cores, Math.max(1, Math.round(c))), ram_gb: Math.min(Math.floor(state.total_gb), Math.max(1, Math.round(g))) };
@@ -411,6 +454,23 @@ function drawWaiting() {
   $('common').textContent = shared ? `${wait.filter((j) => j.why === shared).length} of ${wait.length} jobs wait for the same reason: ${shared}.` + (first ? ` What job ${first.id} waits for: ${first.why}.` : '') : '';
   redraw('waiting', wait.length ? rowsOf(wait, 'groupWaiting', 'waiting', shared) : [none('Nothing is waiting.')]);
 }
+// A new user sees how the first build gets here.
+let firstKey = '';
+function drawFirst() {
+  const c = state.config, empty = !state.active.length && !state.history.length, managed = c.all_projects || c.projects.length > 0;
+  $('first').hidden = !empty;
+  const key = `${empty} ${managed}`;
+  if (!empty || key === firstKey) return;
+  firstKey = key;
+  const all = el('button', { type: 'button', textContent: 'Manage all projects' });
+  all.onclick = () => act('/api/settings', { all_projects: true });
+  $('first').replaceChildren(...(managed ? [el('h2', { textContent: 'Ready for the first build' }),
+    el('p', { textContent: 'Restart your Claude Code sessions once. From then on their builds and tests show up here by themselves.' }),
+    el('p', { textContent: 'To see it work now, run this in a new terminal:' }), el('pre', { textContent: 'buildq run -- ping -n 20 127.0.0.1' })]
+    : [el('h2', { textContent: 'Choose what buildq looks after' }),
+      el('p', { textContent: 'No project is managed yet, so builds run as if buildq were not there. Turn on all projects, or a single one in a terminal:' }),
+      el('pre', { textContent: 'buildq enable <project folder>' }), all]));
+}
 // The browser remembers both choices.
 for (const [id, draw] of [['groupRunning', drawRunning], ['groupWaiting', drawWaiting]]) {
   $(id).checked = localStorage.getItem(id) === '1';
@@ -454,22 +514,32 @@ function drawTables() {
 
 // Also finds failures that a pipe hid and passes that name failed tests.
 const failed = (j) => j.state === 'failed' || Boolean(j.hidden) || Boolean(j.suspect);
+const resultOf = (j) => failed(j) ? 'failed' : j.state === 'passed' ? 'passed' : 'stopped';
+let projectsKey = '';
+function drawProjects() {
+  const by = new Map(state.history.map((j) => [j.main, j.project])), key = JSON.stringify([...by]), was = $('project').value;
+  if (key === projectsKey) return;
+  projectsKey = key;
+  if (was && !by.has(was)) by.set(was, was.split(/[\\/]/).pop()); // its jobs just left the list
+  $('project').replaceChildren(el('option', { value: '', textContent: 'All' }), ...[...by].sort((a, b) => a[1].localeCompare(b[1])).map(([main, name]) => el('option', { value: main, textContent: name })));
+  $('project').value = was;
+}
 let finishedKey = '', showAll = false;
 const few = 10;
 function drawFinished() {
-  const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean), only = $('failedOnly').checked, all = state.history.length;
-  const key = JSON.stringify([historyKey(), words, only, showAll]);
+  const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean), result = $('result').value, project = $('project').value, all = state.history.length;
+  const key = JSON.stringify([historyKey(), words, result, project, showAll]);
   if (key === finishedKey || pressed('finished')) return;
   finishedKey = key;
   const jobs = state.history.filter((j) => {
     const text = [j.project, jobName(j), j.command].join('\n').toLowerCase();
-    return (!only || failed(j)) && words.every((w) => text.includes(w));
+    return (!result || resultOf(j) === result) && (!project || j.main === project) && words.every((w) => text.includes(w));
   });
-  const filtering = only || words.length > 0, shown = filtering || showAll ? jobs : jobs.slice(0, few);
+  const filtering = Boolean(result || project) || words.length > 0, shown = filtering || showAll ? jobs : jobs.slice(0, few);
   $('more').hidden = filtering || jobs.length <= few;
   $('more').textContent = showAll ? `Show only the latest ${few}` : `Show all ${jobs.length}`;
   const latest = all === 1 ? 'the only finished job' : `the latest ${all} finished jobs`;
-  explain('finishedHelp', `This list and its search cover ${all ? latest : 'the latest 100 finished jobs'}.`);
+  explain('finishedHelp', `This list, its search and its filters cover ${all ? latest : 'the latest 100 finished jobs'}.`);
   $('found').textContent = all && filtering ? `Showing ${jobs.length} of ${latest}. Older jobs aren't searched.` : '';
   $('found').hidden = !(all && filtering);
   // Keeps the search box in place while the list under it gets shorter.
@@ -485,13 +555,16 @@ function drawFinished() {
   })) : none(all ? 'No finished job matches.' : 'Finished builds show up here.')]);
 }
 $('more').onclick = () => { showAll = !showAll; drawFinished(); };
-$('search').oninput = $('failedOnly').onchange = () => { if (state) drawFinished(); };
+$('search').oninput = $('result').onchange = $('project').onchange = () => { if (state) drawFinished(); };
 
-let settingsKey = '';
+let settingsKey = '', startupBusy = false;
 function drawSettings() {
   const c = state.config, busy = document.activeElement && document.activeElement.closest('#budgets, #addGame');
   const key = JSON.stringify([c.mode, c.cpu, c.ram_gb, c.min_free_ram_gb, c.gaming, c.away, c.away_minutes, c.detect_games, c.games, c.not_games, c.reuse_minutes]);
   const n = state.saved.count;
+  $('version').textContent = 'buildq ' + state.version;
+  $('startupBox').hidden = !state.startup;
+  if (!startupBusy) $('startup').checked = state.startup === 'on';
   $('saved').textContent = n ? `${n} ${n === 1 ? 'run' : 'runs'} skipped so far, saving ${span(state.saved.time / 1e6)}.` : '';
   if (key === settingsKey || busy) return;
   settingsKey = key;
@@ -543,6 +616,7 @@ async function loadLog(first) {
   if (t !== p.textContent) { p.textContent = t; if (end) p.scrollTop = p.scrollHeight; }
 }
 $('log').addEventListener('close', () => { logJob = 0; if (logFrom) refocus(...logFrom); });
+$('startup').onchange = async () => { startupBusy = true; await act('/api/startup', { on: $('startup').checked }); startupBusy = false; };
 $('pause').onclick = () => act('/api/settings', { paused: !state.config.paused });
 
 function openPage() {
@@ -563,18 +637,31 @@ async function load() {
   $('pause').textContent = state.config.paused ? 'Resume' : 'Pause';
   problem(notice || state.error);
   if (!dragging) { drawMap(); drawTotals(); drawControls(); }
+  if (undo && undo.kind !== state.budget.kind) endUndo(); // it would change another budget
   if (asked && !run.some((j) => j.id === asked.id)) $('ask').close(); // it ended by itself
+  drawFirst();
   drawRunning();
   drawWaiting();
   drawSettings();
   drawTables();
+  drawProjects();
   drawFinished();
   if (logJob && run.some((j) => j.id === logJob)) loadLog(false);
 }
+// Without the service, what is on the page is old: grey it out and let nobody use it.
+let lastSeen = null;
+function connected(on) {
+  document.body.classList.toggle('offline', !on);
+  for (const id of ['jobsPage', 'settingsPage']) $(id).inert = !on;
+  for (const id of ['mode', 'pause']) $(id).disabled = !on;
+  if (on) lastSeen = new Date();
+  else { endUndo(); over = 0; $('mapTip').hidden = true; if ($('ask').open) $('ask').close(); }
+}
 async function loop() {
-  try { await load(); } catch (e) {
+  try { await load(); connected(true); } catch (e) {
+    connected(false);
     problem(e instanceof TypeError ? 'The buildq service isn\'t running. It starts again with the next build, or run: buildq start' : e.message);
-    $('counts').textContent = 'Not connected'; $('state').textContent = '';
+    $('counts').textContent = 'Not connected'; $('state').textContent = lastSeen ? `This is how it was at ${lastSeen.toLocaleTimeString()}.` : '';
   }
   setTimeout(loop, document.hidden ? 5000 : 1000);
 }

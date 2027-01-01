@@ -22,6 +22,14 @@ var (
 	getTickCount         = k32.NewProc("GetTickCount")
 )
 
+// OwnWindow reports whether the program was opened on its own, such as from
+// Explorer, so that its window closes when it ends.
+func OwnWindow() bool {
+	var ids [2]uint32
+	n, _, _ := k32.NewProc("GetConsoleProcessList").Call(uintptr(unsafe.Pointer(&ids[0])), 2)
+	return n == 1
+}
+
 const (
 	classBasicAccounting = 1
 	classExtendedLimit   = 9

@@ -154,3 +154,6 @@ func ReadSystem() System {
 	}
 	return s
 }
+
+// OwnWindow is only needed on Windows.
+func OwnWindow() bool { return false }

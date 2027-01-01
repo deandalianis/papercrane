@@ -5,31 +5,41 @@ start on this PC.
 
 ## Set up on Windows
 
-1. Build `buildq.exe` ([Develop](#develop)). It is not kept in Git. Then, in
-   PowerShell, in the folder with `buildq.exe`:
+You need [Go](https://go.dev/dl/) 1.26 or newer, because the program isn't kept in Git.
+In PowerShell, in the folder above this one:
 
-   ```powershell
-   .\buildq.exe selftest
-   .\buildq.exe install --path
-   ```
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Only buildq
+```
 
-   `install` copies the program to `%LOCALAPPDATA%\buildq\bin`, starts the
-   service and adds one hook to `%USERPROFILE%\.claude\settings.json`. It keeps a
-   backup next to that file. `--path` lets you type `buildq` anywhere.
+This builds buildq and opens its guided setup. With a `buildq.exe` that is already built
+([Develop](#develop)), double-click it or run `.\buildq.exe setup`. Setup:
 
-2. Open a new terminal and turn on one project first:
+- asks whether to queue the builds of all projects, and whether to start with Windows
+- checks that limits and measuring work on this PC
+- copies the program to `%LOCALAPPDATA%\buildq\bin` and adds that folder to your PATH
+- adds one hook to `%USERPROFILE%\.claude\settings.json`, and keeps a backup next to it
+- starts the service, adds the status page to the Start menu and opens it
 
-   ```powershell
-   buildq enable D:\path\to\project
-   buildq ui
-   ```
+Then restart your Claude Code sessions.
 
-   All git worktrees of the project are included.
+To begin with one project, answer no to the first question and turn it on in a new
+terminal. All its git worktrees are included:
 
-3. Restart the Claude Code sessions in that project.
+```powershell
+buildq enable D:\path\to\project
+```
 
-When it works well, turn on more projects, a parent folder, or everything with
-`buildq enable --all`.
+Later, turn on more projects, a parent folder, or everything with `buildq enable --all`.
+
+`buildq install` does only the copying, the hook and the service, without questions.
+
+### Starting with Windows
+
+The service starts with the first build by itself. To have it running from the moment you
+sign in, use `buildq startup on`, or the switch on the status page under Settings. It is a
+shortcut in the Startup folder, so Task Manager lists it too, under Startup apps.
+`buildq startup off` removes it.
 
 ## Everyday use
 
@@ -67,11 +77,14 @@ with a rough estimate of when a job starts if past runs allow one.
 - Waiting jobs are listed in the order buildq considers them, with a rough estimate when
   there is one. A small job may pass one that doesn't fit yet. You can group
   waiting and running jobs by project. A reason that most of them share is shown once, on top.
-- Finished jobs can be searched by project, item, title and command. "Failed only" also
-  finds failures that a pipe hid and passes that name failed tests. Both cover only the
+- Finished jobs can be searched by project, item, title and command, and filtered by result
+  and project. "Failed" also finds failures that a pipe hid and passes that name failed
+  tests. All of this covers only the
   latest 100 finished jobs.
-- The chart and sliders at the top change the budget that applies right now. The budgets for
-  auto mode, games, projects and repeated checks are under Settings.
+- The chart and sliders at the top change the budget that applies right now, and
+  Undo takes that back. Point at a block in the chart to see which job it is. The budgets for
+  auto mode, games, projects, starting with Windows and repeated checks are under Settings.
+- If the service stops, the page turns grey and says when it last had news.
 
 ## Auto and manual mode
 
@@ -261,11 +274,11 @@ may also be shown again while nothing changed.
 | A job waits for a long time | the page shows the reason; raise the budget or bump it |
 | Windows warns about the program | it isn't signed; build it yourself as shown below |
 
-To update, run `buildq.exe install` from the new version. It lets running builds
-finish first.
+To update, run `setup.ps1 -Only buildq` or `buildq.exe install` from the new version. Both let
+running builds finish first, and setup asks only what you haven't decided yet.
 
 Remove it with `buildq uninstall`, `buildq stop`, then delete
-`%LOCALAPPDATA%\buildq`.
+`%LOCALAPPDATA%\buildq`. Setup's entry in your PATH does no harm, but you can delete it too.
 
 ## Develop
 

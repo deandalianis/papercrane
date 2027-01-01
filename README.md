@@ -29,6 +29,7 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `delegate-to-strata` skill | When the project turns it on, sends coding pieces of an item to the local Strata model through `hooks/strata_run.py`; Claude keeps the item, checks the result and reviews it. |
 | `strata-skills/` | Not part of the plugin: skills and rules for everyday chatting with Strata in its own app (explain, rewrite, web search, deep research and more). See its README. |
 | `buildq/` | Not part of the plugin: the source of buildq, the queue for builds and tests on one PC. It is built and installed on its own. See [its README](buildq/README.md). |
+| `setup.ps1` | Sets up the plugin and buildq on Windows. |
 | `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
 | `adopt-workflow` skill | Sets up a project for the workflow. |
 | SessionStart hook | Shows the core rules at the start of every session in a project that uses the workflow. |
@@ -45,8 +46,23 @@ The hooks do nothing in a project that has not switched the workflow on.
 
 ## Install
 
-The plugin installs from its private GitHub repository, so Git on the computer must be
-signed in to GitHub. In a Claude Code session:
+On Windows, one script sets up both parts, the plugin and [buildq](buildq/README.md). In
+PowerShell:
+
+```powershell
+git clone https://github.com/deandalianis/dean-agent-workflow
+cd dean-agent-workflow
+powershell -ExecutionPolicy Bypass -File setup.ps1
+```
+
+It first looks for Git, Python and Go, and names the command that installs what is missing.
+`-Check` stops after that and changes nothing. `-Only plugin` and `-Only buildq` set up one part.
+buildq asks two questions before it installs itself; `-Yes` accepts what it suggests. Running
+the script again is safe.
+
+The repository is private, so Git on the computer must be signed in to GitHub.
+
+To install only the plugin by hand, type this in a Claude Code session:
 
 ```
 /plugin marketplace add deandalianis/dean-agent-workflow

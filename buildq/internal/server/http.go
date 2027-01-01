@@ -21,6 +21,7 @@ import (
 
 	"github.com/deandalianis/buildq/internal/config"
 	"github.com/deandalianis/buildq/internal/proc"
+	"github.com/deandalianis/buildq/internal/startup"
 )
 
 //go:embed page.html
@@ -53,6 +54,7 @@ type State struct {
 	VMCores  float64       `json:"vm_cores"`
 	Saved    savings       `json:"saved"`
 	Flaky    []Flaky       `json:"flaky"`
+	Startup  string        `json:"startup,omitempty"` // whether it starts with Windows, "" if it can't
 }
 
 func randomHex() string {
@@ -153,6 +155,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/jobs/{id}/{action}", s.guard(false, s.action))
 	m.HandleFunc("GET /api/state", s.guard(false, func(w http.ResponseWriter, r *http.Request) { reply(w, s.State(), nil) }))
 	m.HandleFunc("POST /api/settings", s.guard(false, s.settings))
+	m.HandleFunc("POST /api/startup", s.guard(false, s.startup))
 	m.HandleFunc("POST /api/shutdown", s.guard(true, func(w http.ResponseWriter, r *http.Request) {
 		err := s.Stop(r.URL.Query().Get("force") == "1")
 		reply(w, map[string]bool{"ok": true}, err)
@@ -191,7 +194,7 @@ func (s *Server) State() State {
 	st := State{Version: Version, Config: s.cfg, Error: s.cfgError, Cores: runtime.NumCPU(),
 		TotalGB: float64(s.sys.TotalRAM) / proc.GB, FreeGB: float64(s.sys.FreeRAM) / proc.GB, CPUBusy: s.busy,
 		Active: []Job{}, History: []Job{}, CapWorks: runtime.GOOS == "windows" && s.warning == "",
-		Budget: s.budget, VMGB: float64(s.vm.RAM) / proc.GB, VMCores: s.vmRate, Saved: s.saved, Flaky: s.current()}
+		Budget: s.budget, VMGB: float64(s.vm.RAM) / proc.GB, VMCores: s.vmRate, Saved: s.saved, Flaky: s.current(), Startup: startup.State()}
 	if st.Error == "" {
 		st.Error = s.warning
 	}
@@ -321,6 +324,18 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	s.applyCaps()
 	s.poke()
 	reply(w, s.cfg, nil)
+}
+
+// startup turns starting with Windows on or off.
+func (s *Server) startup(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		On bool `json:"on"`
+	}
+	err := body(r, &q)
+	if err == nil {
+		err = startup.Set(s.exe, q.On)
+	}
+	reply(w, startup.State(), err)
 }
 
 func (s *Server) action(w http.ResponseWriter, r *http.Request) {
