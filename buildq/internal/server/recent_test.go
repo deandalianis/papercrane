@@ -101,7 +101,7 @@ func TestUsualTime(t *testing.T) {
 // wait for it and one on hold. The running job has gone on for a minute of its usual three.
 func full() *Server {
 	now := time.Now()
-	s := &Server{jobs: map[int]*Job{}, last: map[string]time.Time{}, budget: config.Budget{CPU: 4, RAMGB: 8}}
+	s := &Server{jobs: map[int]*Job{}, last: map[string]time.Time{}, budget: config.Budget{Amount: config.Amount{CPU: 4, RAMGB: 8}}}
 	s.sys.FreeRAM = 64 << 30
 	for i, name := range []string{"a", "b", "c", "d"} {
 		s.jobs[i+1] = &Job{ID: i + 1, State: Queued, Command: name, Main: name, Dir: name, Rule: "go", CPU: 4, RAMGB: 1, Queued: now}
