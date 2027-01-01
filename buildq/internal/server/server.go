@@ -820,7 +820,7 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 	case "powershell":
 		script = config.Path("tmp", fmt.Sprintf("%d.ps1", j.ID))
 		// The byte order mark makes Windows PowerShell read the file as UTF-8.
-		body := "\ufeff" + tapped(r, "Tee-Object -Append -FilePath '"+strings.ReplaceAll(fullPath(j.ID), "'", "''")+"' |") + "\n$buildqOk = $?\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }\nif (-not $buildqOk) { exit 1 }\n"
+		body := "\ufeff" + utf8Output(r.Command) + tapped(r, "Tee-Object -Append -FilePath '"+strings.ReplaceAll(fullPath(j.ID), "'", "''")+"' |") + "\n$buildqOk = $?\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }\nif (-not $buildqOk) { exit 1 }\n"
 		err = os.WriteFile(script, []byte(body), 0o600)
 		return []string{r.ShellPath, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script}, script, err
 	}
@@ -829,6 +829,18 @@ func (s *Server) command(j *Job) (args []string, script string, err error) {
 
 // A command that sets its own exit trap would replace ours.
 var ownTrap = regexp.MustCompile(`(?s)\btrap\b.*?\b(?:EXIT|0)\b`)
+
+// These must come first in a PowerShell script.
+var mustLead = regexp.MustCompile(`(?i)^\s*(using\s|param\s*\(|\[CmdletBinding)`)
+
+// utf8Output makes a PowerShell script write UTF-8. A job's console starts with
+// the old code page of the PC, which turns most other letters into question marks.
+func utf8Output(script string) string {
+	if mustLead.MatchString(script) {
+		return ""
+	}
+	return "try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}; "
+}
 
 func shellQuote(path string) string {
 	return "'" + strings.ReplaceAll(filepath.ToSlash(path), "'", `'\''`) + "'"
