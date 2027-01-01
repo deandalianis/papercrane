@@ -303,3 +303,28 @@ func TestTitlesSayWhatIsBuilt(t *testing.T) {
 		t.Errorf("got %q", r.Title)
 	}
 }
+
+func TestMeasurementsAreQuiet(t *testing.T) {
+	set, err := Compile([]Rule{{Name: "frames", Match: `^python tools/perf`, CPU: 1, RAMGB: 1, Quiet: true}}, []string{"^node skipped"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for cmd, want := range map[string]bool{
+		"cargo bench": true, "go test -bench=. ./...": true, "go test ./... -bench . -run x": true, "hyperfine 'a' 'b'": true,
+		"go build ./... && go test -bench . ./x": true, "python tools/perf_scene.py --flood": true,
+		"cargo bench --no-run": false, "go test ./bench": false, "npm run test -- perf": false, "cargo test": false,
+	} {
+		if r := set.Classify(cmd, "bash"); r.Quiet != want || want && (!r.Heavy || r.Reuse || r.Check != "" || r.Share) {
+			t.Errorf("%s: got %+v", cmd, r)
+		}
+	}
+	if r := set.Measure("cd x && node skipped.js 2>&1", "bash"); !r.Heavy || !r.Quiet || r.Rest != "node skipped.js 2>&1" || r.Title != "node skipped.js" {
+		t.Errorf("a marked command must be queued, got %+v", r)
+	}
+	if r := set.Measure("npm test", "bash"); r.Rule != "node-build" || !r.Quiet || r.Reuse {
+		t.Errorf("got %+v", r)
+	}
+	if r := set.Measure("npm run dev", "bash"); r.Heavy {
+		t.Errorf("a server never ends, got %+v", r)
+	}
+}

@@ -144,6 +144,7 @@ type Ticket struct {
 	Reuse      bool              `json:"reuse,omitempty"`
 	Limit      int               `json:"limit_minutes,omitempty"`
 	First      bool              `json:"first,omitempty"`
+	Quiet      bool              `json:"quiet,omitempty"`
 	HoldSecond int               `json:"hold_seconds"` // 0 waits until the end
 	Session    string            `json:"session,omitempty"`
 	Agent      string            `json:"agent,omitempty"`
@@ -263,7 +264,7 @@ func Run(t Ticket) int {
 		return direct(t, path)
 	}
 	q := server.Submit{Command: t.Command, Shell: t.Shell, ShellPath: path, Argv: t.Argv, Cwd: cwd, Env: os.Environ(),
-		RuleEnv: t.Env, Rule: t.Rule, CPU: t.CPU, RAMGB: t.RAMGB, Limit: t.Limit, First: t.First, Session: t.Session, Agent: t.Agent,
+		RuleEnv: t.Env, Rule: t.Rule, CPU: t.CPU, RAMGB: t.RAMGB, Limit: t.Limit, First: t.First, Quiet: t.Quiet, Session: t.Session, Agent: t.Agent,
 		Title: t.Title, Taps: t.Taps, Piped: t.Piped, Early: t.Early}
 	if t.Share {
 		q.ShareKey = shareKey(cwd)
@@ -389,6 +390,9 @@ func explain(j *server.Job, self string, seen bool, most int) (told bool) {
 		}
 		fmt.Printf("\nbuildq: %s\n\n%s", what, text)
 	}
+	if j.Noise != "" && (j.State == server.Passed || j.State == server.Failed) {
+		say("%s", j.Noise)
+	}
 	if j.FlakyJob != 0 {
 		say("this passed, but it failed as job %d on the same code, so %s may be flaky.", j.FlakyJob, server.Names(j.Tests, 5, "a test"))
 	}
@@ -413,6 +417,9 @@ func stillGoing(j *server.Job, again string) {
 		}
 	}
 	fmt.Printf("\nbuildq: job %d is %s. This is not a failure and it keeps going on its own.\nDon't start it again. To get the result, run:\n  %s\n", j.ID, state, again)
+	if j.Quiet && j.State == server.Queued {
+		fmt.Println("It measures performance and may wait for hours. Run that command in the background, and go on with other work.")
+	}
 }
 
 func direct(t Ticket, path string) int {
@@ -533,19 +540,24 @@ func Wait(id, hold int) int {
 	return code
 }
 
-// Classify applies a project's rules to a command.
-func Classify(cfg config.Config, dir, cmd, shell string) (rules.Result, config.Project, error) {
+// Classify applies a project's rules to a command. quiet says that it was marked
+// as one that measures performance.
+func Classify(cfg config.Config, dir, cmd, shell string, quiet bool) (rules.Result, config.Project, error) {
 	p := config.FindProject(dir)
 	set, err := cfg.RulesFor(p)
 	if err != nil {
 		return rules.Result{}, p, err
 	}
-	r := set.Classify(cmd, shell)
+	look := (*rules.Set).Classify
+	if quiet {
+		look = (*rules.Set).Measure
+	}
+	r := look(set, cmd, shell)
 	if r.Prefix != "" {
 		// The build may run in another project than the one we started in.
 		if q := config.FindProject(config.After(dir, r.Prefix)); q.Worktree != p.Worktree {
 			if set, err := cfg.RulesFor(q); err == nil {
-				if r2 := set.Classify(cmd, shell); r2.Heavy {
+				if r2 := look(set, cmd, shell); r2.Heavy {
 					return r2, q, nil
 				}
 			}

@@ -432,6 +432,7 @@ class HookProcessTest(unittest.TestCase):
             open(program, "w").close()
             out = self.run_hook("session_start.py", event).stdout
         self.assertIn("BUILDQ_FRESH=1", out)
+        self.assertIn("BUILDQ_QUIET=1", out)
         self.assertIn('"%s" status' % program.replace("\\", "/"), out)
 
     def test_session_start_names_the_integration_branch(self):

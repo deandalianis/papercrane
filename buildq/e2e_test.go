@@ -420,7 +420,11 @@ func TestHook(t *testing.T) {
 	os.WriteFile(filepath.Join(proj, "AGENTS.md"), []byte("## Workflow settings\r\n\r\n- Owner: Dean\r\n- Test command: `python tools/run_tests.py`\r\n"), 0o644)
 	if s := ticket(hook1(t, e, ev("cd . && BUILDQ_FIRST=1 python tools/run_tests.py --train"))); !strings.Contains(s, `"rule": "project-tests"`) || !strings.Contains(s, `"first": true`) || !strings.Contains(s, "180") {
 		t.Errorf("the project's test command: %s", s)
+	} // Marked as a measurement, a command that no rule knows is queued too.
+	if s := ticket(hook1(t, e, ev("cd . && BUILDQ_QUIET=1 python tools/perf_scene.py --flood"))); !strings.Contains(s, `"quiet": true`) || !strings.Contains(s, `"command": "python tools/perf_scene.py --flood"`) || strings.Contains(s, `"reuse"`) {
+		t.Errorf("got %s", s)
 	}
+
 	os.WriteFile(filepath.Join(proj, ".buildq.json"), []byte(`{"rules":[{"name":"pack","match":"^pack\\b","cpu":1,"ram_gb":1}]}`), 0o644)
 	if hook1(t, e, ev("tools/pack all")) == nil {
 		t.Error("the project's own rules weren't used")
@@ -1223,5 +1227,33 @@ func TestOddCommandsRunAsInBash(t *testing.T) {
 		if code != wantCode || clean(out) != clean(want) || string(notes) != string(wantNotes) {
 			t.Errorf("%s\n got %d %q %q\nwant %d %q %q", cmd, code, clean(out), notes, wantCode, clean(want), wantNotes)
 		}
+	}
+}
+
+func TestQuietRunHasThePCToItself(t *testing.T) {
+	e := setup(t, nil)
+	first := e.build("a", "1", "1", "3", "1", "0")
+	first.Start()
+	e.until("the first build", func(s server.State) bool { return count(s, server.Running) == 1 })
+	var out bytes.Buffer
+	quiet := e.cmd("b", "run", "--quiet", "--", os.Args[0], "fake", "3", "1", "0")
+	quiet.Stdout, quiet.Stderr = &out, &out
+	quiet.Start()
+	e.until("the measurement in the queue", func(s server.State) bool { return len(s.Active) == 2 })
+	later := e.build("c", "1", "1", "0.1", "1", "0")
+	later.Start()
+	e.until("the last build in the queue", func(s server.State) bool { return len(s.Active) == 3 })
+	for _, c := range []*exec.Cmd{first, quiet, later} {
+		if err := c.Wait(); err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+	}
+	h := e.state().History
+	slices.SortFunc(h, func(a, b server.Job) int { return a.ID - b.ID })
+	if len(h) != 3 || !h[1].Quiet || h[1].Started.Before(h[0].Ended) || h[2].Started.Before(h[1].Ended) {
+		t.Fatalf("got %+v", h)
+	}
+	if !strings.Contains(out.String(), "This ran alone.") {
+		t.Errorf("no word on how quiet it was:\n%s", out.String())
 	}
 }

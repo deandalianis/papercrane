@@ -132,3 +132,15 @@ for commands queued by hand, it uses the guess.
   from the folder.
 - **Selftest.** It reads how long each core was idle. Little CPU for a build is only a problem if the
   cores it may use were free.
+
+## Quiet runs (1.5)
+
+- **Draining.** Once a quiet run may start, nothing else does until it has run. Cores stand
+  idle while the last builds end. The alternative, waiting for a moment when nothing runs,
+  may never come.
+- **Who counts as noise.** The CPU time of the whole PC minus that of the job. Disk and
+  memory traffic of other programs isn't measured.
+- **Graphics cards** are looked at only before a run, because their load can't be split
+  between programs cheaply. It is reported, but it holds nothing back.
+- **No guessing.** Words such as "perf" in a command don't make it a quiet run. They mostly
+  match file names.

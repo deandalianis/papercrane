@@ -27,7 +27,7 @@ import (
 var page []byte
 
 // Version is shown by the command line and the status page.
-const Version = "1.4.0"
+const Version = "1.5.0"
 
 // Event is one line of a job's output stream.
 type Event struct {

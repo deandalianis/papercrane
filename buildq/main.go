@@ -45,7 +45,9 @@ Use
   cancel N                stop job N and everything it started
   log N                   print a job's log
   wait N                  wait for a job and print its result
-  run -- command args     queue a command yourself
+  run [--quiet] -- command args
+                          queue a command yourself; --quiet is for one that measures
+                          performance: it runs alone, while you are away
   selftest                check that limits and measuring work on this PC
   check "command"         show what buildq would do with a command
 
@@ -158,6 +160,7 @@ func queue(args []string) int {
 	ticket := f.String("ticket", "", "a command prepared by the hook")
 	cpu := f.Float64("cpu", 0, "CPU cores it needs")
 	ram := f.Float64("ram", 0, "RAM it needs, in GB")
+	quiet := f.Bool("quiet", false, "it measures performance: run it alone, while nobody uses the PC")
 	f.Parse(args)
 	if *ticket != "" {
 		t, err := client.LoadTicket(*ticket)
@@ -169,10 +172,11 @@ func queue(args []string) int {
 	if f.NArg() == 0 {
 		return fail(fmt.Errorf("nothing to run. For example: buildq run -- gradlew build"))
 	}
-	t := client.Ticket{Command: strings.Join(f.Args(), " "), Argv: f.Args(), Shell: "argv", Rule: "manual", CPU: *cpu, RAMGB: *ram}
+	t := client.Ticket{Command: strings.Join(f.Args(), " "), Argv: f.Args(), Shell: "argv", Rule: "manual", CPU: *cpu, RAMGB: *ram, Quiet: *quiet}
 	cwd, _ := os.Getwd()
 	cfg, _ := config.Load(config.Default(16))
-	if r, _, err := client.Classify(cfg, cwd, t.Command, "bash"); err == nil && r.Heavy {
+	if r, _, err := client.Classify(cfg, cwd, t.Command, "bash", *quiet); err == nil && r.Heavy {
+		t.Quiet, t.Limit = r.Quiet, r.Limit
 		t.Rule, t.Env, t.Share, t.Check = r.Rule, r.Env, r.Share, r.Check
 		t.Title = r.Title
 		if t.CPU == 0 {
@@ -195,7 +199,7 @@ func check(args []string) int {
 		return fail(err)
 	}
 	for _, sh := range []string{"bash", "powershell"} {
-		r, p, err := client.Classify(cfg, cwd, strings.Join(args, " "), sh)
+		r, p, err := client.Classify(cfg, cwd, strings.Join(args, " "), sh, false)
 		if err != nil {
 			return fail(err)
 		}

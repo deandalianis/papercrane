@@ -24,12 +24,15 @@ type Rule struct {
 	// Check marks commands that test code but always run again. If one fails
 	// and then passes on the same code, it is reported as flaky.
 	Check bool `json:"check,omitempty"`
+	// Quiet marks commands that measure performance. They run alone.
+	Quiet bool `json:"quiet,omitempty"`
 	// LimitMinutes replaces run_limit_minutes for long jobs.
 	LimitMinutes int `json:"limit_minutes,omitempty"`
 }
 
 // Defaults are starting guesses. Real measurements replace them after a run.
 var Defaults = []Rule{
+	{Name: "benchmark", Quiet: true, Match: `^(cargo\s+(\+\S+\s+)?bench|hyperfine|k6\s+run)\b|^go\s+test\s(.*\s)?-(test\.)?bench[ =]`, Exclude: `\s--no-run\b`, CPU: 4, RAMGB: 4, LimitMinutes: 180},
 	{Name: "gradle", Match: `^gradlew?\b`, Exclude: `(--version|--status|--stop|\s(tasks|projects|properties|dependencies|help|wrapper)\b)`, CPU: 4, RAMGB: 4,
 		Env: map[string]string{"GRADLE_OPTS": "-Dorg.gradle.daemon=false"}},
 	{Name: "maven", Match: `^(mvnw?|mvnd)\b`, Exclude: `(\s-v\b|--version|help:|dependency:(tree|list))`, CPU: 3, RAMGB: 3},
@@ -157,6 +160,7 @@ type Result struct {
 	Env    map[string]string
 	Share  bool
 	Reuse  bool
+	Quiet  bool   // it measures performance
 	Check  string // the tests or linters it runs, if it does nothing else
 	Limit  int
 	Prefix string // leading cd/export commands that must stay in the caller's shell
@@ -173,7 +177,26 @@ var keepOutside = regexp.MustCompile(`(?i)^(cd|pushd|export|source|\.|set-locati
 
 // Classify inspects a whole command line.
 func (s *Set) Classify(cmd, shell string) Result {
+	return s.finish(s.classify(cmd, shell, 0), cmd, shell)
+}
+
+// Measure is Classify for a command that is known to measure performance. Such a
+// command is queued whatever it is, unless it never ends.
+func (s *Set) Measure(cmd, shell string) Result {
 	r := s.classify(cmd, shell, 0)
+	if !r.Heavy && (r.Reason == nothingHeavy || strings.HasPrefix(r.Reason, skipped)) {
+		r = Result{Heavy: true, Rule: "benchmark", CPU: 4, RAMGB: 4, Limit: 180, Reason: "was marked with BUILDQ_QUIET=1"}
+	}
+	r.Quiet = r.Heavy
+	return s.finish(r, cmd, shell)
+}
+
+const (
+	nothingHeavy = "no heavy command found"
+	skipped      = "matches a skip pattern: "
+)
+
+func (s *Set) finish(r Result, cmd, shell string) Result {
 	if !r.Heavy {
 		return r
 	}
@@ -185,7 +208,14 @@ func (s *Set) Classify(cmd, shell string) Result {
 		cut = seg.End
 	}
 	r.Prefix, r.Rest = cmd[:cut], strings.TrimSpace(cmd[cut:])
-	r.Check, r.Reuse = s.onlyChecks(r.Rest, shell)
+	if r.Title == "" {
+		r.Title = clip(plain(r.Rest))
+	}
+	if r.Quiet { // an old result, or one of another folder, says nothing
+		r.Share = false
+	} else {
+		r.Check, r.Reuse = s.onlyChecks(r.Rest, shell)
+	}
 	r.Taps, r.Piped, r.Early = s.taps(r.Rest, shell)
 	return r
 }
@@ -320,13 +350,13 @@ func (s *Set) onlyChecks(cmd, shell string) (check string, reuse bool) {
 }
 
 func (s *Set) classify(cmd, shell string, depth int) Result {
-	res := Result{Reason: "no heavy command found"}
+	res := Result{Reason: nothingHeavy}
 	var titles []string
 	for _, seg := range Split(cmd, shell) {
 		n := Normalize(seg.Text)
 		for _, re := range s.skip {
 			if re.MatchString(n) {
-				return Result{Reason: "matches a skip pattern: " + re.String()}
+				return Result{Reason: skipped + re.String()}
 			}
 		}
 		if endless.MatchString(n) || (composeUp.MatchString(n) && !detached.MatchString(n)) {
@@ -361,6 +391,7 @@ func (s *Set) classify(cmd, shell string, depth int) Result {
 		res.CPU = max(res.CPU, hit.CPU)
 		res.Limit = max(res.Limit, hit.Limit)
 		res.Share = res.Share && hit.Share
+		res.Quiet = res.Quiet || hit.Quiet
 		env := map[string]string{}
 		for _, m := range []map[string]string{res.Env, hit.Env} {
 			for k, v := range m {
@@ -416,7 +447,7 @@ func (s *Set) one(n string) Result {
 			if r.exclude != nil && r.exclude.MatchString(n) {
 				return Result{}
 			}
-			return Result{Heavy: true, Rule: r.Name, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share, Reuse: r.Reuse, check: r.Check, Limit: r.LimitMinutes,
+			return Result{Heavy: true, Rule: r.Name, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share, Reuse: r.Reuse, Quiet: r.Quiet, check: r.Check, Limit: r.LimitMinutes,
 				Title: s.title(n, n[m[1]:], r.Name == ownTests), Reason: "matches rule " + r.Name}
 		}
 	}

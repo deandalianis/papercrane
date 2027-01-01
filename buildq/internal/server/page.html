@@ -308,7 +308,7 @@ function jobRow(j) {
   let detail;
   if (run) {
     const b = el('button', { textContent: 'Log' }); b.dataset.key = 'log'; b.onclick = () => openLog(j); acts.append(b);
-    detail = `${j.project}, running for ${span(now - new Date(j.started))}`;
+    detail = `${j.project}, ${j.quiet ? 'measures performance, so it runs alone, ' : ''}running for ${span(now - new Date(j.started))}`;
   } else {
     add('Run next', 'bump');
     add(j.held ? 'Release' : 'Hold', j.held ? 'release' : 'hold', 'hold');
@@ -410,7 +410,7 @@ function drawFinished() {
     const b = el('button', { className: 'plain', textContent: 'Log' });
     b.dataset.key = 'log'; b.onclick = () => openLog(j);
     const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
-    const r = j.flaky_job ? cell('Passed, may be flaky', 'flaky') : j.suspect ? cell('Passed, but names failed tests', 'flaky') : j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : cell(result, j.state); r.title = [j.note, j.flaky_job ? `Failed as job ${j.flaky_job} on the same code` : '', ...(j.tests || [])].filter(Boolean).join('\n');
+    const r = j.flaky_job ? cell('Passed, may be flaky', 'flaky') : j.suspect ? cell('Passed, but names failed tests', 'flaky') : j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : j.disturbed ? cell(result + ', PC was busy', j.state === 'passed' ? 'flaky' : j.state) : cell(result, j.state); r.title = [j.note, j.noise, j.flaky_job ? `Failed as job ${j.flaky_job} on the same code` : '', ...(j.tests || [])].filter(Boolean).join('\n');
     const ran = j.started && j.ended;
     return line(j.id, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : ''),
       cell(span(new Date(j.started || j.ended) - new Date(j.queued))), cell(ran ? n1(j.peak_gb) + ' GB' : ''), el('td', {}, ...(ran ? [b] : [])));

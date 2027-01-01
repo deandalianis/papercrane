@@ -18,6 +18,7 @@ type Job struct {
 	UsedRAM  float64 // current use, for running jobs
 	Priority int
 	Held     bool
+	Quiet    bool // measures performance, so nothing may run next to it
 	Docker   bool // runs in Docker's virtual machine, out of reach of the CPU cap
 	Queued   time.Time
 }
@@ -29,6 +30,8 @@ type Limits struct {
 	FreeRAM    float64
 	MaxJobs    int
 	Paused     string        // why nothing may start, or empty
+	Quiet      string        // why quiet runs may not start unless bumped, or empty
+	Settled    bool          // nothing has run for a few seconds
 	NoDocker   string        // why Docker jobs may not start, or empty
 	RAMWait    time.Duration // after this long, start one job even if RAM is low
 	StarveWait time.Duration // after this long, stop letting smaller jobs overtake
@@ -37,7 +40,10 @@ type Limits struct {
 // Next returns the ID of the job to start, or 0, and why each other job waits.
 // last holds when each project last started a job.
 func Next(now time.Time, lim Limits, running, queued []Job, last map[string]time.Time) (int, map[int]string) {
-	why := map[int]string{}
+	id, why, queued, done := alone(now, lim, running, queued)
+	if done {
+		return id, why
+	}
 	var cpu, ram, unused float64
 	share := map[string]float64{}
 	folder := map[string]int{}

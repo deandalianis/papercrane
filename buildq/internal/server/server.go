@@ -49,6 +49,7 @@ type Submit struct {
 	RAMGB     float64           `json:"ram_gb"`
 	Limit     int               `json:"limit_minutes,omitempty"`
 	First     bool              `json:"first,omitempty"`
+	Quiet     bool              `json:"quiet,omitempty"` // it measures performance
 	Session   string            `json:"session,omitempty"`
 	Agent     string            `json:"agent,omitempty"`
 	ShareKey  string            `json:"share_key,omitempty"`
@@ -62,40 +63,43 @@ type Submit struct {
 
 // Job is one queued command. Its exported fields are safe to store and show.
 type Job struct {
-	ID       int       `json:"id"`
-	Command  string    `json:"command"`
-	Title    string    `json:"title,omitempty"` // what it builds or tests, in a few words
-	Item     string    `json:"item,omitempty"`  // the work item it is for, such as ESHOP-14
-	Rule     string    `json:"rule"`
-	Project  string    `json:"project"`
-	Main     string    `json:"main"`
-	Dir      string    `json:"dir"`
-	Cwd      string    `json:"cwd"`
-	Session  string    `json:"session,omitempty"`
-	Agent    string    `json:"agent,omitempty"`
-	State    string    `json:"state"`
-	Exit     int       `json:"exit"`
-	Note     string    `json:"note,omitempty"`
-	CPU      float64   `json:"cpu"`
-	RAMGB    float64   `json:"ram_gb"`
-	Measured bool      `json:"measured"`
-	Queued   time.Time `json:"queued"`
-	Started  time.Time `json:"started,omitzero"`
-	Ended    time.Time `json:"ended,omitzero"`
-	NowRAMGB float64   `json:"now_ram_gb"`
-	NowCPU   float64   `json:"now_cpu"`
-	PeakGB   float64   `json:"peak_gb"`
-	AvgCPU   float64   `json:"avg_cpu"`
-	Held     bool      `json:"held"`
-	Priority int       `json:"priority"`
-	Why      string    `json:"why,omitempty"`
-	Waiters  int       `json:"waiters"`
-	Docker   bool      `json:"docker,omitempty"`
-	Slowed   bool      `json:"slowed,omitempty"`   // ran while builds were kept quiet
-	Hidden   int       `json:"hidden,omitempty"`   // the build's own exit code, when a pipe turned it into 0
-	Filtered bool      `json:"filtered,omitempty"` // the build passed, and a filter after it returned the exit code
-	Suspect  bool      `json:"suspect,omitempty"`  // it returned 0, but output that a pipe cut off names failed tests
-	Shell    string    `json:"shell,omitempty"`
+	ID        int       `json:"id"`
+	Command   string    `json:"command"`
+	Title     string    `json:"title,omitempty"` // what it builds or tests, in a few words
+	Item      string    `json:"item,omitempty"`  // the work item it is for, such as ESHOP-14
+	Rule      string    `json:"rule"`
+	Project   string    `json:"project"`
+	Main      string    `json:"main"`
+	Dir       string    `json:"dir"`
+	Cwd       string    `json:"cwd"`
+	Session   string    `json:"session,omitempty"`
+	Agent     string    `json:"agent,omitempty"`
+	State     string    `json:"state"`
+	Exit      int       `json:"exit"`
+	Note      string    `json:"note,omitempty"`
+	CPU       float64   `json:"cpu"`
+	RAMGB     float64   `json:"ram_gb"`
+	Measured  bool      `json:"measured"`
+	Queued    time.Time `json:"queued"`
+	Started   time.Time `json:"started,omitzero"`
+	Ended     time.Time `json:"ended,omitzero"`
+	NowRAMGB  float64   `json:"now_ram_gb"`
+	NowCPU    float64   `json:"now_cpu"`
+	PeakGB    float64   `json:"peak_gb"`
+	AvgCPU    float64   `json:"avg_cpu"`
+	Held      bool      `json:"held"`
+	Priority  int       `json:"priority"`
+	Why       string    `json:"why,omitempty"`
+	Waiters   int       `json:"waiters"`
+	Docker    bool      `json:"docker,omitempty"`
+	Quiet     bool      `json:"quiet,omitempty"`     // it measures performance and runs alone
+	Noise     string    `json:"noise,omitempty"`     // how quiet the PC was during it
+	Disturbed bool      `json:"disturbed,omitempty"` // and that it was too loud
+	Slowed    bool      `json:"slowed,omitempty"`    // ran while builds were kept quiet
+	Hidden    int       `json:"hidden,omitempty"`    // the build's own exit code, when a pipe turned it into 0
+	Filtered  bool      `json:"filtered,omitempty"`  // the build passed, and a filter after it returned the exit code
+	Suspect   bool      `json:"suspect,omitempty"`   // it returned 0, but output that a pipe cut off names failed tests
+	Shell     string    `json:"shell,omitempty"`
 
 	Tests    []string `json:"tests,omitempty"`     // that failed here, or that FlakyJob had
 	FlakyJob int      `json:"flaky_job,omitempty"` // it failed on the same code, and this one passed
@@ -104,6 +108,7 @@ type Job struct {
 	group      *proc.Group
 	lastSeen   time.Time
 	cancelled  string
+	heard      hearing
 	cpuTime    time.Duration
 	sampled    time.Time
 	slow       time.Duration // time spent in quiet mode
@@ -163,6 +168,8 @@ type Server struct {
 	warning  string
 	budget   config.Budget
 	present  func() proc.Presence
+	away     bool
+	quiet    quiet
 	known    func() map[string]string
 	games    map[string]string // the games Windows knows, by lower-case name
 	gamesAt  time.Time
@@ -287,7 +294,8 @@ func (s *Server) choose() (changed bool) {
 	now := time.Now()
 	here := s.present()
 	game := s.game(&here)
-	b := s.cfg.BudgetNow(game, here.Away(time.Duration(s.cfg.AwayMinutes)*time.Minute))
+	s.away = here.Away(time.Duration(s.cfg.AwayMinutes) * time.Minute)
+	b := s.cfg.BudgetNow(game, s.away)
 	if b.Kind == "gaming" {
 		s.focusEnd = now.Add(30 * time.Second)
 	} else if b.Kind == "normal" && s.budget.Kind == "gaming" && now.Before(s.focusEnd) && s.cfg.IsGame(s.budget.Name) {
@@ -305,6 +313,9 @@ func (s *Server) applyCaps() {
 
 func (s *Server) setCaps() {
 	c := proc.Caps{Cores: min(s.budget.CPU, float64(runtime.NumCPU())), LowPriority: s.cfg.LowPriority, Focus: s.budget.Focus}
+	if s.quietRuns() && !s.budget.Focus {
+		c.Cores, c.LowPriority = float64(runtime.NumCPU()), false
+	}
 	if s.cfg.HardRAMLimit {
 		// Never below the normal budget: a game must not make builds crash.
 		c.RAMBytes = uint64(max(s.cfg.RAMGB, s.budget.RAMGB) * proc.GB)
@@ -458,6 +469,9 @@ func (s *Server) Add(r Submit) (id int, joined bool, err error) {
 		if same && r.First {
 			j.Priority = max(j.Priority, 1)
 		}
+		if same {
+			j.Quiet = j.Quiet || r.Quiet
+		}
 		shared := r.ShareKey != "" && r.ShareKey == j.req.ShareKey && config.Same(j.Main, p.Main)
 		if same || shared {
 			return j.ID, true, nil
@@ -470,7 +484,7 @@ func (s *Server) Add(r Submit) (id int, joined bool, err error) {
 		r.RAMGB = 2
 	}
 	j := &Job{ID: s.nextID, Command: r.Command, Title: r.Title, Item: config.Item(p), Rule: r.Rule, Project: p.Name, Main: p.Main, Dir: p.Worktree, Cwd: r.Cwd,
-		Session: r.Session, Agent: r.Agent, State: Queued, Shell: r.Shell, CPU: r.CPU, RAMGB: r.RAMGB,
+		Session: r.Session, Agent: r.Agent, State: Queued, Shell: r.Shell, Quiet: r.Quiet, CPU: r.CPU, RAMGB: r.RAMGB,
 		Queued: time.Now(), lastSeen: time.Now(), req: r}
 	if r.First {
 		j.Priority = 1
@@ -560,6 +574,9 @@ func (s *Server) sample() {
 			j.vmCPU += time.Duration(j.vmCores * float64(gap))
 		}
 		s.measure(j, now)
+		if j.Quiet {
+			s.listen(j, now, false)
+		}
 		limit := s.cfg.RunLimitMinutes
 		if limit > 0 && j.req.Limit > 0 {
 			limit = j.req.Limit
@@ -592,7 +609,7 @@ func (s *Server) schedule() {
 		var running, queued []sched.Job
 		for _, j := range s.sorted() {
 			v := sched.Job{ID: j.ID, Project: j.Main, Dir: j.Dir, Rule: j.Rule, CPU: j.CPU, RAM: j.RAMGB,
-				UsedRAM: j.NowRAMGB, Priority: j.Priority, Held: j.Held, Docker: j.Docker, Queued: j.Queued}
+				UsedRAM: j.NowRAMGB, Priority: j.Priority, Held: j.Held, Quiet: j.Quiet, Docker: j.Docker, Queued: j.Queued}
 			if j.State == Running {
 				running = append(running, v)
 			} else if j.State == Queued {
@@ -611,7 +628,10 @@ func (s *Server) schedule() {
 		if s.cfg.Paused {
 			lim.Paused = "queue is paused"
 		}
-		id, why := sched.Next(time.Now(), lim, running, queued, s.last)
+		now := time.Now()
+		s.quietLimits(&lim, now)
+		id, why := sched.Next(now, lim, running, queued, s.last)
+		s.settle(why, now)
 		for _, j := range s.jobs {
 			j.Why = why[j.ID]
 		}
@@ -628,6 +648,9 @@ func (s *Server) start(j *Job) {
 	s.last[j.Main] = now
 	j.Slowed = s.budget.Focus
 	j.vmRAM, j.vmRate = s.vm.RAM, s.vmRate
+	if j.Quiet {
+		s.quietStart(j, now)
+	}
 	s.saveActive()
 	fail := func(err error) {
 		s.finish(j, 126, "buildq couldn't start it: "+err.Error())
@@ -683,6 +706,9 @@ func (s *Server) start(j *Job) {
 		code := cmd.ProcessState.ExitCode()
 		s.mu.Lock()
 		s.measure(j, time.Now())
+		if j.Quiet {
+			s.listen(j, time.Now(), true)
+		}
 		s.mu.Unlock()
 		g.Close() // ends leftovers such as build daemons
 		if script != "" {
@@ -850,6 +876,9 @@ func (s *Server) finish(j *Job, code int, note string) {
 		j.State = Failed
 	}
 	delete(s.jobs, j.ID)
+	if j.Quiet && !j.Started.IsZero() {
+		s.quietEnd(j)
+	}
 	s.record(j)
 	s.saveActive()
 	s.poke()

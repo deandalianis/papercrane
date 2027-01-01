@@ -39,6 +39,9 @@ This computer has buildq, the queue for builds and tests. Put these in front of 
 command when a skill says so (in PowerShell: $env:BUILDQ_FRESH=1; first):
   BUILDQ_FRESH=1   run it even if it already passed on the same code
   BUILDQ_FIRST=1   go ahead of the jobs that wait ({first} only)
+Put this in front of any command that measures speed, such as a benchmark or frame times:
+  BUILDQ_QUIET=1   run it alone, while nobody uses the PC. It may wait for hours, so run it
+                   in the background, and check at the end whether the PC was quiet enough
 See what runs and waits:
   "{buildq}" status
 """

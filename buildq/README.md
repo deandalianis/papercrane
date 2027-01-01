@@ -151,6 +151,25 @@ Agents can put these in front of a command:
 
 - `BUILDQ_FIRST=1` goes ahead of other waiting jobs, for example before a merge.
 - `BUILDQ_FRESH=1` runs a check even if it already passed on the same code.
+- `BUILDQ_QUIET=1` measures performance: see below.
+
+## Performance tests
+
+A speed test next to ten builds measures the builds. Put `BUILDQ_QUIET=1` in front of any
+command that measures speed (PowerShell: `$env:BUILDQ_QUIET=1;` first), or add `"quiet": true`
+to its rule. `cargo bench`, `go test -bench`, hyperfine and k6 are recognized by themselves.
+
+Such a run waits until you are away, lets the running builds end and then has the PC to
+itself, without a CPU cap or lowered priority. To run it at once, bump it or add `BUILDQ_FIRST=1`.
+Several of them run one after another. After 30 minutes the other jobs get a turn of 30
+minutes. It can wait for hours, so agents should start it in the background.
+
+At the end buildq says how much of the PC other programs used. Above 15% on average, or
+during a game, it says that the numbers can't be trusted. On NVIDIA cards it also tells if
+the graphics card was busy before the run. An old result is never shown again.
+
+Without detection of whether you are away (`away_minutes` 0, or not on Windows), quiet runs
+don't wait for it.
 
 ## Your own commands
 

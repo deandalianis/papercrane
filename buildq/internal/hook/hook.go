@@ -42,8 +42,9 @@ type decision struct {
 }
 
 // Words an agent can put in front of a command: BUILDQ_FRESH=1 runs a check
-// even if nothing has changed, and BUILDQ_FIRST=1 goes ahead of other jobs.
-var options = regexp.MustCompile(`(?i)(?:\$env:)?BUILDQ_(FRESH|FIRST)\s*=\s*["']?1["']?(?:\s*(?:;|&&)\s*|\s+)`)
+// even if nothing has changed, BUILDQ_FIRST=1 goes ahead of other jobs, and
+// BUILDQ_QUIET=1 runs alone because it measures performance.
+var options = regexp.MustCompile(`(?i)(?:\$env:)?BUILDQ_(FRESH|FIRST|QUIET)\s*=\s*["']?1["']?(?:\s*(?:;|&&)\s*|\s+)`)
 
 var lookCmd = regexp.MustCompile(`^(?:&\s*)?"([^"]+)"\s+(?:status|log\s+\d+)$`)
 var waitCmd = regexp.MustCompile(`^(?:&\s*)?"([^"]+)"\s+wait\s+(\d+)$`)
@@ -65,8 +66,12 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 
 	if m := waitCmd.FindStringSubmatch(strings.TrimSpace(cmd)); m != nil && config.Same(m[1], exe) {
 		// Waiting for a result is harmless, and may use the full time limit.
-		ev.Input["command"] = fmt.Sprintf("%s --hold %d", strings.TrimSpace(cmd), holdSeconds)
-		ev.Input["timeout"] = maxTimeoutMS
+		if bg, _ := ev.Input["run_in_background"].(bool); bg {
+			ev.Input["command"] = strings.TrimSpace(cmd) + " --hold 0"
+		} else {
+			ev.Input["command"] = fmt.Sprintf("%s --hold %d", strings.TrimSpace(cmd), holdSeconds)
+			ev.Input["timeout"] = maxTimeoutMS
+		}
 		send(output{Hook: &decision{Event: "PreToolUse", Decision: "allow", Reason: "waiting for a buildq job", Updated: ev.Input}})
 		return
 	}
@@ -86,13 +91,14 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 	if !cfg.AllProjects && len(cfg.Projects) == 0 {
 		return
 	}
-	first, fresh := false, false
+	first, fresh, quiet := false, false, false
 	for _, m := range options.FindAllStringSubmatch(cmd, -1) {
 		first = first || strings.EqualFold(m[1], "FIRST")
 		fresh = fresh || strings.EqualFold(m[1], "FRESH")
+		quiet = quiet || strings.EqualFold(m[1], "QUIET")
 	}
 	cmd = options.ReplaceAllString(cmd, "")
-	r, project, err := client.Classify(cfg, ev.Cwd, cmd, shell)
+	r, project, err := client.Classify(cfg, ev.Cwd, cmd, shell, quiet)
 	if !cfg.Enabled(project) {
 		return
 	}
@@ -116,7 +122,7 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 	rand.Read(b)
 	id := hex.EncodeToString(b)
 	t := client.Ticket{Command: r.Rest, Shell: shell, Rule: r.Rule, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share,
-		Limit: r.Limit, First: first,
+		Limit: r.Limit, First: first, Quiet: r.Quiet,
 		Reuse:      r.Reuse && !fresh && cfg.ReuseMinutes > 0,
 		HoldSecond: holdSeconds, Session: ev.Session, Agent: ev.Agent, Title: r.Title, Check: r.Check, Taps: r.Taps, Piped: r.Piped, Early: r.Early}
 	if bg, _ := ev.Input["run_in_background"].(bool); bg {
