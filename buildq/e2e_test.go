@@ -33,6 +33,8 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(run(os.Args[1:]))
 	}
+	// These tests may themselves run as a job. Inside one, nothing is queued.
+	os.Unsetenv("BUILDQ_JOB")
 	os.Exit(m.Run())
 }
 
