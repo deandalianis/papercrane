@@ -69,7 +69,7 @@ h3 { font: 600 17px/1.3 var(--head); margin: 16px 0 6px; } h3 small { color: var
 .line label { color: var(--soft); font-size: 14px; }
 .line input { display: block; } .line input, .line select { margin-top: 4px; font-size: 15px !important; }
 input:not([type=range]):not([type=checkbox]), select { font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; padding: 3px 8px; }
-input[type=number] { width: 84px; } input[type=time] { width: 116px; } #gameName, #search { width: min(300px, 80vw); }
+input[type=number] { width: 84px; } input[type=time] { width: 116px; } #appName, #search { width: min(300px, 80vw); }
 .tick { display: inline-flex; gap: 8px; align-items: center; } .tick input { accent-color: var(--frame); width: 17px; height: 17px; margin: 0; }
 /* A title with its question mark, and its controls at the far end of the same line. */
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 36px 0 8px; } .head h2 { margin: 0; } .head .tick { margin-left: auto; }
@@ -127,7 +127,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
 </head>
 <body>
 <main>
-  <header><h1>deanery</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#week">Week</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-controls="pauseMenu" aria-expanded="false">Pause</button><div id="pauseMenu" hidden><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button><div id="pauseOne"></div></div></div></header>
+  <header><h1>deanery</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#week">Week</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, using a demanding app, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-controls="pauseMenu" aria-expanded="false">Pause</button><div id="pauseMenu" hidden><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button><div id="pauseOne"></div></div></div></header>
   <div id="problem" hidden></div>
   <div id="jobsPage">
   <section id="totals" class="totals" aria-label="Reserved and used by running jobs">
@@ -138,7 +138,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
     <div class="chart"><div class="row"><strong>Running jobs in the budget</strong><span class="help" data-about="the chart">Each block is a running job: its width is the cores it reserves, its height the RAM. The solid part is what it uses right now. Each block starts where the last one ended, so the end of the stairs is the total. The red corner is the budget, and you can drag it. Other programs use the striped part.</span></div>
     <svg id="map" viewBox="0 0 800 430" role="img" aria-label="Running builds inside the CPU and RAM budget"></svg><div id="mapTip" aria-hidden="true" hidden></div></div>
     <div class="controls">
-      <div class="row state"><p id="why"></p><span class="help" id="whyHelp" data-about="this budget">.</span></div><button id="notGame" type="button" hidden>This is not a game</button>
+      <div class="row state"><p id="why"></p><span class="help" id="whyHelp" data-about="this budget">.</span></div><button id="notDemanding" type="button" hidden>This app is not demanding</button>
       <div class="field"><div class="row"><label for="cpu">CPU for all builds</label><span class="help" id="cpuHelp" data-about="the CPU limit">.</span></div><b id="cpuText"></b><input id="cpu" type="range" min="1" step="1"></div>
       <div class="field"><div class="row"><label for="ram">RAM for all builds</label><span class="help" id="ramHelp" data-about="the RAM limit">.</span></div><b id="ramText"></b><input id="ram" type="range" min="1" step="1"></div>
       <div class="field"><div class="row"><label for="free">Always leave free</label><span class="help" data-about="RAM to leave free">No new build starts if it would probably leave less RAM than this for your other programs. Even if all builds need the most at once, three quarters of it stay free, unless a build takes more than it reserved.</span></div><b id="freeText"></b><input id="free" type="range" min="0" step="1"></div>
@@ -169,14 +169,14 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <div id="weekTestsBox"><h2>Tests that failed more than once</h2><div id="weekTests" class="wide"></div></div>
   </div>
   <div id="settingsPage" hidden>
-  <div class="head"><h2>Budgets in auto mode</h2><span class="help" data-about="being away">You're away once the PC is locked or nobody has touched it for a while. A full-screen film or a game in front counts as you being here. The first key press or mouse movement ends being away.</span></div>
+  <div class="head"><h2>Budgets in auto mode</h2><span class="help" data-about="being away">You're away once the PC is locked or nobody has touched it for a while. A full-screen film or a demanding app in front counts as you being here. The first key press or mouse movement ends being away.</span></div>
   <form id="budgets">
     <div class="wide"><table><thead><tr><th scope="col">When</th><th scope="col">Cores</th><th scope="col">RAM in GB</th><th scope="col">Always leave free, in GB</th></tr></thead><tbody id="budgetRows"></tbody></table></div>
     <div class="line"><label>Minutes without input until you're away, 0 for never <input name="away_minutes" type="number" min="0" step="1" required></label><button>Save budgets</button></div>
   </form>
-  <div class="set"><label class="tick"><input id="games" type="checkbox"> Recognize games automatically</label><span class="help" data-about="games">Uses the list of games that Windows keeps. While you play, builds move to the last few cores and give way to everything else.</span></div>
-  <div id="gameList"></div>
-  <form id="addGame" class="line"><label>Something else counts as a game too <input id="gameName" list="open" placeholder="game.exe" autocomplete="off" required></label><datalist id="open"></datalist><button>Add</button></form>
+  <div class="set"><label class="tick"><input id="demanding" type="checkbox"> Recognize demanding apps automatically</label><span class="help" data-about="demanding apps">Some apps need the PC for themselves, such as 3D, video or CAD programs. While one runs, builds move to the last few cores and give way to everything else. Windows itself knows many full-screen 3D programs. Add your other ones below.</span></div>
+  <div id="appList"></div>
+  <form id="addApp" class="line"><label>Another demanding app <input id="appName" list="open" placeholder="blender.exe" autocomplete="off" required></label><datalist id="open"></datalist><button>Add</button></form>
   <h2>Projects</h2>
   <div class="set"><label class="tick"><input id="allProjects" type="checkbox"> Manage all projects</label><span class="help" data-about="managed projects">Builds and tests of a managed project go through the queue. Turn this off to choose projects one by one.</span></div>
   <div id="projects" class="wide"></div>
@@ -184,6 +184,14 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <div class="set"><label class="tick"><input id="startup" type="checkbox"> Start deanery when I sign in to Windows</label><span class="help" data-about="starting with Windows">Without this, deanery starts with the first build. With it, this page works right after you sign in.</span></div></div>
   <div id="notifyBox" hidden><h2>Notifications</h2>
   <div class="set"><label class="pick">Tell me about <select id="notify"><option value="">nothing</option><option value="mine">failed builds I start myself</option><option value="all">all failed builds</option></select></label><span class="help" data-about="notifications">Your browser shows them while this page is open, also in a tab in the background. Builds you start yourself are the ones that don't come from a chat. This choice counts for this browser only.</span></div></div>
+  <div class="head"><h2>Claude sessions</h2><span class="help" data-about="Claude sessions">For projects that use the deanery plugin. Every work item is rated easy, medium or hard. Its session and its code reviewer get the model and effort chosen here. New sessions use a change at once, running ones keep what they have. A project can choose its own in AGENTS.md.</span></div>
+  <div class="wide"><table><thead><tr><th scope="col">Work items</th><th scope="col">Model</th><th scope="col">Effort</th></tr></thead><tbody id="levels"></tbody></table></div>
+  <div class="set"><label class="pick">Most items at once in a project <select id="items"><option value="0">no limit</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option>15</option><option>20</option></select></label><span class="help" data-about="items at once">A chat that coordinates a project starts no more sessions than this. Without a limit it judges by what the items would change.</span></div>
+  <div class="set"><button id="levelDefaults" type="button">Use the defaults</button></div>
+  <h2>Builds</h2>
+  <div class="set"><label class="pick">Most builds at once <select id="maxJobs"><option value="0">no limit</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option>15</option><option>20</option></select></label><span class="help" data-about="builds at once">The budgets of cores and RAM already decide how many builds fit. Set a limit only if you want fewer.</span></div>
+  <h2>Local agents</h2>
+  <div class="set"><label class="pick">Agents at the same time <select id="agents"><option value="0">none</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label><span class="help" data-about="local agents">A chat can hand a piece of coding to an agent on Strata, a model server on this PC. Use more than one only if your model can answer several at once. Without Strata this changes nothing.</span></div>
   <h2>Repeated checks</h2>
   <div class="set"><label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label><span id="saved"></span></div>
   </div>
@@ -363,14 +371,14 @@ function drawControls() {
   }
   const f = state.budget, auto = ' The sliders below change this budget. The others are under Settings.';
   const [title, about] = {
-    normal: [state.config.mode === 'auto' && state.config.away_minutes ? "You're here: normal budget" : 'Normal budget', 'This budget applies while you use the PC and no game runs.' + auto],
+    normal: [state.config.mode === 'auto' && state.config.away_minutes ? "You're here: normal budget" : 'Normal budget', 'This budget applies while you use the PC and no demanding app runs.' + auto],
     away: ["You're away: away budget", "Builds may use this much until you're back." + auto],
     manual: ['Manual budget', 'This budget stays as it is until you go back to auto.'],
-  }[f.kind] || [`Stepping aside for ${f.name}`, `This budget applies while the game runs${f.hold ? ', and nothing new starts' : ''}.` + auto];
+  }[f.kind] || [`Stepping aside for ${f.name}`, `This budget applies while that app runs${f.hold ? ', and nothing new starts' : ''}.` + auto];
   $('why').textContent = title + (f.hold ? ', nothing new starts' : '');
   $('state').textContent = $('why').textContent;
   explain('whyHelp', about);
-  $('notGame').hidden = f.kind !== 'gaming' || f.name === 'a full-screen game';
+  $('notDemanding').hidden = f.kind !== 'demanding' || f.name === 'a full-screen app';
   explain('cpuHelp', 'All running builds together stay within this.' + (state.cap_works ? ' A change applies at once, also to builds that already run.' : ''));
   explain('ramTotalHelp', 'Reserved is the most RAM deanery expects running jobs to need. Used is what they take right now. ' + (state.config.hard_ram_limit ? 'Because the limit is strict, all of it counts.' : 'Running jobs rarely all need the most at once, so deanery counts four fifths of what they haven\'t used yet. Reserved can therefore pass the budget a little.'));
   explain('ramHelp', 'New builds wait until they fit. ' + (state.config.hard_ram_limit ? 'The limit is strict: builds that go over it fail.' : 'A lower limit never stops a build that already runs.'));
@@ -426,6 +434,15 @@ function turn(j, first) {
   return e;
 }
 
+const MODELS = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']];
+const EFFORTS = [['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'extra high'], ['max', 'maximum']];
+// Show a number in a list, also one that only the settings file can have.
+const choose = (list, n) => {
+  if (![...list.options].some((o) => o.value === String(n))) list.append(el('option', { value: n, textContent: n }));
+  list.value = n;
+};
+// What a job has to do with a local agent, if anything.
+const kind = (j) => j.strata ? 'agent on Strata, ' : j.parent ? `for the agent in job ${j.parent}, ` : '';
 function jobRow(j, shared, grouped) {
   const now = Date.now(), run = j.state === 'running', acts = el('div', { className: 'acts' });
   const add = (text, path, key) => { const b = el('button', { textContent: text }); b.dataset.key = key || path; b.onclick = () => act(`/api/jobs/${j.id}/${path}`); acts.append(b); };
@@ -433,12 +450,12 @@ function jobRow(j, shared, grouped) {
   let detail;
   if (run) {
     const b = el('button', { textContent: 'Log' }); b.dataset.key = 'log'; b.onclick = () => openLog(j); acts.append(b);
-    detail = `${where}${j.quiet ? 'measures performance, so it runs alone, ' : ''}running for ${span(now - new Date(j.started))}${j.ends_in ? `, about ${about(j.ends_in)} left` : ''}`;
+    detail = `${where}${kind(j)}${j.quiet ? 'measures performance, so it runs alone, ' : ''}running for ${span(now - new Date(j.started))}${j.ends_in ? `, about ${about(j.ends_in)} left` : ''}`;
   } else {
     add('Run next', 'bump');
     if (j.parked) { acts.lastChild.disabled = true; acts.lastChild.title = 'Resume the project first'; }
     add(j.held ? 'Release' : 'Hold', j.held ? 'release' : 'hold', 'hold');
-    detail = `${where}waiting ${span(now - new Date(j.queued))}${j.why && j.why === shared ? '' : ': ' + (j.why || 'starting')}`;
+    detail = `${where}${kind(j)}waiting ${span(now - new Date(j.queued))}${j.why && j.why === shared ? '' : ': ' + (j.why || 'starting')}`;
   }
   if (run) { const b = el('button', { textContent: 'Cancel' }); b.dataset.key = 'cancel'; b.onclick = () => askCancel(j); acts.append(b); } else add('Cancel', 'cancel');
   const row = el('div', { className: 'job' }, el('i', { style: { background: color(j.main) } }), el('div', { className: 'id', textContent: j.id }),
@@ -497,7 +514,7 @@ let asked = null;
 function askCancel(j) {
   asked = j;
   $('askTitle').textContent = `Cancel job ${j.id}?`;
-  $('askText').textContent = `${jobName(j)} has run for ${span(Date.now() - new Date(j.started))}. That work is lost.`;
+  $('askText').textContent = `${jobName(j)} has run for ${span(Date.now() - new Date(j.started))}. ${j.strata ? 'The files it changed stay as they are.' : 'That work is lost.'}`;
   $('ask').showModal(); $('keep').focus();
 }
 $('keep').onclick = () => $('ask').close();
@@ -622,55 +639,73 @@ $('search').oninput = $('result').onchange = $('project').onchange = () => { if 
 
 let settingsKey = '', startupBusy = false;
 function drawSettings() {
-  const c = state.config, busy = document.activeElement && document.activeElement.closest('#budgets, #addGame');
-  const key = JSON.stringify([c.mode, c.cpu, c.ram_gb, c.min_free_ram_gb, c.gaming, c.away, c.away_minutes, c.detect_games, c.games, c.not_games, c.reuse_minutes, c.all_projects]);
+  const c = state.config, busy = document.activeElement && document.activeElement.closest('#budgets, #addApp');
+  const key = JSON.stringify([c.mode, c.cpu, c.ram_gb, c.min_free_ram_gb, c.demanding, c.away, c.away_minutes, c.detect_demanding, c.demanding_apps, c.not_demanding_apps, c.reuse_minutes, c.agents, c.max_jobs, c.workflow, c.all_projects]);
   const n = state.saved.count;
-  $('version').textContent = 'deanery ' + state.version;
+  $('version').textContent = 'deanery ' + state.version + ', free software under the GPL 3.0. ';
+  $('version').append(el('a', { href: 'https://github.com/deandalianis/deanery', textContent: 'Help and source code', target: '_blank', rel: 'noreferrer' }));
   $('startupBox').hidden = !state.startup;
   if (!startupBusy) $('startup').checked = state.startup === 'on';
   $('saved').textContent = n ? `${n} ${n === 1 ? 'run' : 'runs'} skipped so far, saving ${span(state.saved.time / 1e6)}.` : '';
   if (key === settingsKey || busy) return;
   settingsKey = key;
   $('mode').value = c.mode;
-  $('budgetRows').replaceChildren(...[['normal', 'You use the PC', c, 1], ['gaming', 'You play a game', c.gaming, 0], ['away', "You're away", c.away, 1]].map(([name, text, v, least]) =>
+  $('budgetRows').replaceChildren(...[['normal', 'You use the PC', c, 1], ['demanding', 'You use a demanding app', c.demanding, 0], ['away', "You're away", c.away, 1]].map(([name, text, v, least]) =>
     el('tr', {}, el('th', { scope: 'row', textContent: text }), ...[['cpu', 'cores', least], ['ram_gb', 'GB of RAM', 1], ['min_free_ram_gb', 'GB left free', 0]].map(([k, what, min]) => {
       const i = el('input', { type: 'number', name: name + '.' + k, min, step: 1, required: true, value: v[k] });
       i.setAttribute('aria-label', `${text}: ${what}`);
       return el('td', {}, i);
     }))));
   $('budgets').elements.away_minutes.value = c.away_minutes;
-  const game = (n, text, label, q) => {
+  const app = (n, text, label, q) => {
     const b = el('button', { type: 'button', textContent: label });
     b.onclick = () => { b.blur(); act('/api/settings', q); };
     return el('div', { className: 'program' }, el('div', {}, n, el('small', { textContent: text })), b);
   };
-  $('gameList').replaceChildren(...(c.games || []).map((n) => game(n, 'Counts as a game', 'Remove', { not_game: n })),
-    ...(c.not_games || []).map((n) => game(n, "Doesn't count as a game", 'Count it again', { is_game: n })));
-  $('games').checked = c.detect_games;
+  $('appList').replaceChildren(...(c.demanding_apps || []).map((n) => app(n, 'Demanding', 'Remove', { not_demanding: n })),
+    ...(c.not_demanding_apps || []).map((n) => app(n, 'Not demanding', 'Count it again', { is_demanding: n })));
+  $('demanding').checked = c.detect_demanding;
   $('allProjects').checked = c.all_projects;
   $('reuse').checked = c.reuse_minutes > 0;
+  choose($('agents'), c.agents);
+  choose($('maxJobs'), c.max_jobs);
+  choose($('items'), c.workflow.items);
+  $('levels').replaceChildren(...['easy', 'medium', 'hard'].map((level) => {
+    const pick = (what, options) => {
+      const s = el('select', {}, ...options.map(([value, textContent]) => el('option', { value, textContent })));
+      s.setAttribute('aria-label', `${what} for ${level} items`);
+      s.value = c.workflow[level][what];
+      s.onchange = () => { s.blur(); act('/api/settings', { workflow: { ...c.workflow, [level]: { ...c.workflow[level], [what]: s.value } } }); };
+      return el('td', {}, s);
+    };
+    return el('tr', {}, el('td', { textContent: level[0].toUpperCase() + level.slice(1) }), pick('model', MODELS), pick('effort', EFFORTS));
+  }));
 }
 $('budgets').addEventListener('submit', (e) => {
   e.preventDefault();
-  const q = { normal: {}, gaming: {}, away: {} };
+  const q = { normal: {}, demanding: {}, away: {} };
   for (const [k, v] of new FormData($('budgets'))) { const [name, field] = k.split('.'); field ? (q[name][field] = Number(v)) : (q[name] = Number(v)); }
   document.activeElement.blur(); settingsKey = '';
   act('/api/settings', q);
 });
-$('addGame').addEventListener('submit', (e) => {
+$('addApp').addEventListener('submit', (e) => {
   e.preventDefault();
-  const is_game = $('gameName').value.trim();
-  $('gameName').value = ''; document.activeElement.blur();
-  act('/api/settings', { is_game });
+  const is_demanding = $('appName').value.trim();
+  $('appName').value = ''; document.activeElement.blur();
+  act('/api/settings', { is_demanding });
 });
-$('gameName').addEventListener('focus', async () => {
+$('appName').addEventListener('focus', async () => {
   const r = await fetch('/api/programs');
   if (r.ok) $('open').replaceChildren(...(await r.json()).map((p) => el('option', { value: p.name, textContent: p.title })));
 });
 $('mode').onchange = () => { $('mode').blur(); act('/api/settings', { mode: $('mode').value }); };
-$('notGame').onclick = () => { $('notGame').blur(); act('/api/settings', { not_game: state.budget.name }); };
-$('games').onchange = () => act('/api/settings', { detect_games: $('games').checked });
+$('notDemanding').onclick = () => { $('notDemanding').blur(); act('/api/settings', { not_demanding: state.budget.name }); };
+$('demanding').onchange = () => act('/api/settings', { detect_demanding: $('demanding').checked });
 $('allProjects').onchange = () => act('/api/settings', { all_projects: $('allProjects').checked });
+$('maxJobs').onchange = () => { $('maxJobs').blur(); act('/api/settings', { max_jobs: Number($('maxJobs').value) }); };
+$('items').onchange = () => { $('items').blur(); act('/api/settings', { workflow: { ...state.config.workflow, items: Number($('items').value) } }); };
+$('levelDefaults').onclick = () => act('/api/settings', { workflow: { easy: { model: 'sonnet', effort: 'medium' }, medium: { model: 'sonnet', effort: 'medium' }, hard: { model: 'opus', effort: 'high' }, items: 0 } });
+$('agents').onchange = () => { $('agents').blur(); act('/api/settings', { agents: Number($('agents').value) }); };
 $('reuse').onchange = () => act('/api/settings', { reuse_minutes: $('reuse').checked ? 120 : 0 });
 
 let logFrom = null, logShown = null;

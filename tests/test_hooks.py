@@ -20,8 +20,8 @@ AGENTS = """# Guide
 
 ## Workflow settings
 
-- Owner: Dean
-- Plane project: PAPERPLANE
+- Owner: Sam
+- Plane project: SHOP
 - Test command: `python tools/run_tests.py`
 - No-test-run files: `*.md`
 
@@ -45,19 +45,19 @@ class SettingsTest(unittest.TestCase):
 
     def test_reads_settings_and_strips_backticks(self):
         settings = parse_settings(AGENTS)
-        self.assertEqual(settings["Owner"], "Dean")
-        self.assertEqual(settings["Plane project"], "PAPERPLANE")
+        self.assertEqual(settings["Owner"], "Sam")
+        self.assertEqual(settings["Plane project"], "SHOP")
         self.assertEqual(settings["Test command"], "python tools/run_tests.py")
         self.assertNotIn("Not a setting", settings)
 
     def test_markup_notes_and_any_heading(self):
         settings = parse_settings(
-            "## Workflow settings\n- **Plane project:** PAPERPLANE (main project)\n"
-            "- Owner: **Dean**\n- __Test command__: `*.md`\n### Notes\n- Later: x\n"
+            "## Workflow settings\n- **Plane project:** SHOP (main project)\n"
+            "- Owner: **Sam**\n- __Test command__: `*.md`\n### Notes\n- Later: x\n"
         )
-        self.assertEqual(settings["Plane project"], "PAPERPLANE (main project)")
-        self.assertEqual(plane_key(settings), "PAPERPLANE")
-        self.assertEqual(settings["Owner"], "Dean")
+        self.assertEqual(settings["Plane project"], "SHOP (main project)")
+        self.assertEqual(plane_key(settings), "SHOP")
+        self.assertEqual(settings["Owner"], "Sam")
         self.assertEqual(settings["Test command"], "*.md")
         self.assertNotIn("Later", settings)
 
@@ -79,7 +79,7 @@ class SettingsTest(unittest.TestCase):
 
 class GuardTest(unittest.TestCase):
     def refused(self, command):
-        return check(command, "PAPERPLANE") is not None
+        return check(command, "SHOP") is not None
 
     def test_refuses_forbidden_commands(self):
         for command in [
@@ -92,13 +92,13 @@ class GuardTest(unittest.TestCase):
             "git push origin +HEAD:main",
             "git branch -D feature-x",
             "git branch -D main",
-            "git branch -D paperplane-1-x other",
+            "git branch -D shop-1-x other",
             "git branch -d --force feature-x",
             "git -C \"D:/a b\" stash",
             'git commit -m "Add a thing"',
             "git commit -am 'Fix it'",
             'git commit -m"Add a thing"',
-            'git commit -m "Bad subject" -m "Refs [PAPERPLANE-2]"',
+            'git commit -m "Bad subject" -m "Refs [SHOP-2]"',
             "git commit -m @'\nAdd a thing\n'@",
             "git --no-pager stash",
             '"C:/Program Files/Git/cmd/git.exe" stash',
@@ -114,27 +114,27 @@ class GuardTest(unittest.TestCase):
         for command in [
             "git stash list",
             "git push origin HEAD:main",
-            "git push -u origin paperplane-1-x",
-            "git branch -d paperplane-1-x",
-            "git branch -u origin/main paperplane-1-x",
+            "git push -u origin shop-1-x",
+            "git branch -d shop-1-x",
+            "git branch -u origin/main shop-1-x",
             "git worktree remove ../shop-1",
             "git worktree remove --force ../shop-1",
             "git worktree remove -f -f ../shop-1",
-            "git branch -D paperplane-1-x",
-            "git branch -D PAPERPLANE-12-wash paperplane-13",
-            "git branch -d --force paperplane-1-x",
-            'git commit -m "[PAPERPLANE-12] Add a thing"',
-            "git commit -m \"$(cat <<'EOF'\n[PAPERPLANE-12] Add a thing\n\nBody\nEOF\n)\"",
+            "git branch -D shop-1-x",
+            "git branch -D SHOP-12-cart shop-13",
+            "git branch -d --force shop-1-x",
+            'git commit -m "[SHOP-12] Add a thing"',
+            "git commit -m \"$(cat <<'EOF'\n[SHOP-12] Add a thing\n\nBody\nEOF\n)\"",
             "git commit --amend --no-edit",
             "git commit -F msg.txt",
             "git status && python -m unittest",
             "git log --oneline",
             'grep -n "never use git stash" AGENTS.md',
             "echo use git push --force never",
-            'git commit -m "[PAPERPLANE-1] Fix push; git stash removed"',
-            "git commit -m @'\n[PAPERPLANE-3] Add a thing\n\nBody\n'@",
+            'git commit -m "[SHOP-1] Fix push; git stash removed"',
+            "git commit -m @'\n[SHOP-3] Add a thing\n\nBody\n'@",
             "cat > notes.md <<'EOF'\ngit stash\ngit push --force\nEOF\ngit status",
-            "git push origin --delete paperplane-1-x",
+            "git push origin --delete shop-1-x",
         ]:
             with self.subTest(command=command):
                 self.assertFalse(self.refused(command))
@@ -177,7 +177,7 @@ class GuardTest(unittest.TestCase):
             'cmd /c echo "git stash"',
             "xargs echo git stash",
             "git -c core.pager=cat log",
-            "git branch -f paperplane-1-x main",
+            "git branch -f shop-1-x main",
             "git commit --fixup HEAD",
         ]:
             with self.subTest(command=command):
@@ -200,12 +200,12 @@ class GuardTest(unittest.TestCase):
     def test_commit_message_from_heredoc_or_file(self):
         self.assertTrue(self.refused("git commit -F - <<'EOF'\nAdd a thing\nEOF"))
         self.assertTrue(self.refused("git commit --file=- <<EOF\n\nAdd\nEOF\ngit status"))
-        self.assertFalse(self.refused("git commit -F - <<'EOF'\n[PAPERPLANE-1] x\n\nBody\nEOF"))
-        files = {"good.txt": "\n[PAPERPLANE-2] Add\n", "bad.txt": "Add\n"}
+        self.assertFalse(self.refused("git commit -F - <<'EOF'\n[SHOP-1] x\n\nBody\nEOF"))
+        files = {"good.txt": "\n[SHOP-2] Add\n", "bad.txt": "Add\n"}
         read = lambda _folder, path: files.get(path)  # noqa: E731
-        self.assertIsNotNone(check("git commit -F bad.txt", "PAPERPLANE", read_file=read))
-        self.assertIsNone(check("git commit -F good.txt", "PAPERPLANE", read_file=read))
-        self.assertIsNone(check("git commit -F missing.txt", "PAPERPLANE", read_file=read))
+        self.assertIsNotNone(check("git commit -F bad.txt", "SHOP", read_file=read))
+        self.assertIsNone(check("git commit -F good.txt", "SHOP", read_file=read))
+        self.assertIsNone(check("git commit -F missing.txt", "SHOP", read_file=read))
 
     def test_discarding_changes_refused_only_in_the_main_folder(self):
         commands = [
@@ -219,18 +219,18 @@ class GuardTest(unittest.TestCase):
         ]
         for command in commands:
             with self.subTest(command=command):
-                self.assertIsNotNone(check(command, "PAPERPLANE", lambda _f: True))
-                self.assertIsNone(check(command, "PAPERPLANE", lambda _f: False))
+                self.assertIsNotNone(check(command, "SHOP", lambda _f: True))
+                self.assertIsNone(check(command, "SHOP", lambda _f: False))
         for command in ["git clean -fn", "git restore --staged .", "git reset --soft HEAD~1",
                         "git checkout main"]:
             with self.subTest(command=command):
-                self.assertIsNone(check(command, "PAPERPLANE", lambda _f: True))
+                self.assertIsNone(check(command, "SHOP", lambda _f: True))
 
     def test_no_key_skips_the_commit_check(self):
         self.assertIsNone(check('git commit -m "Add"', ""))
 
     def test_dash_c_uses_that_repositorys_settings(self):
-        keys = {None: "PAPERPLANE", "../other": None}
+        keys = {None: "SHOP", "../other": None}
         key_for = keys.get
         self.assertIsNone(check('git -C ../other commit -m "Add"', key_for))
         self.assertIsNone(check("git -C ../other stash", key_for))
@@ -241,7 +241,7 @@ class IntegrationBranchGuardTest(unittest.TestCase):
     """A project whose agents merge into develop; main changes only by the owner."""
 
     def reason(self, command, integration="develop"):
-        return check(command, "PAPERPLANE", integration_for=integration)
+        return check(command, "SHOP", integration_for=integration)
 
     def test_refuses_pushes_that_update_main(self):
         for command in [
@@ -300,16 +300,16 @@ class IntegrationBranchGuardTest(unittest.TestCase):
         for command in [
             "git push origin HEAD:develop",
             "git push origin HEAD:refs/heads/develop",
-            "git push origin paperplane-12-map",
+            "git push origin shop-12-map",
             "git push -u origin HEAD",
-            "git push origin --delete paperplane-12-map",
+            "git push origin --delete shop-12-map",
             "git fetch origin main",
             "git rebase origin/develop",
             "git checkout main",
-            "git branch -u origin/develop paperplane-12-map",
-            "git branch -d paperplane-12-map",
-            "git branch -D paperplane-12-map",
-            "git worktree add -b paperplane-12-map ../x-12 origin/develop",
+            "git branch -u origin/develop shop-12-map",
+            "git branch -d shop-12-map",
+            "git branch -D shop-12-map",
+            "git worktree add -b shop-12-map ../x-12 origin/develop",
         ]:
             with self.subTest(command=command):
                 self.assertIsNone(self.reason(command))
@@ -365,7 +365,7 @@ class HookProcessTest(unittest.TestCase):
 
     def test_guard_survives_agents_md_that_is_not_utf8(self):
         with open(os.path.join(self.folder, "AGENTS.md"), "wb") as handle:
-            handle.write(b"\xef\xbb\xbf" + AGENTS.replace("Dean", "D\u00e9an").encode("cp1252"))
+            handle.write(b"\xef\xbb\xbf" + AGENTS.replace("Sam", "S\u00e4m").encode("cp1252"))
         self.assertEqual(self.guard("git stash").returncode, 2)
 
     def test_dash_c_folder_in_git_bash_form_and_unknown_folder(self):
@@ -400,8 +400,8 @@ class HookProcessTest(unittest.TestCase):
         self.assertEqual(self.run_hook("session_start.py", event).stdout, "")
         self.write_agents(AGENTS)
         out = self.run_hook("session_start.py", event).stdout
-        self.assertIn("[PAPERPLANE-<number>]", out)
-        self.assertIn("Owner: Dean", out)
+        self.assertIn("[SHOP-<number>]", out)
+        self.assertIn("Owner: Sam", out)
         self.assertNotIn("lack", out)
 
     def test_guard_reads_the_integration_branch_setting(self):
@@ -418,6 +418,9 @@ class HookProcessTest(unittest.TestCase):
         self.write_agents(AGENTS)
         out = self.run_hook("session_start.py", {"cwd": self.folder}).stdout
         self.assertIn("exit code 75", out)
+        self.assertIn(os.path.join(HOOKS, "work_choices.py"), out)
+        self.assertIn("`model: haiku`", out)
+        self.assertIn("don't raise it before the work starts", out)
         self.assertIn("Don't start it again", out)
 
     def test_session_start_explains_deanery_only_where_it_is_installed(self):
@@ -463,30 +466,40 @@ class HookProcessTest(unittest.TestCase):
         self.assertIn("don't push to main", out)
 
     def test_session_start_names_missing_settings(self):
-        self.write_agents("## Workflow settings\n\n- Owner: Dean\n")
+        self.write_agents("## Workflow settings\n\n- Owner: Sam\n")
         out = self.run_hook("session_start.py", {"cwd": self.folder}).stdout
         self.assertIn("lack: Plane project, Test command", out)
 
     def test_session_start_names_strata_only_when_on(self):
         event = {"cwd": self.folder}
+        local = tempfile.mkdtemp()
+        program = os.path.join(local, "deanery", "bin", "deanery.exe")
+        os.makedirs(os.path.dirname(program))
+        here = mock.patch.dict(os.environ, {"LOCALAPPDATA": local, "PATH": ""})
+        here.start()
+        self.addCleanup(here.stop)
+        self.write_agents(AGENTS.replace("- No-test-run", "- Strata delegation: smart\n- No-test-run"))
+        self.assertIn("isn't installed here", self.run_hook("session_start.py", event).stdout)
+        open(program, "w").close()
+        runner = '"%s" agent check | run' % program.replace("\\", "/")
         self.write_agents(AGENTS)
-        self.assertNotIn("strata_run.py", self.run_hook("session_start.py", event).stdout)
+        self.assertNotIn(runner, self.run_hook("session_start.py", event).stdout)
         self.write_agents(AGENTS.replace("- No-test-run", "- Strata delegation: smart\n- No-test-run"))
         out = self.run_hook("session_start.py", event).stdout
         self.assertIn("Strata delegation: smart", out)
         self.assertIn("delegate-to-strata", out)
-        self.assertIn(os.path.join(HOOKS, "strata_run.py"), out)
-        self.assertNotIn("--allow-command", out)
+        self.assertIn(runner, out)
+        self.assertNotIn("--allow:", out)
         self.write_agents(AGENTS.replace(
             "- No-test-run",
             "- Strata delegation: smart\n- Strata commands: `npm run lint`\n- No-test-run"))
         out = self.run_hook("session_start.py", event).stdout
-        self.assertIn('Pass each Strata command as --allow-command: "npm run lint"', out)
+        self.assertIn('Pass each Strata command as --allow: "npm run lint"', out)
         self.write_agents(AGENTS.replace("- No-test-run", "- Strata delegation: always\n- No-test-run"))
         out = self.run_hook("session_start.py", event).stdout
         self.assertIn("Strata delegation: off", out)
         self.assertIn("not a known value", out)
-        self.assertNotIn("strata_run.py", out)
+        self.assertNotIn(runner, out)
 
 
 if __name__ == "__main__":

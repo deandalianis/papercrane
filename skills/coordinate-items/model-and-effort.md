@@ -16,30 +16,43 @@ rating you chose and why when you start it.
 | --- | --- |
 | easy | Changes only `.md` files; a fix in one place whose cause is already known; a rename, a setting, a text or data change; a clear spec that needs no design choice. |
 | medium | A feature or fix across a few files with a clear design; new tests for it; a bug whose cause still has to be found but lies in one area. |
-| hard | Design choices left open; changes across many parts of the code; concurrency, persistence, migrations, security or performance; a bug whose cause is unknown and may be anywhere; any item an earlier attempt failed at. |
+| hard | Design choices left open; changes across many parts of the code; concurrency, persistence, migrations, security or performance; a bug whose cause is unknown and may be anywhere; any item that failed two rounds ("Change course"). |
 
-When in doubt between two ratings, take the higher one.
+When in doubt between two ratings, take the lower one: "Change course" raises an item that
+turns out harder, and a strong model on every doubtful item costs far more.
+
+An item isn't hard because it touches money, sign-in, rights or private data. Those need a
+stronger *reviewer* (see below), not a stronger writer. It is hard when something in the
+"hard" row is true of it.
+
+The rating in the item decides. A coordinator doesn't raise it before the work starts. If you
+think it is wrong, tell the owner in one line and go by the owner's answer.
 
 ## Pick the model and effort
 
-| Who | easy | medium | hard |
-| --- | --- | --- | --- |
-| Item session (`coordinate-items`) | Sonnet, `medium` | Sonnet, `medium` | Opus, `high` |
-| Code reviewer (`review-work`) | Sonnet, `medium` | Sonnet, `medium` | Opus, `high` |
-| Review after a rebase | Sonnet, `low` | Sonnet, `medium` | Opus, `medium` |
-| Merge train (`merge-train`), by the hardest item in it | Sonnet, `medium` | Sonnet, `medium` | Opus, `medium` |
-| Read-only helper (searching, listing, summarising files) | Haiku, `low` | Haiku, `low` | Sonnet, `low` |
+The owner chooses these on the Settings page of the queue, or for one project in its
+AGENTS.md. Run this from the project's folder just before you start a session or an agent
+(the session rules show the full path), and take the row of whom you start and the column
+of the item's difficulty:
 
-- `high` is for hard items only: below that it costs more without better results, and
-  "Change course" raises a session that struggles. Never go below `medium` for an
-  item session, which has a lot of process to follow.
-- Use `xhigh` or `max` effort only when the owner asks for it.
+```
+python "<plugin>/hooks/work_choices.py"
+```
+
+"Merge train" goes by the hardest item in it. A "Read-only helper" searches, lists or
+summarises files. The last line says how many items may run at once.
+
+- Without other choices, easy and medium items get Sonnet at `medium` and hard ones Opus at
+  `high`. More effort on an easier item costs more without better results, and "Change
+  course" raises a session that struggles.
+- Go above the table only when the owner asks for it, or for a reviewer: changes to money,
+  sign-in, rights or private data get the reviewer of the "hard" column, whatever the rating.
 - **Item sessions** (`mcp__ccd_session__start_session`, "fresh" context): pass
   `effort`, and pass `model` only as an id the app offers (read your own session's
   `model` with `mcp__ccd_session_mgmt__get_session`, and take the Sonnet or Haiku id
   of the same generation; if a start refuses the id, start without `model` and lower
-  it afterwards with `mcp__ccd_session_mgmt__set_session_model`). For a hard item,
-  leave `model` out so the session inherits yours.
+  it afterwards with `mcp__ccd_session_mgmt__set_session_model`). If the
+  table names the model you run on yourself, leave `model` out so the session inherits yours.
 - A session cannot get a stronger model or a higher effort than the coordinator's.
   Before starting items, check your own model and effort. If you run on less than
   the hardest item you will start needs (for example Sonnet with a hard item), tell
@@ -48,12 +61,23 @@ When in doubt between two ratings, take the higher one.
 
 ## Change course
 
-- If an item turns out harder than its rating (its session reports repeated test
-  failures it cannot explain, a design question it cannot settle, or a failed review),
-  the session corrects the **Difficulty** line (that line only), comments on why and
-  ends its turn with a "Rating raised" status. The coordinator then raises the session's model or effort
-  (`mcp__ccd_session_mgmt__set_session_model`, `mcp__ccd_session_mgmt__set_session_effort`)
-  up to its own, and asks the owner for anything above that.
-- Never lower a session's model or effort while it works on an item.
-- A reviewer that finds serious problems on an item rated easy or medium: raise the
-  rating one step and run the next review at the new rating.
+A failed round is a review that finds serious problems, or tests that still fail after the
+session's own fixes and that it can't explain. An item rated easy or medium goes up in two
+steps, never at once to the model of a hard one:
+
+1. **After the first failed round** the rating and the model stay. Only the effort goes up, to
+   `high`. The same session fixes the findings, and the fixes are reviewed again with the same
+   reviewer as before.
+2. **After the second failed round** the item is hard. The session corrects the
+   **Difficulty** line (that line only), comments on what failed twice, and gets the model and
+   effort of the "hard" column.
+
+- The session reports each step with a "Rating raised" status that names the round: "Rating raised
+  on SHOP-90: first failed round, needs high effort." The coordinator then sets the effort or the model
+  (`mcp__ccd_session_mgmt__set_session_effort`, `mcp__ccd_session_mgmt__set_session_model`),
+  and asks the owner for anything above the "hard" column or above its own.
+- A session without a coordinator can't change its own model. It asks the owner for the step.
+- A design question that the item leaves open goes to the owner. It is no reason for a
+  stronger model.
+- Never lower a session's model or effort while it works on an item. Another item given to the same
+  session starts again from its own rating.

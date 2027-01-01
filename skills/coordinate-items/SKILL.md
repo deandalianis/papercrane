@@ -42,8 +42,10 @@ up, start an item that repairs the integration branch, because merge trains wait
    the owner) and that are unlikely to change the same files. Say which you chose and
    why. If items the owner named are blocked or likely to change the same files, say
    so and ask.
-2. There is no fixed limit on how many run at once. Judge by blockers and by likely
-   file overlap, not by a count, and name any files two running items may share. If
+2. Run `hooks/work_choices.py` (see model-and-effort.md). If it names a limit, never let more
+   items run at once in this project, other coordinators' items included. Paused items and
+   ones that wait for the owner don't count. Within it, judge by blockers and by likely file
+   overlap, and name any files two running items may share. If
    the session rules say this computer has deanery, also look at its status before you
    start an item: while five or more jobs wait, start only items that need few builds
    or tests, such as research, writing or design, and leave the rest for a later wake.
@@ -77,16 +79,16 @@ words and the item's real identifier (never the placeholder `KEY`):
 
 | Status | Example |
 | --- | --- |
-| Working | Working on PAPERPLANE-90: the wash recipe is written, tests next. |
-| Question | Question on PAPERPLANE-90: what happens to a wash left too long. |
-| Blocked | Blocked on PAPERPLANE-90: needs PAPERPLANE-92's liquid strength. |
-| Rating raised | Rating raised on PAPERPLANE-90: now hard, the save format changes. |
-| Paused | Paused PAPERPLANE-90: wash recipe committed, tests next. |
-| Ready | Ready on PAPERPLANE-90: waiting for the train. |
-| Finished | Finished PAPERPLANE-90: nothing left. |
+| Working | Working on SHOP-90: the price rules are written, tests next. |
+| Question | Question on SHOP-90: what happens to a coupon that ran out. |
+| Blocked | Blocked on SHOP-90: needs SHOP-92's tax rates. |
+| Rating raised | Rating raised on SHOP-90: first failed round, needs high effort. |
+| Paused | Paused SHOP-90: price rules committed, tests next. |
+| Ready | Ready on SHOP-90: waiting for the train. |
+| Finished | Finished SHOP-90: nothing left. |
 
 "Ready" is only used with a merge train. A train session's status is not about one item:
-"Train finished: PAPERPLANE-90 and -92 merged, -91 left out (test_wash fails)."
+"Train finished: SHOP-90 and -92 merged, -91 left out (test_coupons fails)."
 
 Where the status goes:
 
@@ -116,8 +118,8 @@ Each time you are woken, and when you start, do these in order:
    - BLOCKED: tell the owner what is needed. If the cause is a change already on
      `<integration>` from an item that is Done, propose a fix item, or create and start it in
      keep-going mode.
-   - RATING RAISED: raise the session's model or effort as model-and-effort.md says
-     ("Change course").
+   - RATING RAISED: after the first failed round raise only the effort, after the second
+     the model (model-and-effort.md, "Change course").
    - PAUSED: note its stopping point in the table. It is not stalled; it waits for
      the owner to resume (`pause-work`).
    - READY: its branch waits for the train ("The merge train"). It is not stalled.

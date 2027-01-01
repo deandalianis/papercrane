@@ -65,7 +65,7 @@ func TestTreeNoticesEveryChange(t *testing.T) {
 }
 
 func TestKeyIgnoresSessionNoise(t *testing.T) {
-	a := Key([]string{"CI=1", "CLAUDE_SESSION=1", "PWD=/a"}, "x")
+	a := Key([]string{"CI=1", "CLAUDE_SESSION=1", "PWD=/a", "BASH_MAX_TIMEOUT_MS=5", "API_TIMEOUT_MS=5"}, "x")
 	if a != Key([]string{"PWD=/b", "CI=1"}, "x") {
 		t.Error("session variables changed the key")
 	}

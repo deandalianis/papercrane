@@ -23,6 +23,8 @@ type Job struct {
 	Held     bool
 	Quiet    bool // measures performance, so nothing may run next to it
 	Docker   bool // runs in Docker's virtual machine, out of reach of the CPU cap
+	Agent    bool // a local agent, which mostly waits for its model
+	Child    bool // a running agent started it and waits for it
 	Queued   time.Time
 	Started  time.Time
 }
@@ -34,7 +36,9 @@ type Limits struct {
 	FreeRAM    float64
 	HardRAM    bool // builds over the RAM budget fail, so count all they reserved
 	MaxJobs    int
-	Paused     string        // why nothing may start, or empty
+	Agents     int           // how many agents may run at once
+	Paused     string        // why nothing may start, or empty; what a running agent needs still may
+	Hold       string        // why nothing at all may start, or empty
 	Quiet      string        // why quiet runs may not start unless bumped, or empty
 	Settled    bool          // nothing has run for a few seconds
 	NoDocker   string        // why Docker jobs may not start, or empty
@@ -77,6 +81,25 @@ func growth(l Limits, running []Job) (budget, free float64) {
 	}
 	budget = max(most, together*sum)
 	return budget, max(budget, sum-l.MinFree/4)
+}
+
+// stopped says why a job may not start whatever else runs, or nothing. An agent
+// that runs must get its tests done, or a pause would wait for it forever.
+func (l Limits) stopped(j Job) string {
+	if l.Hold != "" || j.Child {
+		return l.Hold
+	}
+	return l.Paused
+}
+
+func (l Limits) noAgent() string {
+	switch l.Agents {
+	case 0:
+		return "agents are turned off in the settings"
+	case 1:
+		return "another agent is running"
+	}
+	return fmt.Sprintf("already running %d agents", l.Agents)
 }
 
 func (l Limits) long(now time.Time, j Job) bool { return now.Sub(j.Queued) > l.StarveWait }
@@ -135,7 +158,13 @@ func Next(now time.Time, lim Limits, running, queued []Job, last map[string]time
 	more, unused := growth(lim, running)
 	cpu, ram := 0.0, more
 	folder := map[string]int{}
+	builds, agents := 0, 0
 	for _, r := range running {
+		if r.Agent {
+			agents++
+		} else {
+			builds++
+		}
 		cpu += r.counted(now)
 		ram += r.UsedRAM
 		folder[r.Dir+"\x00"+r.Rule] = r.ID
@@ -148,8 +177,12 @@ func Next(now time.Time, lim Limits, running, queued []Job, last map[string]time
 			why[j.ID] = "on hold"
 			continue
 		}
-		if lim.Paused != "" {
-			why[j.ID] = lim.Paused
+		if w := lim.stopped(j); w != "" {
+			why[j.ID] = w
+			continue
+		}
+		if j.Agent && agents >= lim.Agents {
+			why[j.ID] = lim.noAgent()
 			continue
 		}
 		if lim.NoDocker != "" && j.Docker {
@@ -168,17 +201,18 @@ func Next(now time.Time, lim Limits, running, queued []Job, last map[string]time
 			continue
 		}
 		reason := ""
-		// A job larger than the whole budget may still run, but only alone.
+		// A job larger than the whole budget may still run, but only alone. Agents
+		// don't count for that, as one may be waiting for this very job.
 		needCPU, needRAM := min(j.CPU, lim.CPU), min(j.RAM, lim.RAM)
 		const eps = 1e-6
 		switch {
-		case lim.MaxJobs > 0 && len(running) >= lim.MaxJobs:
-			reason = fmt.Sprintf("already running %d jobs", len(running))
-		case len(running) > 0 && cpu+needCPU > lim.CPU+eps:
+		case lim.MaxJobs > 0 && builds >= lim.MaxJobs && !j.Agent:
+			reason = fmt.Sprintf("already running %d jobs", builds)
+		case builds > 0 && cpu+needCPU > lim.CPU+eps:
 			reason = fmt.Sprintf("needs %s CPU cores, %s left in the budget", num(needCPU), num(max(0, lim.CPU-cpu)))
-		case len(running) > 0 && ram+needRAM > lim.RAM+eps:
+		case builds > 0 && ram+needRAM > lim.RAM+eps:
 			reason = fmt.Sprintf("needs %s GB RAM, %s left in the budget", num(needRAM), num(max(0, lim.RAM-ram)))
-		case lim.FreeRAM-unused-needRAM < lim.MinFree && !(len(running) == 0 && now.Sub(j.Queued) > lim.RAMWait):
+		case lim.FreeRAM-unused-needRAM < lim.MinFree && !(builds == 0 && now.Sub(j.Queued) > lim.RAMWait):
 			reason = fmt.Sprintf("PC is low on RAM: needs %s GB, %s can be used now", num(needRAM), num(max(0, lim.FreeRAM-unused-lim.MinFree)))
 		}
 		if reason == "" {

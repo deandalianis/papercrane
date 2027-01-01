@@ -1,6 +1,8 @@
 # Delegating coding to Strata
 
-Status: approved by the owner on 2026-12-04.
+Date: 2026-12-04. Status: built. Since then the runner script has become a job in the queue: see
+"Agents on Strata" in the [design of the queue](queue.md). What to delegate, and who checks it, is still as
+described here.
 
 ## Intent
 
@@ -114,9 +116,9 @@ the domains lowers that risk but does not remove it.
 - Strata is not running: Claude does the item and says so.
 - Tests or review fail: Claude sends Strata the failure once more. After two failed
   attempts, Claude takes the item over.
-- A run takes more than 30 minutes: the runner stops it, and it counts as a failed
+- A run has no time limit, unless Claude gives one. Running out of it counts as a failed
   attempt.
-- Another run is already going: the runner refuses, and Claude does the item.
+- Another run is already going: the new one waits in the queue.
 - Strata changed files outside the brief: Claude reviews and reverts what does not
   belong.
 

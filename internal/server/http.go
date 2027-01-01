@@ -28,7 +28,7 @@ import (
 var page []byte
 
 // Version is shown by the command line and the status page.
-const Version = "1.7.0"
+const Version = "1.0.0"
 
 // Event is one line of a job's output stream.
 type Event struct {
@@ -213,7 +213,7 @@ func (s *Server) State() State {
 	in := s.startsIn()
 	for _, j := range s.sorted() {
 		v := *j
-		v.Parked = s.cfg.ProjectPaused(j.Main)
+		v.Parked = s.cfg.ProjectPaused(j.Main) && j.Parent == 0
 		v.StartsIn, v.EndsIn, v.Hint = in[j.ID], s.endsIn(j), s.hint(j, time.Now())
 		st.Active = append(st.Active, v)
 	}
@@ -225,25 +225,28 @@ func (s *Server) State() State {
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	var q struct {
-		CPU          *float64       `json:"cpu"`
-		RAMGB        *float64       `json:"ram_gb"`
-		MinFreeRAMGB *float64       `json:"min_free_ram_gb"`
-		Paused       *bool          `json:"paused"`
-		PauseMinutes int            `json:"pause_minutes"` // 0 pauses until somebody resumes
-		AllProjects  *bool          `json:"all_projects"`
-		Mode         *string        `json:"mode"`
-		Away         *config.Amount `json:"away"`
-		AwayMinutes  *int           `json:"away_minutes"`
-		DetectGames  *bool          `json:"detect_games"`
-		NotGame      string         `json:"not_game"`
-		IsGame       string         `json:"is_game"`
-		Normal       *config.Amount `json:"normal"`
-		Gaming       *config.Amount `json:"gaming"`
-		ReuseMinutes *int           `json:"reuse_minutes"`
-		PauseOne     string         `json:"pause_project"`  // its main folder
-		ResumeOne    string         `json:"resume_project"` // the same
-		Enable       string         `json:"enable"`
-		Disable      string         `json:"disable"`
+		CPU             *float64         `json:"cpu"`
+		RAMGB           *float64         `json:"ram_gb"`
+		MinFreeRAMGB    *float64         `json:"min_free_ram_gb"`
+		Paused          *bool            `json:"paused"`
+		PauseMinutes    int              `json:"pause_minutes"` // 0 pauses until somebody resumes
+		AllProjects     *bool            `json:"all_projects"`
+		Mode            *string          `json:"mode"`
+		Away            *config.Amount   `json:"away"`
+		AwayMinutes     *int             `json:"away_minutes"`
+		DetectDemanding *bool            `json:"detect_demanding"`
+		IsNotDemanding  string           `json:"not_demanding"`
+		IsDemanding     string           `json:"is_demanding"`
+		Normal          *config.Amount   `json:"normal"`
+		Demanding       *config.Amount   `json:"demanding"`
+		ReuseMinutes    *int             `json:"reuse_minutes"`
+		Agents          *int             `json:"agents"`
+		MaxJobs         *int             `json:"max_jobs"`
+		Workflow        *config.Workflow `json:"workflow"`
+		PauseOne        string           `json:"pause_project"`  // its main folder
+		ResumeOne       string           `json:"resume_project"` // the same
+		Enable          string           `json:"enable"`
+		Disable         string           `json:"disable"`
 	}
 	if err := body(r, &q); err != nil {
 		reply(w, nil, err)
@@ -262,8 +265,8 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	// CPU and RAM change whichever budget is in force right now.
 	cpu, ram, free := &s.cfg.CPU, &s.cfg.RAMGB, &s.cfg.MinFreeRAMGB
 	switch s.budget.Kind {
-	case "gaming":
-		cpu, ram, free = &s.cfg.Gaming.CPU, &s.cfg.Gaming.RAMGB, &s.cfg.Gaming.MinFreeRAMGB
+	case "demanding":
+		cpu, ram, free = &s.cfg.Demanding.CPU, &s.cfg.Demanding.RAMGB, &s.cfg.Demanding.MinFreeRAMGB
 	case "away":
 		cpu, ram, free = &s.cfg.Away.CPU, &s.cfg.Away.RAMGB, &s.cfg.Away.MinFreeRAMGB
 	case "manual":
@@ -282,34 +285,43 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Away = *q.Away
 		s.cfg.Away.CPU = min(s.cfg.Away.CPU, float64(runtime.NumCPU()))
 	}
-	if q.Gaming != nil {
-		s.cfg.Gaming = *q.Gaming
-		s.cfg.Gaming.CPU = min(s.cfg.Gaming.CPU, float64(runtime.NumCPU()))
+	if q.Demanding != nil {
+		s.cfg.Demanding = *q.Demanding
+		s.cfg.Demanding.CPU = min(s.cfg.Demanding.CPU, float64(runtime.NumCPU()))
 	}
 	if q.Normal != nil {
 		s.cfg.CPU, s.cfg.RAMGB, s.cfg.MinFreeRAMGB = min(q.Normal.CPU, float64(runtime.NumCPU())), q.Normal.RAMGB, q.Normal.MinFreeRAMGB
 	}
 	same := func(n string) func(string) bool { return func(g string) bool { return config.SameProgram(g, n) } }
-	if n := strings.TrimSpace(q.NotGame); n != "" {
-		s.cfg.Games = slices.DeleteFunc(slices.Clone(old.Games), same(n))
-		if _, ok := s.games[strings.TrimSuffix(strings.ToLower(n), ".exe")]; ok && !slices.ContainsFunc(old.NotGames, same(n)) {
-			s.cfg.NotGames = append(slices.Clone(old.NotGames), n)
+	if n := strings.TrimSpace(q.IsNotDemanding); n != "" {
+		s.cfg.DemandingApps = slices.DeleteFunc(slices.Clone(old.DemandingApps), same(n))
+		if _, ok := s.apps[strings.TrimSuffix(strings.ToLower(n), ".exe")]; ok && !slices.ContainsFunc(old.NotDemanding, same(n)) {
+			s.cfg.NotDemanding = append(slices.Clone(old.NotDemanding), n)
 		}
 	}
-	if n := strings.TrimSpace(q.IsGame); n != "" {
-		s.cfg.NotGames = slices.DeleteFunc(slices.Clone(old.NotGames), same(n))
-		if _, ok := s.games[strings.TrimSuffix(strings.ToLower(n), ".exe")]; !ok && !slices.ContainsFunc(old.Games, same(n)) {
-			s.cfg.Games = append(slices.Clone(old.Games), n)
+	if n := strings.TrimSpace(q.IsDemanding); n != "" {
+		s.cfg.NotDemanding = slices.DeleteFunc(slices.Clone(old.NotDemanding), same(n))
+		if _, ok := s.apps[strings.TrimSuffix(strings.ToLower(n), ".exe")]; !ok && !slices.ContainsFunc(old.DemandingApps, same(n)) {
+			s.cfg.DemandingApps = append(slices.Clone(old.DemandingApps), n)
 		}
 	}
 	if q.AwayMinutes != nil {
 		s.cfg.AwayMinutes = *q.AwayMinutes
 	}
-	if q.DetectGames != nil {
-		s.cfg.DetectGames = *q.DetectGames
+	if q.DetectDemanding != nil {
+		s.cfg.DetectDemanding = *q.DetectDemanding
 	}
 	if q.ReuseMinutes != nil {
 		s.cfg.ReuseMinutes = *q.ReuseMinutes
+	}
+	if q.Agents != nil {
+		s.cfg.Agents = *q.Agents
+	}
+	if q.MaxJobs != nil {
+		s.cfg.MaxJobs = *q.MaxJobs
+	}
+	if q.Workflow != nil {
+		s.cfg.Workflow = *q.Workflow
 	}
 	if q.MinFreeRAMGB != nil {
 		*free = *q.MinFreeRAMGB

@@ -1,6 +1,6 @@
 {
   "name": "deanery",
-  "description": "Dean's agent workflow for Claude Code.",
+  "description": "Run many Claude Code agents on one PC without them getting in each other's way.",
   "owner": { "name": "Dean Dalianis" },
   "plugins": [
     {

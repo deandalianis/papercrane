@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/deandalianis/deanery/internal/agent"
 	"github.com/deandalianis/deanery/internal/client"
 	"github.com/deandalianis/deanery/internal/config"
 	"github.com/deandalianis/deanery/internal/server"
@@ -27,6 +28,9 @@ import (
 // The test binary doubles as deanery and as a fake build tool, so these tests
 // also run on Windows without any other program installed.
 func TestMain(m *testing.M) {
+	if strings.HasPrefix(filepath.Base(os.Args[0]), "claude") {
+		os.Exit(fakeClaude())
+	}
 	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-test.") {
 		if os.Args[1] == "fake" {
 			fake(os.Args[2:])
@@ -35,6 +39,7 @@ func TestMain(m *testing.M) {
 	}
 	// These tests may themselves run as a job. Inside one, nothing is queued.
 	os.Unsetenv("DEANERY_JOB")
+	os.Unsetenv(agent.JobVar)
 	os.Exit(m.Run())
 }
 
@@ -99,7 +104,7 @@ func setup(t *testing.T, edit func(*config.Config)) *env {
 	c := config.Default(64)
 	c.Port, c.CPU, c.RAMGB, c.MinFreeRAMGB = port, float64(runtime.NumCPU()), 8, 0
 	// What somebody does on this PC must not change results.
-	c.AwayMinutes, c.DetectGames = 0, false
+	c.AwayMinutes, c.DetectDemanding = 0, false
 	if edit != nil {
 		edit(&c)
 	}
@@ -477,7 +482,7 @@ func TestHook(t *testing.T) {
 	if hook1(t, e, ev("python tools/run_tests.py")) != nil {
 		t.Error("an unknown script was queued")
 	}
-	os.WriteFile(filepath.Join(proj, "AGENTS.md"), []byte("## Workflow settings\r\n\r\n- Owner: Dean\r\n- Test command: `python tools/run_tests.py`\r\n"), 0o644)
+	os.WriteFile(filepath.Join(proj, "AGENTS.md"), []byte("## Workflow settings\r\n\r\n- Owner: Sam\r\n- Test command: `python tools/run_tests.py`\r\n"), 0o644)
 	if s := ticket(hook1(t, e, ev("cd . && DEANERY_FIRST=1 python tools/run_tests.py --train"))); !strings.Contains(s, `"rule": "project-tests"`) || !strings.Contains(s, `"first": true`) || !strings.Contains(s, "180") {
 		t.Errorf("the project's test command: %s", s)
 	} // Marked as a measurement, a command that no rule knows is queued too.
@@ -718,8 +723,8 @@ func copyExe(t *testing.T, name string) string {
 	return p
 }
 
-func TestBuildsStepAsideForAGame(t *testing.T) {
-	e := setup(t, func(c *config.Config) { c.CPU, c.Gaming.CPU, c.Games = 4, 1, []string{"biggame.exe"} })
+func TestBuildsStepAsideForADemandingApp(t *testing.T) {
+	e := setup(t, func(c *config.Config) { c.CPU, c.Demanding.CPU, c.DemandingApps = 4, 1, []string{"bigapp.exe"} })
 	change := func(edit func(*config.Config)) {
 		t.Helper()
 		c, err := config.Load(config.Default(64))
@@ -734,13 +739,13 @@ func TestBuildsStepAsideForAGame(t *testing.T) {
 	if b := e.state().Budget; b.Kind != "normal" || b.CPU != 4 {
 		t.Fatalf("got %+v", b)
 	}
-	game := exec.Command(copyExe(t, "biggame.exe"), "fake", "60", "1", "0")
-	if err := game.Start(); err != nil {
+	app := exec.Command(copyExe(t, "bigapp.exe"), "fake", "60", "1", "0")
+	if err := app.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer game.Process.Kill()
-	s := e.until("the game to be noticed", func(s server.State) bool { return s.Budget.Kind == "gaming" })
-	if s.Budget.CPU != 1 || !s.Budget.Focus || s.Budget.Name != "biggame" {
+	defer app.Process.Kill()
+	s := e.until("the app to be noticed", func(s server.State) bool { return s.Budget.Kind == "demanding" })
+	if s.Budget.CPU != 1 || !s.Budget.Focus || s.Budget.Name != "bigapp" {
 		t.Fatalf("got %+v", s.Budget)
 	}
 	// One small build still runs, but its numbers must not be learned.
@@ -754,19 +759,19 @@ func TestBuildsStepAsideForAGame(t *testing.T) {
 		t.Error("a slowed run was used for learning")
 	}
 	// With 0 cores nothing new starts.
-	change(func(c *config.Config) { c.Gaming.CPU = 0 })
+	change(func(c *config.Config) { c.Demanding.CPU = 0 })
 	e.until("no more builds", func(s server.State) bool { return s.Budget.Hold })
 	c := e.build("", "1", "1", "0.1", "1", "0")
 	c.Start()
-	e.until("a held job", func(s server.State) bool { return len(s.Active) == 1 && strings.Contains(s.Active[0].Why, "biggame") })
-	// Manual beats the game.
+	e.until("a held job", func(s server.State) bool { return len(s.Active) == 1 && strings.Contains(s.Active[0].Why, "bigapp") })
+	// Manual beats the app.
 	e.must("mode", "manual")
 	if err := c.Wait(); err != nil {
 		t.Fatal(err)
 	}
 	e.must("mode", "auto")
-	e.until("stepping aside again", func(s server.State) bool { return s.Budget.Kind == "gaming" })
-	change(func(c *config.Config) { c.Games = nil })
+	e.until("stepping aside again", func(s server.State) bool { return s.Budget.Kind == "demanding" })
+	change(func(c *config.Config) { c.DemandingApps = nil })
 	e.until("the normal budget", func(s server.State) bool { return s.Budget.Kind == "normal" })
 }
 
@@ -1206,15 +1211,15 @@ func TestWaitExplainsAFailure(t *testing.T) {
 
 func TestJobsAreNamedAfterWhatTheyRun(t *testing.T) {
 	s := newShell(t)
-	s.write("AGENTS.md", "- Plane project: ESHOP\n- Test command: `bash run_tests.sh`\n")
+	s.write("AGENTS.md", "- Plane project: SHOP\n- Test command: `bash run_tests.sh`\n")
 	s.write("run_tests.sh", "true\n")
-	if o, code := s.raw("git init -q -b eshop-14-add-cart ."); code != 0 {
+	if o, code := s.raw("git init -q -b shop-14-add-cart ."); code != 0 {
 		t.Fatal(o)
 	}
 	const edit = "cat > a.txt <<'E'\nnpm run build\nE\n"
 	s.run(edit + "bash run_tests.sh 2>&1 | tail -5")
 	j := s.state().History[0]
-	if j.Name() != "ESHOP-14: full tests" || !strings.HasPrefix(j.Command, edit) {
+	if j.Name() != "SHOP-14: full tests" || !strings.HasPrefix(j.Command, edit) {
 		t.Errorf("got %q for %q", j.Name(), j.Command)
 	}
 	s.must("pause")
@@ -1222,7 +1227,7 @@ func TestJobsAreNamedAfterWhatTheyRun(t *testing.T) {
 	c.Dir, c.Env = s.dir, s.vars
 	c.Start()
 	s.until("a waiting job", func(st server.State) bool { return count(st, server.Queued) == 1 })
-	if o := s.must("status"); !strings.Contains(o, "ESHOP-14: tests one") || strings.Contains(o, "a.txt") {
+	if o := s.must("status"); !strings.Contains(o, "SHOP-14: tests one") || strings.Contains(o, "a.txt") {
 		t.Errorf("status shows\n%s", o)
 	}
 	if o := s.must("status", "--full"); !strings.Contains(o, "cat > a.txt") {
@@ -1234,7 +1239,7 @@ func TestJobsAreNamedAfterWhatTheyRun(t *testing.T) {
 	if b, err := s.build("", "1", "1", "0", "1", "0").CombinedOutput(); err != nil {
 		t.Fatalf("%s", b)
 	}
-	if j := s.state().History[0]; j.Name() != "ESHOP-14: "+j.Command {
+	if j := s.state().History[0]; j.Name() != "SHOP-14: "+j.Command {
 		t.Errorf("got %q", j.Name())
 	}
 }
@@ -1337,8 +1342,8 @@ func TestReportsAndFlakyChecksWithoutAShell(t *testing.T) {
 	if b, err := exec.Command("git", "init", "-q", e.dir).CombinedOutput(); err != nil {
 		t.Fatalf("%s", b)
 	}
-	os.WriteFile(filepath.Join(e.dir, "AGENTS.md"), []byte("- Plane project: ESHOP\n"), 0o644)
-	for _, a := range [][]string{{"checkout", "-q", "-b", "eshop-7-pay"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"}} {
+	os.WriteFile(filepath.Join(e.dir, "AGENTS.md"), []byte("- Plane project: SHOP\n"), 0o644)
+	for _, a := range [][]string{{"checkout", "-q", "-b", "shop-7-pay"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"}} {
 		if b, err := exec.Command("git", append([]string{"-C", e.dir}, a...)...).CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", a, b)
 		}
@@ -1370,7 +1375,7 @@ func TestReportsAndFlakyChecksWithoutAShell(t *testing.T) {
 		t.Errorf("exit %d\n%s", code, out)
 	}
 	st := e.state()
-	if len(st.Flaky) != 1 || st.Flaky[0].Check != "fake tests" || st.History[0].Name() != "ESHOP-7: fake tests" {
+	if len(st.Flaky) != 1 || st.Flaky[0].Check != "fake tests" || st.History[0].Name() != "SHOP-7: fake tests" {
 		t.Errorf("got %+v and %q", st.Flaky, st.History[0].Name())
 	}
 }

@@ -61,6 +61,8 @@ type Submit struct {
 	Taps      []int             `json:"taps,omitempty"`      // places in Command, after a pipe, to copy the output
 	Piped     bool              `json:"piped,omitempty"`     // Command ends with a build piped into filters
 	Early     bool              `json:"early,omitempty"`     // the same, but a filter may cut the build off
+	Strata    bool              `json:"strata,omitempty"`    // it is an agent that runs on Strata
+	Parent    int               `json:"parent,omitempty"`    // the job of the agent that asked for it
 }
 
 // Job is one queued command. Its exported fields are safe to store and show.
@@ -68,7 +70,7 @@ type Job struct {
 	ID        int       `json:"id"`
 	Command   string    `json:"command"`
 	Title     string    `json:"title,omitempty"` // what it builds or tests, in a few words
-	Item      string    `json:"item,omitempty"`  // the work item it is for, such as ESHOP-14
+	Item      string    `json:"item,omitempty"`  // the work item it is for, such as SHOP-14
 	Rule      string    `json:"rule"`
 	Project   string    `json:"project"`
 	Main      string    `json:"main"`
@@ -108,6 +110,8 @@ type Job struct {
 	Filtered  bool      `json:"filtered,omitempty"`  // the build passed, and a filter after it returned the exit code
 	Suspect   bool      `json:"suspect,omitempty"`   // it returned 0, but output that a pipe cut off names failed tests
 	Shell     string    `json:"shell,omitempty"`
+	Strata    bool      `json:"strata,omitempty"` // an agent that runs on Strata
+	Parent    int       `json:"parent,omitempty"` // the running agent that waits for it
 
 	Tests    []string `json:"tests,omitempty"`     // that failed here, or that FlakyJob had
 	FlakyJob int      `json:"flaky_job,omitempty"` // it failed on the same code, and this one passed
@@ -188,8 +192,8 @@ type Server struct {
 	away     bool
 	quiet    quiet
 	known    func() map[string]string
-	games    map[string]string // the games Windows knows, by lower-case name
-	gamesAt  time.Time
+	apps     map[string]string // the demanding apps Windows knows, by lower-case name
+	appsAt   time.Time
 	playing  map[int]string // the running ones, by process
 	focusEnd time.Time
 	vm       proc.Process
@@ -241,13 +245,6 @@ func New(exe, token string) (*Server, error) {
 		if err := s.save(); err != nil {
 			return nil, err
 		}
-	} else if s.cfg.Upgraded && s.cfgError == "" {
-		// Store the new form once, and keep the old file for an older deanery.
-		if b, err := os.ReadFile(config.Path("config.json")); err == nil && config.WriteFile(config.Path("config-1.4.json"), b) == nil {
-			if err := s.save(); err != nil {
-				return nil, err
-			}
-		}
 	}
 	root, err := proc.NewRoot()
 	if err != nil {
@@ -260,32 +257,32 @@ func New(exe, token string) (*Server, error) {
 	return s, nil
 }
 
-// look notes which games run and how much Docker's machine uses.
+// look notes which demanding apps run and how much Docker's machine uses.
 func (s *Server) look() {
 	now := time.Now()
 	list := proc.Processes()
 	if list == nil {
 		return
 	}
-	if now.Sub(s.gamesAt) > time.Minute {
-		s.games, s.gamesAt = s.known(), now
+	if now.Sub(s.appsAt) > time.Minute {
+		s.apps, s.appsAt = s.known(), now
 	}
 	s.playing = map[int]string{}
-	games := maps.Clone(s.games)
-	if games == nil {
-		games = map[string]string{}
+	apps := maps.Clone(s.apps)
+	if apps == nil {
+		apps = map[string]string{}
 	}
-	for _, g := range s.cfg.Games {
+	for _, g := range s.cfg.DemandingApps {
 		g = strings.TrimSpace(g)
 		if strings.HasSuffix(strings.ToLower(g), ".exe") {
 			g = g[:len(g)-4]
 		}
-		games[strings.ToLower(g)] = g
+		apps[strings.ToLower(g)] = g
 	}
 	vm := proc.Process{}
 	for _, p := range list {
 		name := strings.TrimSuffix(strings.ToLower(p.Name), ".exe")
-		if g, ok := games[name]; ok {
+		if g, ok := apps[name]; ok {
 			s.playing[p.PID] = g
 		}
 		if proc.IsVM(p.Name) {
@@ -300,12 +297,12 @@ func (s *Server) look() {
 	s.vm, s.vmAt = vm, now
 }
 
-// game names the game that is running, or nothing. One in front of the others
-// counts as covering the screen: a game pad doesn't count as input.
-func (s *Server) game(here *proc.Presence) string {
+// demanding names the demanding app that is running, or nothing. One in front of the others
+// counts as covering the screen: some input devices, such as game pads, aren't noticed.
+func (s *Server) demanding(here *proc.Presence) string {
 	name := ""
 	for pid, g := range s.playing {
-		if !s.cfg.IsGame(g) {
+		if !s.cfg.IsDemanding(g) {
 			continue
 		}
 		if pid == here.Front {
@@ -314,23 +311,23 @@ func (s *Server) game(here *proc.Presence) string {
 		}
 		name = max(name, g) // always the same one of several
 	}
-	if name == "" && here.Game && s.cfg.DetectGames {
-		return "a full-screen game"
+	if name == "" && here.Exclusive && s.cfg.DetectDemanding {
+		return "a full-screen app"
 	}
 	return name
 }
 
 // choose works out the budget. Stepping aside starts at once, but ends only after the
-// game has been gone for a while, so a restart doesn't cause a burst.
+// app has been gone for a while, so a restart doesn't cause a burst.
 func (s *Server) choose() (changed bool) {
 	now := time.Now()
 	here := s.present()
-	game := s.game(&here)
+	app := s.demanding(&here)
 	s.away = here.Away(time.Duration(s.cfg.AwayMinutes) * time.Minute)
-	b := s.cfg.BudgetNow(game, s.away)
-	if b.Kind == "gaming" {
+	b := s.cfg.BudgetNow(app, s.away)
+	if b.Kind == "demanding" {
 		s.focusEnd = now.Add(30 * time.Second)
-	} else if b.Kind == "normal" && s.budget.Kind == "gaming" && now.Before(s.focusEnd) && s.cfg.IsGame(s.budget.Name) {
+	} else if b.Kind == "normal" && s.budget.Kind == "demanding" && now.Before(s.focusEnd) && s.cfg.IsDemanding(s.budget.Name) {
 		return false
 	}
 	changed = b != s.budget
@@ -349,7 +346,7 @@ func (s *Server) setCaps() {
 		c.Cores, c.LowPriority = float64(runtime.NumCPU()), s.cfg.LowPriority && !s.away
 	}
 	if s.cfg.HardRAMLimit {
-		// Never below the normal budget: a game must not make builds crash.
+		// Never below the normal budget: a demanding app must not make builds crash.
 		c.RAMBytes = uint64(max(s.cfg.RAMGB, s.budget.RAMGB) * proc.GB)
 	}
 	s.warning = ""
@@ -390,11 +387,6 @@ func (s *Server) save() error {
 func (s *Server) loadHistory() {
 	readJSON("learned.json", &s.learned)
 	readJSON("passes.json", &s.passes)
-	for k, p := range s.passes {
-		if p.Check == "" { // from 1.2; a later failure couldn't undo it
-			delete(s.passes, k)
-		}
-	}
 	readJSON("saved.json", &s.saved)
 	readJSON("fails.json", &s.fails)
 	readJSON("flaky.json", &s.flaky)
@@ -503,7 +495,16 @@ func (s *Server) Add(r Submit) (id int, joined bool, err error) {
 	if r.Command == "" {
 		r.Command = strings.Join(r.Argv, " ")
 	}
+	if a := s.jobs[r.Parent]; a == nil || !a.Strata || a.State != Running || r.Strata {
+		r.Parent = 0
+	}
+	if r.Parent != 0 {
+		r.Quiet = false // it would wait until its agent has ended
+	}
 	for _, j := range s.sorted() {
+		if r.Strata || j.Parent != r.Parent { // a pause may hold only one of them
+			continue
+		}
 		if j.Command != r.Command || j.req.Shell != r.Shell || j.cancelled != "" {
 			continue
 		}
@@ -527,13 +528,15 @@ func (s *Server) Add(r Submit) (id int, joined bool, err error) {
 		r.RAMGB = 2
 	}
 	j := &Job{ID: s.nextID, Command: r.Command, Title: r.Title, Item: config.Item(p), Rule: r.Rule, Project: p.Name, Main: p.Main, Dir: p.Worktree, Cwd: r.Cwd,
-		Session: r.Session, Agent: r.Agent, Chat: chat, State: Queued, Shell: r.Shell, Quiet: r.Quiet, CPU: r.CPU, RAMGB: r.RAMGB,
+		Session: r.Session, Agent: r.Agent, Chat: chat, State: Queued, Shell: r.Shell, Quiet: r.Quiet, CPU: r.CPU, RAMGB: r.RAMGB, Strata: r.Strata, Parent: r.Parent,
 		Queued: time.Now(), lastSeen: time.Now(), req: r}
 	if r.First {
 		j.Priority = 1
 	}
-	j.Docker = usesDocker.MatchString(r.Command)
-	if past := s.learned[learnKey(p.Main, r.Rule, r.Command)]; len(past) > 0 {
+	j.Docker = !r.Strata && usesDocker.MatchString(r.Command)
+	if r.Strata {
+		// Every piece of work is another one, so there is nothing to learn.
+	} else if past := s.learned[learnKey(p.Main, r.Rule, r.Command)]; len(past) > 0 {
 		j.Measured, j.CPU, j.RAMGB = true, 0.5, 0.25
 		for _, c := range past {
 			j.CPU, j.RAMGB = max(j.CPU, c.CPU), max(j.RAMGB, c.RAM)
@@ -627,6 +630,9 @@ func (s *Server) sample() {
 			s.listen(j, now, false)
 		}
 		limit := s.cfg.RunLimitMinutes
+		if j.Strata {
+			limit = 0 // it has a limit of its own, if any
+		}
 		if limit > 0 && j.req.Limit > 0 {
 			limit = j.req.Limit
 		}
@@ -653,13 +659,13 @@ func (s *Server) measure(j *Job, now time.Time) {
 }
 
 // held reports whether a job may not start for now, by itself or with its project.
-func (s *Server) held(j *Job) bool { return j.Held || s.cfg.ProjectPaused(j.Main) }
+func (s *Server) held(j *Job) bool { return j.Held || j.Parent == 0 && s.cfg.ProjectPaused(j.Main) }
 
 // view is what the scheduler needs to know. The lock must be held.
 func (s *Server) view() (lim sched.Limits, running, queued []sched.Job) {
 	for _, j := range s.sorted() {
 		v := sched.Job{ID: j.ID, Project: j.Main, Dir: j.Dir, Rule: j.Rule, CPU: j.CPU, RAM: j.RAMGB, UsedRAM: j.NowRAMGB,
-			UsedCPU: j.recent.peak(), Priority: j.Priority, Held: s.held(j), Quiet: j.Quiet, Docker: j.Docker, Queued: j.Queued, Started: j.Started}
+			UsedCPU: j.recent.peak(), Priority: j.Priority, Held: s.held(j), Quiet: j.Quiet, Docker: j.Docker, Agent: j.Strata, Child: j.Parent != 0, Queued: j.Queued, Started: j.Started}
 		if j.State == Running {
 			running = append(running, v)
 		} else if j.State == Queued {
@@ -667,13 +673,13 @@ func (s *Server) view() (lim sched.Limits, running, queued []sched.Job) {
 		}
 	}
 	lim = sched.Limits{CPU: s.budget.CPU, RAM: s.budget.RAMGB, MinFree: s.budget.MinFreeRAMGB,
-		FreeRAM: float64(s.sys.FreeRAM) / proc.GB, MaxJobs: s.cfg.MaxJobs,
+		FreeRAM: float64(s.sys.FreeRAM) / proc.GB, MaxJobs: s.cfg.MaxJobs, Agents: s.cfg.Agents,
 		RAMWait: time.Duration(s.cfg.RAMWaitMinutes) * time.Minute, StarveWait: 10 * time.Minute, HardRAM: s.cfg.HardRAMLimit}
 	if s.budget.Focus {
 		lim.NoDocker = "Docker can't be slowed down, so it waits for " + s.budget.Name + " to end"
 	}
 	if s.budget.Hold {
-		lim.Paused = "nothing new starts during " + s.budget.Name
+		lim.Hold = "nothing new starts during " + s.budget.Name
 	}
 	if s.cfg.Paused {
 		lim.Paused = "queue is paused"
@@ -801,7 +807,7 @@ func (s *Server) start(j *Job) {
 		}
 		var tests []string
 		sure := false
-		if result == checkFailed || code == 0 && hidden > 0 {
+		if !j.Strata && (result == checkFailed || code == 0 && hidden > 0) {
 			tests, sure = failedTests(j.ID, result != checkFailed)
 		}
 		s.mu.Lock()
@@ -941,7 +947,7 @@ func (s *Server) finish(j *Job, code int, note string) {
 		}
 	case code == 0:
 		j.State = Passed
-		if j.PeakGB == 0 || j.Slowed || j.vmShared {
+		if j.PeakGB == 0 || j.Slowed || j.vmShared || j.Strata {
 			break // not measured, or not a fair measurement
 		}
 		// Only successful runs show what the whole build needs.
@@ -964,6 +970,13 @@ func (s *Server) finish(j *Job, code int, note string) {
 		j.State = Failed
 	}
 	delete(s.jobs, j.ID)
+	if j.Strata {
+		for _, c := range s.sorted() {
+			if c.Parent == j.ID {
+				s.cancel(c, fmt.Sprintf("the agent in job %d ended", j.ID))
+			}
+		}
+	}
 	if j.Quiet && !j.Started.IsZero() {
 		s.quietEnd(j)
 	}

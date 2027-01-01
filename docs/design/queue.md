@@ -1,4 +1,4 @@
-# deanery design
+# Design of the queue
 
 ## Why
 
@@ -79,7 +79,7 @@ plus half a core.
 - **Never more than reserved.** A job that takes more than it asked for would
   otherwise stop the whole queue, which doesn't make it faster.
 - **Low use can also mean that a job gets too little.** While builds step aside for a
-  game, use 90% of their budget, or the whole PC is 95% busy for some seconds, every job
+  demanding app, use 90% of their budget, or the whole PC is 95% busy for some seconds, every job
   counts for its whole reservation, and for a minute after that. Without this, a full
   budget would look empty and let in more and more jobs. For the same reason a run
   that was held down for over a tenth of its time never lowers what its command
@@ -143,13 +143,13 @@ for commands queued by hand, it uses the guess.
 - **Access.** The service listens on 127.0.0.1 only. Submitting commands needs a
   secret file in the deanery folder. The status page can't submit commands.
 
-## Added in 1.1
+## Budgets, demanding apps and reused passes
 
-- **Budgets.** One function picks the budget from the settings, the running games
+- **Budgets.** One function picks the budget from the settings, the running apps
   and whether somebody uses the PC. The service applies it every second, to running builds too.
 - **Stepping aside.** Builds are moved off the first cores and given idle
-  priority. The game's own priority isn't raised, because that means opening its
-  process, which anti-cheat software may react to.
+  priority. The app's own priority isn't raised, because that means opening its
+  process, which protected programs may react to.
 - **Slowed runs** don't count towards measurements or the run time limit.
 - **Reused passes.** The helper process fingerprints the code before and after a
   check. Only if both match, and the first command of the last pipeline returned
@@ -158,7 +158,7 @@ for commands queued by hand, it uses the guess.
   job. Memory estimates only go up, because the machine rarely gives memory back.
 - **Restarts.** Jobs that haven't started put themselves back in the queue.
 
-## Added in 1.3
+## Failures, flaky checks and names
 
 - **Failure reports.** `internal/report` has one list of patterns, one entry per kind
   of failure in a tool's output. The first match on a line names the failure and an end
@@ -192,7 +192,7 @@ for commands queued by hand, it uses the guess.
 - **Selftest.** It reads how long each core was idle. Little CPU for a build is only a problem if the
   cores it may use were free.
 
-## Quiet runs (1.5)
+## Quiet runs
 
 - **Draining.** Once a quiet run may start, nothing else does until it has run. Cores stand
   idle while the last builds end. The alternative, waiting for a moment when nothing runs,
@@ -203,3 +203,22 @@ for commands queued by hand, it uses the guess.
   between programs cheaply. It is reported, but it holds nothing back.
 - **No guessing.** Words such as "perf" in a command don't make it a quiet run. They mostly
   match file names.
+
+## Agents on Strata
+
+- **A job like any other.** An agent can work for an hour. As a job it is visible, can be
+  cancelled, and ends with everything it started. It reserves half a core, because the model
+  server does the work. Agents have a limit of their own, as one model can rarely serve two.
+- **Its tests are separate jobs.** The CLI gets the same hook as every chat. If the tests ran
+  inside the agent's own job, nobody would count their cores and RAM.
+- **Nothing may hold those tests back for good.** The agent ends only when they have run. So a
+  pause and a paused project don't apply to them, a quiet run waits until the agent has ended, and an agent doesn't
+  count as "something runs" for a job that needs the whole budget. Otherwise an update, which pauses
+  the queue and waits for running jobs, would wait forever. A demanding app can hold them back, because it
+  ends by itself.
+- **The hook checks the agent's list.** A command that the hook allows skips the CLI's own
+  rules, so the hook compares it with the list first. It refuses any other build or test, also a
+  listed one with a pipe or `cd`: the CLI lets those through, and they would run uncounted in the
+  agent's own job.
+- **Settings of its own.** The CLI uses a settings folder inside deanery's. The agent is refused if
+  that folder sets permissions, hooks or plugins, because they would widen what it may do.

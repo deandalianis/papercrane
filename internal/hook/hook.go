@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/deandalianis/deanery/internal/agent"
 	"github.com/deandalianis/deanery/internal/client"
 	"github.com/deandalianis/deanery/internal/config"
 )
@@ -45,7 +46,7 @@ type decision struct {
 // Words an agent can put in front of a command: DEANERY_FRESH=1 runs a check
 // even if nothing has changed, DEANERY_FIRST=1 goes ahead of other jobs, and
 // DEANERY_QUIET=1 runs alone because it measures performance.
-var options = regexp.MustCompile(`(?i)(?:\$env:)?DEANERY_(FRESH|FIRST|QUIET)\s*=\s*["']?1["']?(?:\s*(?:;|&&)\s*|\s+)`)
+var options = regexp.MustCompile(`(?i)(?:\$env:|\bexport\s+)?DEANERY_(FRESH|FIRST|QUIET)\s*=\s*["']?1["']?(?:\s*(?:;|&&)\s*|\s+)`)
 
 var lookCmd = regexp.MustCompile(`^(?:&\s*)?"([^"]+)"\s+(?:status|log\s+\d+)$`)
 var waitCmd = regexp.MustCompile(`^(?:&\s*)?"([^"]+)"\s+wait\s+(\d+)$`)
@@ -112,6 +113,17 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 	}
 	rulesFrom := []string{os.Getenv("CLAUDE_PROJECT_DIR"), ev.Cwd, project.Worktree, project.Main}
 	v := judge(gather(rulesFrom, cfg.ExtraSettings), ev.Tool, cmd, shell)
+	hold, timeout := holdSeconds, maxTimeoutMS
+	if agent.Inside() != 0 {
+		// An agent on Strata has its own short list of commands, and time to wait.
+		if v = allow; !agent.Allowed(cmd) {
+			// The CLI itself would let pipes and cd through, and the build would run
+			// inside the agent's job, where nobody counts its cores and RAM.
+			send(output{Hook: &decision{Event: "PreToolUse", Decision: "deny", Reason: "Run only one of these, exactly as written, from the worktree folder and without cd, pipes or redirects: " + os.Getenv(agent.AllowVar)}})
+			return
+		}
+		hold, timeout = 24*60*60, 24*60*60*1000
+	}
 	if v == deny {
 		return // Claude Code blocks the original itself
 	}
@@ -125,11 +137,11 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 	t := client.Ticket{Command: r.Rest, Shell: shell, Rule: r.Rule, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share,
 		Limit: r.Limit, First: first, Quiet: r.Quiet,
 		Reuse:      r.Reuse && !fresh && cfg.ReuseMinutes > 0,
-		HoldSecond: holdSeconds, Session: ev.Session, Agent: ev.Agent, Chat: ev.Chat, Title: r.Title, Check: r.Check, Taps: r.Taps, Piped: r.Piped, Early: r.Early}
+		HoldSecond: hold, Session: ev.Session, Agent: ev.Agent, Chat: ev.Chat, Title: r.Title, Check: r.Check, Taps: r.Taps, Piped: r.Piped, Early: r.Early}
 	if bg, _ := ev.Input["run_in_background"].(bool); bg {
 		t.HoldSecond = 0
 	} else {
-		ev.Input["timeout"] = maxTimeoutMS
+		ev.Input["timeout"] = timeout
 	}
 	if client.SaveTicket(id, t) != nil {
 		return

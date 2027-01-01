@@ -33,7 +33,7 @@ func (s *Server) keep() error {
 		k.Jobs = append(k.Jobs, keptJob{j, j.req})
 	}
 	for _, j := range s.sorted() {
-		if j.State == Queued {
+		if j.State == Queued && j.Parent == 0 { // an agent ends with the service
 			k.Jobs = append(k.Jobs, keptJob{j, j.req})
 		}
 	}

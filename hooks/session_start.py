@@ -14,8 +14,8 @@ from workflow_settings import (
     strata_commands, strata_mode,
 )
 
+CHOICES_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "work_choices.py")
 PAUSE_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pause_state.py")
-STRATA_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "strata_run.py")
 TRAIN_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "train_state.py")
 
 TRAIN_RULE = """
@@ -29,8 +29,8 @@ once and pushes (merge-train). Its state is kept by:
 
 STRATA_RULE = """
 Strata delegation: {mode}. Coding pieces may go to the local Strata model; use the
-delegate-to-strata skill. Its runner:
-  python "{strata_tool}" check | run
+delegate-to-strata skill. Agents run through the queue:
+  "{deanery}" agent check | run
 """
 
 
@@ -47,21 +47,30 @@ See what runs and waits:
 """
 
 
-def deanery_notice(first="merge-branch"):
-    """How to use deanery, or "" on a computer without it."""
+def deanery_path():
+    """The installed queue, or "" on a computer without it."""
     installed = os.path.join(os.environ.get("LOCALAPPDATA") or "", "deanery", "bin", "deanery.exe")
     path = installed if os.path.isfile(installed) else shutil.which("deanery")
-    return DEANERY_RULE.format(deanery=path.replace("\\", "/"), first=first) if path else ""
+    return path.replace("\\", "/") if path else ""
+
+
+def deanery_notice(first="merge-branch"):
+    """How to use deanery, or "" on a computer without it."""
+    path = deanery_path()
+    return DEANERY_RULE.format(deanery=path, first=first) if path else ""
 
 
 def strata_notice(settings):
     """The rule about Strata delegation, or "" when it is off and not set."""
     mode = strata_mode(settings)
     if mode != "off":
-        rule = STRATA_RULE.format(mode=mode, strata_tool=STRATA_TOOL)
+        path = deanery_path()
+        if not path:
+            return "\nStrata delegation is on, but deanery's queue, which runs the agents, isn't installed here. Do the coding yourself.\n"
+        rule = STRATA_RULE.format(mode=mode, deanery=path)
         commands = strata_commands(settings)
         if commands:
-            rule += "Pass each Strata command as --allow-command: %s\n" % ", ".join(
+            rule += "Pass each Strata command as --allow: %s\n" % ", ".join(
                 '"%s"' % command for command in commands)
         return rule
     value = settings.get(STRATA_SETTING, "").strip()
@@ -109,8 +118,14 @@ Core rules:
   owner which you created. Ask before editing the description of an item that is not
   yours. Never answer a question for the owner.
 - Every agent or session you start gets the model and effort that fit the item's
-  **Difficulty** line (coordinate-items/model-and-effort.md). If the item is harder
-  than rated, correct that line and say so.
+  **Difficulty** line (coordinate-items/model-and-effort.md). The owner chooses them; see
+  the current ones just before you start one:
+  python "{choices_tool}"
+  The rating decides: don't raise it before the work starts, not for money or sign-in code
+  either (that gets a stronger reviewer). After a first failed review or test round only the
+  effort goes up, and a stronger model comes after a second.
+- An agent that only searches, reads or lists files gets `model: haiku`, `effort: low`
+  (`sonnet` for a hard item). Without `model` it runs on yours, which costs far more.
 - A session a coordinator started ends every turn with its status, such as
   "Finished {key}-12: nothing left.", as the first sentence of the next-step box's
   recap (coordinate-items, "Status lines"), and leaves pulling the repository
@@ -153,6 +168,7 @@ def main():
         test=settings.get("Test command") or "(not set)",
         shared=settings.get("Shared files") or "AGENTS.md, README.md",
         pause_tool=PAUSE_TOOL,
+        choices_tool=CHOICES_TOOL,
         integration=integration,
         main_rule=MAIN_RULE.format(integration=integration) if integration != "main" else "",
     )

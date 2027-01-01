@@ -21,7 +21,7 @@ class UpdateNoticeTest(unittest.TestCase):
         self.project = os.path.join(self.base, "project")
         os.makedirs(os.path.join(self.project, ".git"))
         self.write(os.path.join(self.project, "AGENTS.md"),
-                   "## Workflow settings\n\n- Owner: Dean\n- Plane project: DRY\n")
+                   "## Workflow settings\n\n- Owner: Sam\n- Plane project: DRY\n")
         # The copy of the plugin this session loaded.
         self.root = os.path.join(self.base, "loaded")
         self.write(os.path.join(self.root, ".claude-plugin", "plugin.json"),

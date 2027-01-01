@@ -17,7 +17,7 @@ sys.path.insert(0, HOOKS)
 import pause_state  # noqa: E402
 from guard_git import check  # noqa: E402
 
-AGENTS = "## Workflow settings\n\n- Owner: Dean\n- Plane project: DRY\n- Test command: t\n"
+AGENTS = "## Workflow settings\n\n- Owner: Sam\n- Plane project: DRY\n- Test command: t\n"
 
 
 def git(folder, *args):
@@ -49,7 +49,7 @@ class PauseStateTest(unittest.TestCase):
 
     def test_project_pause_stop_and_resume(self):
         self.assertEqual(pause_state.notice_for(self.tree), "")
-        pause_state.pause(self.repo, reason="lunch", by="Dean", keep_going=True)
+        pause_state.pause(self.repo, reason="lunch", by="Sam", keep_going=True)
         notice = pause_state.notice_for(self.tree)
         self.assertIn("DRY-12 is paused", notice)
         self.assertIn("stopped DRY-12 --where", notice)

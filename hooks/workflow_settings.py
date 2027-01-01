@@ -36,7 +36,7 @@ def _is_section_heading(line):
 def parse_settings(text):
     """Return the settings as a dict, or None when the text has no settings section.
 
-    Bold or italic markup around names and values is ignored ("- **Owner:** Dean").
+    Bold or italic markup around names and values is ignored ("- **Owner:** Sam").
     Any markdown heading ends the section.
     """
     lines = text.splitlines()
@@ -164,7 +164,7 @@ def integration_branch(settings):
 def plane_key(settings):
     """Return the Plane project identifier in upper case, or "" when it is not set.
 
-    Only the first word counts: "PAPERPLANE (main project)" gives "PAPERPLANE".
+    Only the first word counts: "SHOP (main project)" gives "SHOP".
     """
     match = re.search(r"[A-Za-z0-9]+", settings.get("Plane project", ""))
     return match.group().upper() if match else ""

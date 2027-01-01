@@ -45,7 +45,7 @@ func TestBudgetFollowsWhetherSomebodyIsHere(t *testing.T) {
 	want("normal")
 }
 
-func TestGamesAreNoticed(t *testing.T) {
+func TestDemandingAppsAreNoticed(t *testing.T) {
 	t.Setenv("DEANERY_HOME", t.TempDir())
 	s, err := New("", "")
 	if err != nil {
@@ -53,23 +53,23 @@ func TestGamesAreNoticed(t *testing.T) {
 	}
 	here := proc.Presence{Idle: time.Minute}
 	s.present = func() proc.Presence { return here }
-	s.games = map[string]string{"valheim": "valheim", "wow": "Wow"}
+	s.apps = map[string]string{"valheim": "valheim", "wow": "Wow"}
 	s.playing = map[int]string{7: "valheim", 9: "Wow"}
 	want := func(kind, name string) {
 		t.Helper()
-		s.focusEnd = time.Time{} // without the delay after a game
+		s.focusEnd = time.Time{} // without the delay after an app closes
 		if s.applyCaps(); s.budget.Kind != kind || s.budget.Name != name {
 			t.Fatalf("got %+v, want %s %s", s.budget, kind, name)
 		}
 	}
-	want("gaming", "valheim")
+	want("demanding", "valheim")
 	here.Front = 9
-	want("gaming", "Wow")
-	if !s.budget.Focus || s.budget.CPU != s.cfg.Gaming.CPU {
+	want("demanding", "Wow")
+	if !s.budget.Focus || s.budget.CPU != s.cfg.Demanding.CPU {
 		t.Errorf("got %+v", s.budget)
 	}
 	here.Idle = time.Hour // with a game pad
-	want("gaming", "Wow")
+	want("demanding", "Wow")
 	here.Front = 1 // left open behind something else
 	want("away", "Away")
 	here.Idle = 0
@@ -80,28 +80,52 @@ func TestGamesAreNoticed(t *testing.T) {
 			t.Fatal(w.Body)
 		}
 	}
-	set(`{"not_game": "valheim"}`)
-	want("gaming", "Wow")
-	set(`{"not_game": "wow.exe"}`)
+	set(`{"not_demanding": "valheim"}`)
+	want("demanding", "Wow")
+	set(`{"not_demanding": "wow.exe"}`)
 	want("normal", "Normal")
-	here.Game = true
-	want("gaming", "a full-screen game")
-	here.Game = false
-	set(`{"is_game": "valheim"}`)
-	want("gaming", "valheim")
-	set(`{"detect_games": false}`)
+	here.Exclusive = true
+	want("demanding", "a full-screen app")
+	here.Exclusive = false
+	set(`{"is_demanding": "valheim"}`)
+	want("demanding", "valheim")
+	set(`{"detect_demanding": false}`)
 	want("normal", "Normal")
 	// Something Windows doesn't know.
-	set(`{"is_game": "render.exe"}`)
+	set(`{"is_demanding": "render.exe"}`)
 	s.playing[11] = "render"
-	want("gaming", "render")
-	set(`{"not_game": "render"}`)
+	want("demanding", "render")
+	set(`{"not_demanding": "render"}`)
 	want("normal", "Normal")
-	if c := s.cfg; len(c.Games) != 0 || len(c.NotGames) != 1 {
-		t.Errorf("got %v and %v", c.Games, c.NotGames)
+	if c := s.cfg; len(c.DemandingApps) != 0 || len(c.NotDemanding) != 1 {
+		t.Errorf("got %v and %v", c.DemandingApps, c.NotDemanding)
 	}
-	set(`{"normal": {"cpu": 1, "ram_gb": 3, "min_free_ram_gb": 2}, "gaming": {"cpu": 0, "ram_gb": 4, "min_free_ram_gb": 5}}`)
-	if c := s.cfg; c.CPU != 1 || c.RAMGB != 3 || c.MinFreeRAMGB != 2 || c.Gaming != (config.Amount{RAMGB: 4, MinFreeRAMGB: 5}) {
+	set(`{"normal": {"cpu": 1, "ram_gb": 3, "min_free_ram_gb": 2}, "demanding": {"cpu": 0, "ram_gb": 4, "min_free_ram_gb": 5}}`)
+	if c := s.cfg; c.CPU != 1 || c.RAMGB != 3 || c.MinFreeRAMGB != 2 || c.Demanding != (config.Amount{RAMGB: 4, MinFreeRAMGB: 5}) {
 		t.Errorf("got %+v", c)
+	}
+}
+
+func TestWorkflowSettingsAreSaved(t *testing.T) {
+	t.Setenv("DEANERY_HOME", t.TempDir())
+	s, err := New("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(body string) int {
+		w := httptest.NewRecorder()
+		s.settings(w, httptest.NewRequest("POST", "/api/settings", strings.NewReader(body)))
+		return w.Code
+	}
+	const good = `{"agents": 2, "max_jobs": 3, "workflow": {"easy": {"model": "haiku", "effort": "low"}, "medium": {"model": "sonnet", "effort": "medium"}, "hard": {"model": "fable", "effort": "max"}, "items": 4}}`
+	if code := set(good); code != 200 {
+		t.Fatal(code)
+	}
+	if code := set(`{"workflow": {"easy": {"model": "gpt", "effort": "low"}}}`); code == 200 {
+		t.Error("a wrong model was accepted")
+	}
+	c, err := config.Load(config.Default(64))
+	if err != nil || c.Agents != 2 || c.MaxJobs != 3 || c.Workflow.Items != 4 || c.Workflow.Hard.Model != "fable" || c.Workflow.Easy.Model != "haiku" {
+		t.Errorf("got %+v, %v", c.Workflow, err)
 	}
 }

@@ -1,13 +1,11 @@
 package server
 
 import (
-	"os"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/deandalianis/deanery/internal/config"
 	"github.com/deandalianis/deanery/internal/proc"
 	"github.com/deandalianis/deanery/internal/sched"
 )
@@ -32,7 +30,7 @@ func TestVerdictOnAQuietRun(t *testing.T) {
 		{0.53, 0.5, time.Minute, 5, false, false, false, "used 3% of the PC", "graphics"},
 		{0.72, 0.5, time.Minute, 57, false, false, true, "57% busy", "Somebody"},
 		{0.5, 0.5, time.Minute, -1, true, false, false, "Somebody", "again"},
-		{0.5, 0.5, time.Minute, -1, true, true, true, "game", "Somebody"},
+		{0.5, 0.5, time.Minute, -1, true, true, true, "demanding app", "Somebody"},
 		{0.9, 0.1, time.Second, -1, false, false, false, "too briefly", "again"},
 	} {
 		end, h := run(x.busy, x.own, x.long)
@@ -115,19 +113,5 @@ func TestPowerShellScriptsThatNeedTheirFirstLine(t *testing.T) {
 		if (utf8Output(script) == "") != first {
 			t.Errorf("%q: got %q", script, utf8Output(script))
 		}
-	}
-}
-
-func TestAnOldConfigIsStoredInTheNewForm(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
-	const old = `{"cpu": 3, "ram_gb": 5, "programs": [{"name": "GAME.EXE", "cpu": 1, "ram_gb": 1}]}`
-	os.WriteFile(config.Path("config.json"), []byte(old), 0o600)
-	if _, err := New("", ""); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(config.Path("config.json"))
-	kept, _ := os.ReadFile(config.Path("config-1.4.json"))
-	if !strings.Contains(string(b), `"away"`) || !strings.Contains(string(b), "GAME.EXE") || string(kept) != old {
-		t.Errorf("got %s and %s", b, kept)
 	}
 }

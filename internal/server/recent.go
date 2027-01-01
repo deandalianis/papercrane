@@ -133,7 +133,7 @@ func (s *Server) startsIn() map[int]int {
 		return out // builds are slowed, by nobody knows how much
 	}
 	lim, running, queued := s.view()
-	if len(queued) == 0 || lim.Paused != "" {
+	if len(queued) == 0 || lim.Paused != "" || lim.Hold != "" {
 		return out
 	}
 	now := time.Now()

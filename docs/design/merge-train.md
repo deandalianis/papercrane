@@ -1,7 +1,6 @@
 # Merge trains
 
-Status: written on 2026-12-25 while the owner was away. Off by default, so nothing changes until a
-project turns it on.
+Date: 2026-12-25. Status: built. Off by default, so nothing changes until a project turns it on.
 
 ## Why
 
@@ -9,13 +8,12 @@ With several items running, each session rebases, runs all tests and pushes. Whi
 another pushes, so it rebases and tests again. A merge train tests the finished branches
 together, once, and pushes them together.
 
-Paper Plane has worked this way with rules in its own `AGENTS.md`: sessions say "Ready to push",
-and one session merges, tests and pushes. This makes it a setting for any project. The rules here
-follow the owner's description of it; its `AGENTS.md` could not be read while writing this.
+One project already worked this way with rules in its own `AGENTS.md`: sessions say "Ready to push",
+and one session merges, tests and pushes. This makes it a setting for any project.
 
 ## Not goals
 
-- Changing Paper Plane's own rules. `AGENTS.md` wins over the plugin, and the setting stays unset there.
+- Replacing rules that a project already has. `AGENTS.md` wins over the plugin.
 - More than one train at a time in a project.
 - Pull requests.
 

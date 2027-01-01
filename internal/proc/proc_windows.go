@@ -402,7 +402,7 @@ func Present() Presence {
 	var s int32
 	if r, _, _ := notificationState.Call(uintptr(unsafe.Pointer(&s))); r == 0 {
 		p.Locked = s == notPresent
-		p.Game = s == d3dFullScreen
+		p.Exclusive = s == d3dFullScreen
 		p.Fullscreen = s == busy || s == d3dFullScreen || s == presentation
 	}
 	if h, _, _ := getForegroundWindow.Call(); h != 0 {

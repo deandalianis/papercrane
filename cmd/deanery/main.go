@@ -45,7 +45,7 @@ Use
   budget [--cpu N] [--ram N] [--free N]
                           show or change the overall CPU cores, RAM in GB, and
                           RAM to always leave free
-  mode [auto|manual]      auto gives builds less during games and more while you are away
+  mode [auto|manual]      auto gives builds less beside a demanding app, more while you are away
   pause [1h] | resume     stop starting jobs, for a while or until you resume
   pause --project [folder]
   resume --project [folder]
@@ -59,6 +59,10 @@ Use
   run [--quiet] -- command args
                           queue a command yourself; --quiet is for one that measures
                           performance: it runs alone, while you are away
+  agent check             see whether Strata, a local model server, can run agents
+  agent run --brief FILE --test "command" [--worktree DIR] [--allow "command"]...
+            [--fetch DOMAIN]... [--effort low|medium|high|max] [--minutes N]
+                          have an agent on Strata do a piece of coding
   doctor                  check the setup and say how to fix it
   selftest                check that limits and measuring work on this PC
   check "command"         show what deanery would do with a command
@@ -93,6 +97,10 @@ func run(args []string) int {
 		fmt.Println("deanery", server.Version)
 	case "_exec":
 		return gate(args)
+	case "agent":
+		return agentCommand(args)
+	case "_agent":
+		return agentJob(args)
 	case "_spin":
 		return spin()
 	case "selftest":
@@ -483,8 +491,8 @@ func control(name string, args []string) int {
 		fmt.Println(describe(s))
 		g := s.Config
 		fmt.Printf("  auto    %g cores and %g GB while you use the PC\n", g.CPU, g.RAMGB)
-		if g.DetectGames {
-			fmt.Printf("          %g cores and %g GB while a game runs\n", g.Gaming.CPU, g.Gaming.RAMGB)
+		if g.DetectDemanding {
+			fmt.Printf("          %g cores and %g GB while a demanding app runs\n", g.Demanding.CPU, g.Demanding.RAMGB)
 		}
 		if g.AwayMinutes > 0 {
 			fmt.Printf("          %g cores and %g GB when it is locked or unused for %d minutes\n", g.Away.CPU, g.Away.RAMGB, g.AwayMinutes)
@@ -669,7 +677,7 @@ func waiting(j server.Job) string {
 
 func describe(s server.State) string {
 	switch b := s.Budget; b.Kind {
-	case "gaming":
+	case "demanding":
 		return "Builds are stepping aside for " + b.Name + "."
 	case "away":
 		return "Mode: auto. You are away, so builds may use more until you are back."

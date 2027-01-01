@@ -27,18 +27,18 @@ changes nothing but documentation (`.md` files) needs no review.
 
    Start it with the model and effort that fit the item's **Difficulty** line, from
    the "Code reviewer" row of
-   [model-and-effort.md](../coordinate-items/model-and-effort.md). Never pick a
-   weaker reviewer than that table says to save tokens.
+   [model-and-effort.md](../coordinate-items/model-and-effort.md). Changes to money, sign-in,
+   rights or private data get the reviewer for a hard item. Never pick a weaker reviewer
+   than that to save tokens.
 2. Ask it to look for bugs, missed "Done when" points and broken rules from AGENTS.md,
    and to rank what it finds by how serious it is.
 3. Fix the serious findings, then run all tests again (the "Test command" setting,
    with `DEANERY_FRESH=1` in front if this computer has deanery). With `Merge train: on` in
    the Workflow settings, run only the tests for what you changed; the train runs them
    all.
-   If it found serious problems in an item rated easy or medium, raise the item's
-   **Difficulty** line one step (as `pick-up-item` says), review the fixes again at
-   the new rating, and say so in chat (with a coordinator, as a "Rating raised"
-   status).
+   If it found serious problems in an item rated easy or medium, have the fixes reviewed
+   again. That was a failed round: the first asks for more effort, the second for the model
+   of a hard item ("Change course" in model-and-effort.md).
 4. If you cannot fix a serious finding, do not merge. Move the item to Blocked and
    comment on the finding.
 5. Remember what the review found and what you left unfixed: the finishing comment

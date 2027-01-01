@@ -166,7 +166,7 @@ func (h *hearing) verdict(end point, slowed bool) (text string, disturbed bool) 
 		text += fmt.Sprintf(" The graphics card was already %d%% busy before it started, which matters for frame times.", h.gpu)
 	}
 	if slowed {
-		text += " A game was running, so it was slowed down."
+		text += " A demanding app was running, so it was slowed down."
 		disturbed = true
 	} else if h.here {
 		text += " Somebody may have used the PC meanwhile."

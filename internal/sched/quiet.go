@@ -37,8 +37,8 @@ func alone(now time.Time, lim Limits, running, queued []Job) (id int, why map[in
 			}
 		case j.Held:
 			why[j.ID] = "on hold"
-		case lim.Paused != "":
-			why[j.ID] = lim.Paused
+		case lim.stopped(j) != "":
+			why[j.ID] = lim.stopped(j)
 		case j.Docker && lim.NoDocker != "":
 			why[j.ID] = lim.NoDocker
 		case lim.Quiet != "" && j.Priority == 0:
@@ -61,7 +61,26 @@ func alone(now time.Time, lim Limits, running, queued []Job) (id int, why map[in
 		return 0, why, rest, false
 	}
 	behind(ready, fmt.Sprintf("job %d measures performance and goes first", pick.ID))
-	behind(rest, fmt.Sprintf("job %d measures performance and runs alone next", pick.ID))
+	next := fmt.Sprintf("job %d measures performance and runs alone next", pick.ID)
+	// An agent may work for hours and needs its tests to end, so everything but
+	// another agent goes on until then.
+	for _, r := range running {
+		if !r.Agent {
+			continue
+		}
+		var agents, others []Job
+		for _, j := range rest {
+			if j.Agent {
+				agents = append(agents, j)
+			} else {
+				others = append(others, j)
+			}
+		}
+		behind(agents, next)
+		why[pick.ID] = fmt.Sprintf("runs alone, once the agent in job %d ends", r.ID)
+		return 0, why, others, false
+	}
+	behind(rest, next)
 	delete(why, pick.ID)
 	switch {
 	case len(running) == 1:

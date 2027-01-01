@@ -1,6 +1,6 @@
 ---
 name: adopt-workflow
-description: Use when asked to set up a project for the dean workflow, deanery, the agent workflow, or the Plane and worktree workflow ("set this up for dean workflow", "use the dean workflow here", "adopt the workflow"), in a new, empty or existing project or repository, to check or refresh the settings of a project that already uses it ("set it up again", "re-adopt", "update the workflow settings"), or to move a project's own copy of the workflow rules over to the plugin.
+description: Use when asked to set up a project for deanery, the agent workflow, or the Plane and worktree workflow ("set this up for deanery", "use the agent workflow here", "adopt the workflow"), in a new, empty or existing project or repository, to check or refresh the settings of a project that already uses it ("set it up again", "re-adopt", "update the workflow settings"), or to move a project's own copy of the workflow rules over to the plugin.
 ---
 
 # Set up a project for the workflow
@@ -57,7 +57,7 @@ a GitHub repository). Everything inside the repository you may do, then show the
      (for example `gh repo create <name> --private --source . --remote origin`).
    - A `master` branch and no `main`: ask before renaming it.
 2. **Plane project.** Use the one the owner named, or, with the owner's yes, create it
-   (`mcp__plane__project`) with a short upper-case identifier, such as `PAPERPLANE`.
+   (`mcp__plane__project`) with a short upper-case identifier, such as `SHOP`.
    Make sure it has exactly these states: Backlog, Todo, In Progress, Blocked, Done,
    Cancelled (`mcp__plane__state`). Add the missing ones; ask before renaming or
    removing a state that has items in it.

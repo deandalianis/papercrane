@@ -1,13 +1,13 @@
 # Updates and restarts that don't lose running work
 
-Date: 2027-01-01. Status: agreed with Dean in chat, built on branch `update-flow`.
+Date: 2027-01-01. Status: built.
 
 ## Why
 
 About twenty chats work at the same time. A new version of the plugin or of deanery, or a
 restart of the Claude app, should not cost any of their work.
 
-## What Dean asked for
+## What was asked for
 
 - Be asked, before an update that interrupts work, whether to pause all running work. On yes:
   pause, install, ask for a restart if needed, and resume everything that was running.
@@ -21,7 +21,7 @@ restart of the Claude app, should not cost any of their work.
 | Skills, rules, hook scripts | The app, by itself | No. Running chats switch over with their next message or command. |
 | The list of hooks (`hooks.json`) | The app, by itself | A restart is needed, which can wait. The notice says so. |
 | deanery | `update-workflow`, after asking | Running builds are finished first. Waiting jobs stay in line. |
-| The Claude app, Windows | Dean | `update-workflow` pauses everything before and resumes it after. |
+| The Claude app, Windows | You | `update-workflow` pauses everything before and resumes it after. |
 
 The plugin's own updates used to need a restart because a chat keeps the hook commands it
 started with. `hooks.json` now names `run_hook.py`, which hands each event to the newest
@@ -32,14 +32,14 @@ installed copy. If that copy breaks, the chat's own copy runs.
 - **The state is written before anything is paused**, so a crash can't leave a pause that
   nobody knows about. A forgotten update is announced in the next chat after 45 minutes.
 - **Projects are kept by their main folder**, because a worktree can be removed meanwhile.
-- **Only the update's own pauses are lifted.** What Dean paused or resumed himself stays.
+- **Only the update's own pauses are lifted.** What the owner paused or resumed stays.
 - **A chat is listed again until it is marked as resumed**, so a crash can't skip one.
 - **The prompt hook never uses the network.** The app keeps the marketplace's clone up to
   date, and the hook reads deanery's version from it.
 - **While a project finishes up**, an item with a branch counts as running. The Git guard
   refuses worktrees for other items, except those that repair the integration branch. Merge
   trains go on.
-- **The restart is Dean's.** A one-time scheduled task resumes the work afterwards, and
+- **The restart is the owner's.** A one-time scheduled task resumes the work afterwards, and
   "resume" in any chat does the same.
 
 ## Checked

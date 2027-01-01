@@ -62,8 +62,9 @@ func chatTitle(path string) string {
 }
 
 const (
-	idleCores = 0.05            // less than this is no work
-	idleLong  = 5 * time.Minute // without work or output, before it is worth a hint
+	idleCores = 0.05             // less than this is no work
+	idleAgent = 30 * time.Minute // the same for an agent, which waits for its model
+	idleLong  = 5 * time.Minute  // without work or output, before it is worth a hint
 )
 
 // hint says what is odd about a running job, or returns "". It is only a hint:
@@ -72,10 +73,19 @@ func (s *Server) hint(j *Job, now time.Time) string {
 	if j.State != Running || s.budget.Focus {
 		return "" // builds are slowed, so this says nothing
 	}
-	if d := now.Sub(j.busyAt); !j.busyAt.IsZero() && d >= idleLong {
+	for _, c := range s.jobs {
+		if c.Parent == j.ID {
+			return "" // it waits for a build of its own
+		}
+	}
+	long := idleLong
+	if j.Strata {
+		long = idleAgent
+	}
+	if d := now.Sub(j.busyAt); !j.busyAt.IsZero() && d >= long {
 		return fmt.Sprintf("No CPU use and no output for %d min, so it may be stuck", int(d.Minutes()))
 	}
-	if most := longestRun(s.history, j); most > 0 && !j.Slowed && now.Sub(j.Started) > max(2*most, most+2*time.Minute) {
+	if most := longestRun(s.history, j); most > 0 && !j.Slowed && !j.Strata && now.Sub(j.Started) > max(2*most, most+2*time.Minute) {
 		return fmt.Sprintf("Takes longer than usual: earlier runs took %s at most", about(most))
 	}
 	return ""

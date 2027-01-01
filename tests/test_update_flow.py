@@ -21,7 +21,7 @@ sys.path.insert(0, HOOKS)
 import pause_state  # noqa: E402
 import update_flow as flow  # noqa: E402
 
-AGENTS = "## Workflow settings\n\n- Owner: Dean\n- Plane project: %s\n- Test command: t\n"
+AGENTS = "## Workflow settings\n\n- Owner: Sam\n- Plane project: %s\n- Test command: t\n"
 def git(folder, *args):
     subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@t"] + list(args), check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

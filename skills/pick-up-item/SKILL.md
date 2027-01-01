@@ -109,10 +109,11 @@ item. When you have it, move the item back to In Progress.
   item's scope, for a follow-up, or for a bug you noticed. Write them as
   `plan-in-plane` says, and list them in your item's comments. Ask before you change
   the description of an item that is not yours.
-- If your item turns out harder than rated, correct its **Difficulty** line (change
-  only that line and keep the rest of the description as it is), comment on why, and
-  say so in chat (with a coordinator, as a "Rating raised" status), so you can be
-  given a stronger model or more effort.
+- If a review finds serious problems, or tests keep failing and you can't explain it, follow "Change
+  course" in [model-and-effort.md](../coordinate-items/model-and-effort.md): more effort
+  after the first time, a stronger model only after the second. Only then correct the
+  item's **Difficulty** line (that line only) and comment on why. Say each step in chat
+  (with a coordinator, as a "Rating raised" status).
 - If the session rules show Strata delegation as `smart` or `strata-first`, follow
   `delegate-to-strata` before writing code.
 - Any agent you start (a helper that searches or reads files, a reviewer) gets the

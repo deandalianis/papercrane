@@ -42,7 +42,7 @@ type Presence struct {
 	Idle       time.Duration // since the last key press or mouse movement; 0 if unknown
 	Locked     bool          // or showing the screen saver, or another user's desktop
 	Fullscreen bool          // a film, a game or a presentation covers the screen
-	Game       bool          // a game has exclusive use of the screen
+	Exclusive  bool          // a program has exclusive use of the screen
 	Front      int           // the process whose window has the keyboard; 0 if unknown
 }
 

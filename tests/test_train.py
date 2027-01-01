@@ -24,7 +24,7 @@ import workflow_settings  # noqa: E402
 from guard_git import check  # noqa: E402
 from workflow_settings import merge_train, no_test_run  # noqa: E402
 
-AGENTS = ("## Workflow settings\n\n- Owner: Dean\n- Plane project: DRY\n- Test command: t\n"
+AGENTS = ("## Workflow settings\n\n- Owner: Sam\n- Plane project: DRY\n- Test command: t\n"
           "- Integration branch: `develop`\n- No-test-run files: `*.md`\n- Merge train: on\n")
 TOOL = os.path.join(HOOKS, "train_state.py")
 

@@ -56,7 +56,7 @@ func TestBrokenConfigKeepsDefaults(t *testing.T) {
 func TestBudgetNow(t *testing.T) {
 	c := Default(64)
 	c.CPU, c.RAMGB, c.MinFreeRAMGB = 12, 32, 10
-	c.Away, c.Manual, c.Gaming = Amount{22, 44, 4}, Amount{6, 20, 8}, Amount{5, 10, 12}
+	c.Away, c.Manual, c.Demanding = Amount{22, 44, 4}, Amount{6, 20, 8}, Amount{5, 10, 12}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestBudgetNow(t *testing.T) {
 			t.Errorf("got %+v, want %s %v %v", x.b, x.name, x.cpu, x.free)
 		}
 	}
-	c.Gaming.CPU = 0
+	c.Demanding.CPU = 0
 	if b := c.BudgetNow("valheim", false); !b.Hold || b.CPU != 1 {
 		t.Errorf("0 cores must start nothing new, got %+v", b)
 	}
@@ -80,12 +80,12 @@ func TestBudgetNow(t *testing.T) {
 	if b := c.BudgetNow("valheim", true); b.Amount != c.Manual || b.Focus || b.Hold {
 		t.Errorf("manual must win, got %+v", b)
 	}
-	c.Games, c.NotGames = []string{"render.exe"}, []string{"Editor"}
-	if !c.IsGame("render") || !c.IsGame("valheim") || c.IsGame("editor.exe") {
-		t.Error("the lists of games don't count")
+	c.DemandingApps, c.NotDemanding = []string{"render.exe"}, []string{"Editor"}
+	if !c.IsDemanding("render") || !c.IsDemanding("valheim") || c.IsDemanding("editor.exe") {
+		t.Error("the lists of apps don't count")
 	}
-	if c.DetectGames = false; !c.IsGame("Render.exe") || c.IsGame("valheim") {
-		t.Error("only the listed game must count")
+	if c.DetectDemanding = false; !c.IsDemanding("Render.exe") || c.IsDemanding("valheim") {
+		t.Error("only the listed app must count")
 	}
 	c.Mode = "night"
 	if c.Validate() == nil {
@@ -94,40 +94,6 @@ func TestBudgetNow(t *testing.T) {
 	c.Mode, c.Away.CPU = "auto", 0
 	if c.Validate() == nil {
 		t.Error("no cores while away were accepted")
-	}
-}
-
-func TestOldModesBecomeTheBudgetForBeingAway(t *testing.T) {
-	t.Setenv("DEANERY_HOME", t.TempDir())
-	load := func(text string) Config {
-		t.Helper()
-		if err := os.WriteFile(Path("config.json"), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		c, err := Load(Default(64))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-	c := load(`{"cpu": 18, "ram_gb": 22, "min_free_ram_gb": 10, "mode": "night", "fullscreen_games": false, "programs": [{"name": "League of Legends.exe", "cpu": 4, "ram_gb": 12}], "quiet": {"name": "", "cpu": 3, "ram_gb": 9}, "modes": [
-		{"name": "Lunch", "from": "", "to": "", "cpu": 20, "ram_gb": 30}, {"name": "Night", "from": "00:00", "to": "08:00", "cpu": 23, "ram_gb": 45}]}`)
-	if c.Mode != "auto" || c.Away != (Amount{23, 45, 4}) || c.Manual != (Amount{18, 22, 10}) || c.Gaming != (Amount{3, 9, 10}) || c.DetectGames || len(c.Games) != 1 || c.Games[0] != "League of Legends.exe" || c.AwayMinutes != 10 {
-		t.Errorf("got %+v", c)
-	}
-	// Once saved, it isn't an old file any more.
-	c.Mode, c.Away.CPU = "manual", 9
-	if err := Save(c); err != nil {
-		t.Fatal(err)
-	}
-	if again, err := Load(Default(64)); err != nil || again.Mode != "manual" || again.Away.CPU != 9 {
-		t.Errorf("got %+v %v", again, err)
-	}
-	if c := load(`{"cpu": 5, "ram_gb": 20, "mode": "manual", "manual": {"cpu": 2, "ram_gb": 3}, "detect_games": true, "fullscreen_games": false, "quiet": {"cpu": 4}}`); c.Mode != "manual" || c.Manual.CPU != 2 || !c.DetectGames || c.Gaming.CPU != 4 || c.Gaming.RAMGB != Default(64).Gaming.RAMGB {
-		t.Errorf("what the file says in the new way must stay, got %+v", c)
-	}
-	if c := load(`{"cpu": 5, "modes": []}`); c.Mode != "auto" || c.Away != Default(64).Away || c.Manual.CPU != 5 {
-		t.Errorf("got %+v", c)
 	}
 }
 
@@ -143,14 +109,14 @@ func TestItemFromBranchOrFolder(t *testing.T) {
 		os.WriteFile(filepath.Join(wt, "AGENTS.md"), []byte(agents), 0o644)
 		return FindProject(wt)
 	}
-	const key = "\ufeff## Workflow settings\r\n\r\n- Owner: Dean\r\n- **Plane project:** `ESHOP` (main)\r\n"
+	const key = "\ufeff## Workflow settings\r\n\r\n- Owner: Sam\r\n- **Plane project:** `SHOP` (main)\r\n"
 	for _, c := range []struct{ folder, head, agents, want string }{
-		{"shop-14", "ref: refs/heads/eshop-14-add-cart", key, "ESHOP-14"},
-		{"other", "ref: refs/heads/eshop-15-add-cart", key, "ESHOP-15"},
-		{"shop-20", "ref: refs/heads/eshop-20-add-cart", "no settings here", ""},
-		{"shop-16", "0123456789012345678901234567890123456789", key, "ESHOP-16"}, // while rebasing
-		{"shop-17", "ref: refs/heads/fix-404-page", key, "ESHOP-17"},
-		{"shop-18", "ref: refs/heads/develop", key, "ESHOP-18"},
+		{"shop-14", "ref: refs/heads/shop-14-add-cart", key, "SHOP-14"},
+		{"other", "ref: refs/heads/shop-15-add-cart", key, "SHOP-15"},
+		{"shop-20", "ref: refs/heads/shop-20-add-cart", "no settings here", ""},
+		{"shop-16", "0123456789012345678901234567890123456789", key, "SHOP-16"}, // while rebasing
+		{"shop-17", "ref: refs/heads/fix-404-page", key, "SHOP-17"},
+		{"shop-18", "ref: refs/heads/develop", key, "SHOP-18"},
 		{"shop-train", "ref: refs/heads/merge-train", key, ""},
 		{"spare", "ref: refs/heads/release-2026", key, ""},
 	} {
@@ -167,5 +133,25 @@ func TestItemFromBranchOrFolder(t *testing.T) {
 	}
 	if got := Item(FindProject(t.TempDir())); got != "" {
 		t.Errorf("a folder without git: got %q", got)
+	}
+}
+
+func TestWorkflowChoices(t *testing.T) {
+	t.Setenv("DEANERY_HOME", t.TempDir())
+	def := Default(64)
+	os.WriteFile(Path("config.json"), []byte(`{"workflow": {"hard": {"effort": "max"}, "items": 3}}`), 0o600)
+	c, err := Load(def)
+	if err != nil || c.Workflow.Easy != def.Workflow.Easy || c.Workflow.Hard != (Level{"opus", "max"}) || c.Workflow.Items != 3 {
+		t.Fatalf("got %+v, %v", c.Workflow, err)
+	}
+	for _, edit := range []func(*Workflow){
+		func(w *Workflow) { w.Easy.Model = "gpt" },
+		func(w *Workflow) { w.Hard.Effort = "" },
+		func(w *Workflow) { w.Items = -1 },
+	} {
+		b := def
+		if edit(&b.Workflow); b.Validate() == nil {
+			t.Errorf("accepted %+v", b.Workflow)
+		}
 	}
 }

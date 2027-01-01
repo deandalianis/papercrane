@@ -55,43 +55,42 @@ plain words:
   search the web: search yourself and put the findings in the brief);
 - the domains it may fetch pages from, if any.
 
-The runner ends every brief with the commands Strata may run and its standing worker
+Every brief ends with the commands Strata may run and the standing worker
 rules: read before editing, keep edits small, leave the tests alone unless told,
 never commit, stop when the tests pass, and end with a short summary. Do not repeat
 them; add a rule to the brief only when the piece needs something else.
 
 ## Run Strata
 
-The runner's full path is in the session rules.
+Agents run as jobs in the queue: one at a time, with a live log and a stop button on its
+status page. The program's full path is in the session rules.
 
 ```
-python "<plugin>/hooks/strata_run.py" check
-python "<plugin>/hooks/strata_run.py" run --worktree <worktree> --brief-file <brief> --test-command "<test command>" [--allow-command "<command>"]... [--effort low|medium|high] [--fetch-domain <domain>]...
+"<deanery>" agent check
+"<deanery>" agent run --worktree <worktree> --brief <file> --test "<test command>" [--allow "<command>"]... [--effort low|medium|high] [--fetch <domain>]...
 ```
 
-- Strata may run only the test command, `git status`, `git diff` and each
-  `--allow-command`, from the worktree folder. Pass every command the "Strata
-  commands" setting lists (the session rules show them), so it can format, lint or
-  regenerate files itself; leave out one the piece must not run. A command runs
-  exactly as written, unless it ends in `:*`, which lets Strata add arguments. The
-  runner adds the list to the end of the brief. If the project has no "Strata
-  commands" setting, ask the brief for no command but the test command, and tell the
-  owner that `adopt-workflow` can fill the setting in.
-- Strata cannot make worktrees, commit or run any other git command: those stay
-  yours.
-
-- Pass `--effort` for how much Strata should think, by the piece, not the item:
-  `low` for a mechanical change (a rename, a text or data change, code you spelled
-  out in the brief), `medium` (the default) for ordinary code, `high` for a piece
-  with tricky logic, and for the retry after a failure. For this Qwen model Strata
-  treats `high` and `max` the same. More effort costs time, not Claude tokens.
-- Run `check` first. A run has no time limit and can take a long time, so start
-  `run` in the background (`run_in_background`) and wait for it to finish. Pass
-  `--timeout-minutes N` only when the owner asks for a limit.
-- It prints one JSON object: `status`, `summary`, `changed_files`, `seconds`,
-  `turns`, `denied_tools`.
-- `unavailable` (Strata or the CLI is not there) or `busy` (another run is going): do
-  the piece yourself and say so in chat.
+- The agent may run only the test command, `git status`, `git diff` and each `--allow`
+  command, from the worktree folder. Pass every command the "Strata commands" setting
+  lists (the session rules show them), so it can format, lint or regenerate files itself;
+  leave out one the piece must not run. A command runs exactly as written, unless it ends
+  in `:*`, which lets the agent add arguments. The list is added to the end of the brief.
+  If the project has no "Strata commands" setting, ask the brief for no command but the
+  test command, and tell the owner that `adopt-workflow` can fill the setting in.
+- The agent cannot make worktrees, commit or run any other git command: those stay yours.
+- Pass `--effort` for how much it should think, by the piece, not the item: `low` for a
+  mechanical change (a rename, a text or data change, code you spelled out in the brief),
+  `medium` (the default) for ordinary code, `high` for a piece with tricky logic, and for
+  the retry after a failure. More effort costs time, not Claude tokens.
+- Run `check` first. A run has no time limit, may wait for another agent and can take
+  long, so start `run` in the background (`run_in_background`) and wait for it to finish.
+  Pass `--minutes N` only when the owner asks for a limit.
+- Its tests and builds go through the queue by themselves, also while the queue is paused.
+- The last line it prints is one JSON object: `status`, `summary`, `changed_files`,
+  `seconds`, `turns`, `denied_tools`.
+- `unavailable` (Strata, the CLI or the queue is not there): do the piece yourself and say
+  so in chat. `stopped` (somebody cancelled it): don't start it again; look at what it
+  left with `git diff` and go on yourself.
 
 ## Check the result
 

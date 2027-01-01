@@ -104,7 +104,7 @@ func brief(title string) string {
 }
 
 func ranOf(j *Job) (ran, bool) {
-	if j.Started.IsZero() || j.Ended.IsZero() || j.State == Lost { // nobody knows when a lost one ended
+	if j.Started.IsZero() || j.Ended.IsZero() || j.Strata || j.State == Lost { // nobody knows when a lost one ended
 		return ran{}, false
 	}
 	r := ran{At: j.Ended, Main: j.Main, Project: j.Project, What: brief(cmp.Or(j.Title, j.Command)), State: j.State,

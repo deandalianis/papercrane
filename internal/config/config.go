@@ -19,7 +19,6 @@ import (
 
 // Config is the user's config.json.
 type Config struct {
-	Upgraded        bool         `json:"-"` // it was read from a file of version 1.4 or older
 	Port            int          `json:"port"`
 	CPU             float64      `json:"cpu"`
 	RAMGB           float64      `json:"ram_gb"`
@@ -36,11 +35,13 @@ type Config struct {
 	Manual          Amount       `json:"manual"`
 	Away            Amount       `json:"away"`         // while nobody uses the PC
 	AwayMinutes     int          `json:"away_minutes"` // without input; 0 never counts as away
-	Gaming          Amount       `json:"gaming"`       // 0 cores starts no new builds
-	DetectGames     bool         `json:"detect_games"`
-	Games           []string     `json:"games,omitempty"`     // also games, whatever Windows says
-	NotGames        []string     `json:"not_games,omitempty"` // found by mistake
-	ReuseMinutes    int          `json:"reuse_minutes"`       // 0 always runs checks again
+	Demanding       Amount       `json:"demanding"`    // 0 cores starts no new builds
+	DetectDemanding bool         `json:"detect_demanding"`
+	DemandingApps   []string     `json:"demanding_apps,omitempty"`     // whatever Windows says
+	NotDemanding    []string     `json:"not_demanding_apps,omitempty"` // found by mistake
+	ReuseMinutes    int          `json:"reuse_minutes"`                // 0 always runs checks again
+	Agents          int          `json:"agents"`                       // how many agents may run on Strata at once
+	Workflow        Workflow     `json:"workflow"`                     // for the plugin, which reads it here
 	Paused          bool         `json:"paused"`
 	PausedUntil     time.Time    `json:"paused_until,omitzero"`     // without it, until somebody resumes
 	PausedProjects  []string     `json:"paused_projects,omitempty"` // start nothing new
@@ -58,6 +59,36 @@ type Amount struct {
 	MinFreeRAMGB float64 `json:"min_free_ram_gb"`
 }
 
+// Workflow is what the plugin gives its sessions and reviewers, by how hard an item is.
+// hooks/work_choices.py has the same defaults, for a PC without the queue.
+type Workflow struct {
+	Easy   Level `json:"easy"`
+	Medium Level `json:"medium"`
+	Hard   Level `json:"hard"`
+	Items  int   `json:"items"` // most items at once in a project, 0 for no limit
+}
+
+// Level is the model and effort for one difficulty.
+type Level struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
+func (w Workflow) validate() error {
+	for _, l := range []Level{w.Easy, w.Medium, w.Hard} {
+		if !slices.Contains([]string{"haiku", "sonnet", "opus", "fable"}, l.Model) {
+			return fmt.Errorf("the model is haiku, sonnet, opus or fable, not %q", l.Model)
+		}
+		if !slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, l.Effort) {
+			return fmt.Errorf("the effort is low, medium, high, xhigh or max, not %q", l.Effort)
+		}
+	}
+	if w.Items < 0 || w.Items > 100 {
+		return errors.New("items must be between 0 and 100")
+	}
+	return nil
+}
+
 // Default uses three quarters of the cores and half the RAM, and nearly
 // everything while nobody uses the PC.
 func Default(ramGB float64) Config {
@@ -66,10 +97,11 @@ func Default(ramGB float64) Config {
 	normal := Amount{math.Max(1, math.Floor(cores*0.75)), math.Max(1, math.Floor(ramGB*0.5)), free}
 	return Config{
 		Mode: "auto", Manual: normal, AwayMinutes: 10,
-		Away:        Amount{math.Max(1, cores-1), math.Max(1, math.Floor(ramGB*0.75)), free},
-		Gaming:      Amount{math.Max(1, math.Floor(cores/6)), math.Max(1, math.Floor(ramGB*0.2)), free},
-		DetectGames: true, ReuseMinutes: 120,
-		Port: 7717, CPU: normal.CPU, RAMGB: normal.RAMGB, MinFreeRAMGB: normal.MinFreeRAMGB,
+		Away:            Amount{math.Max(1, cores-1), math.Max(1, math.Floor(ramGB*0.75)), free},
+		Demanding:       Amount{math.Max(1, math.Floor(cores/6)), math.Max(1, math.Floor(ramGB*0.2)), free},
+		DetectDemanding: true, ReuseMinutes: 120, Agents: 1,
+		Workflow: Workflow{Easy: Level{"sonnet", "medium"}, Medium: Level{"sonnet", "medium"}, Hard: Level{"opus", "high"}},
+		Port:     7717, CPU: normal.CPU, RAMGB: normal.RAMGB, MinFreeRAMGB: normal.MinFreeRAMGB,
 		LowPriority: true, RunLimitMinutes: 60, OrphanMinutes: 15, RAMWaitMinutes: 10,
 		KeepLogs: 200, MaxLogMB: 500, Projects: []string{},
 	}
@@ -89,23 +121,29 @@ func (c Config) Validate() error {
 	case c.MaxJobs < 0 || c.RunLimitMinutes < 0 || c.OrphanMinutes < 0 || c.RAMWaitMinutes < 0 || c.AwayMinutes < 0 || c.ReuseMinutes < 0 || c.KeepLogs < 1 || c.MaxLogMB < 1:
 		return errors.New("limits can't be negative, and keep_logs and max_log_mb must be at least 1")
 	}
+	if c.Agents < 0 || c.Agents > 16 {
+		return errors.New("agents must be between 0 and 16")
+	}
+	if err := c.Workflow.validate(); err != nil {
+		return err
+	}
 	if c.Mode != "auto" && c.Mode != "manual" {
 		return fmt.Errorf("the mode is auto or manual, not %q", c.Mode)
 	}
-	if !(c.Gaming.MinFreeRAMGB >= 0) || c.Gaming.MinFreeRAMGB > 65536 {
-		return errors.New("gaming can't leave less than 0 GB free")
+	if !(c.Demanding.MinFreeRAMGB >= 0) || c.Demanding.MinFreeRAMGB > 65536 {
+		return errors.New("demanding can't leave less than 0 GB free")
 	}
 	for name, a := range map[string]Amount{"manual": c.Manual, "away": c.Away} {
 		if !(a.CPU >= 1) || a.CPU > 4096 || !(a.RAMGB >= 1) || a.RAMGB > 65536 || !(a.MinFreeRAMGB >= 0) || a.MinFreeRAMGB > 65536 {
 			return fmt.Errorf("%s needs at least 1 core and 1 GB, and can't leave less than 0 GB free", name)
 		}
 	}
-	if !(c.Gaming.CPU >= 0) || !(c.Gaming.RAMGB >= 1) {
-		return errors.New("gaming can't have less than 0 cores, and needs at least 1 GB")
+	if !(c.Demanding.CPU >= 0) || !(c.Demanding.RAMGB >= 1) {
+		return errors.New("demanding can't have less than 0 cores, and needs at least 1 GB")
 	}
-	for _, n := range append(slices.Clone(c.Games), c.NotGames...) {
+	for _, n := range append(slices.Clone(c.DemandingApps), c.NotDemanding...) {
 		if strings.TrimSpace(n) == "" || strings.ContainsAny(n, `/\\`) {
-			return errors.New("a game needs its file name only, such as game.exe")
+			return errors.New("an app needs its file name only, such as blender.exe")
 		}
 	}
 	_, err := rules.Compile(c.Rules, c.Skip)
@@ -114,7 +152,7 @@ func (c Config) Validate() error {
 
 // Budget is what builds may use right now, and why.
 type Budget struct {
-	Kind string `json:"kind"` // normal, gaming, away or manual
+	Kind string `json:"kind"` // normal, demanding, away or manual
 	Name string `json:"name"`
 	Amount
 	Focus bool `json:"focus"` // keep builds away from the other cores
@@ -128,27 +166,27 @@ func SameProgram(a, b string) bool {
 }
 
 // BudgetNow picks the budget. Manual wins. In auto it matters whether somebody
-// uses the PC, and whether for a game.
-func (c Config) BudgetNow(game string, away bool) Budget {
+// uses the PC, and whether for a demanding app.
+func (c Config) BudgetNow(app string, away bool) Budget {
 	switch {
 	case c.Mode == "manual":
 		return Budget{Kind: "manual", Name: "Manual", Amount: c.Manual}
 	case away:
 		return Budget{Kind: "away", Name: "Away", Amount: c.Away}
-	case game != "":
-		a := c.Gaming
+	case app != "":
+		a := c.Demanding
 		a.CPU = max(1, a.CPU)
-		return Budget{Kind: "gaming", Name: game, Amount: a, Focus: true, Hold: c.Gaming.CPU < 1}
+		return Budget{Kind: "demanding", Name: app, Amount: a, Focus: true, Hold: c.Demanding.CPU < 1}
 	}
 	return Budget{Kind: "normal", Name: "Normal", Amount: Amount{c.CPU, c.RAMGB, c.MinFreeRAMGB}}
 }
 
-// IsGame reports whether a program counts as a game, if Windows says so.
-func (c Config) IsGame(name string) bool {
+// IsDemanding reports whether an app counts as demanding, if Windows says so.
+func (c Config) IsDemanding(name string) bool {
 	in := func(list []string) bool {
 		return slices.ContainsFunc(list, func(n string) bool { return SameProgram(n, name) })
 	}
-	return in(c.Games) || c.DetectGames && !in(c.NotGames)
+	return in(c.DemandingApps) || c.DetectDemanding && !in(c.NotDemanding)
 }
 
 // Home is where deanery keeps its settings, logs and history.
@@ -197,55 +235,10 @@ func Load(def Config) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return def, fmt.Errorf("config.json: %w", err)
 	}
-	c.Upgraded = c.upgrade(b)
 	if err := c.Validate(); err != nil {
 		return def, fmt.Errorf("config.json: %w", err)
 	}
 	return c, nil
-}
-
-// upgrade reads the settings of version 1.4 and older. Its largest mode, the one
-// for the night, becomes the budget for being away, and programs that came first
-// count as games. What the file already says in the new way stays.
-func (c *Config) upgrade(file []byte) bool {
-	var has map[string]json.RawMessage
-	var old struct {
-		Modes      []Amount
-		Quiet      *Amount
-		Programs   []struct{ Name string }
-		Fullscreen *bool `json:"fullscreen_games"`
-	}
-	if json.Unmarshal(file, &has) != nil || json.Unmarshal(file, &old) != nil || has["away"] != nil {
-		return false
-	}
-	if c.Mode != "manual" {
-		c.Mode = "auto"
-	}
-	c.Away.MinFreeRAMGB = min(c.Away.MinFreeRAMGB, c.MinFreeRAMGB)
-	if has["manual"] == nil {
-		c.Manual = Amount{c.CPU, c.RAMGB, c.MinFreeRAMGB}
-	}
-	if has["gaming"] == nil {
-		if old.Quiet != nil {
-			c.Gaming.CPU = old.Quiet.CPU
-			if old.Quiet.RAMGB > 0 {
-				c.Gaming.RAMGB = old.Quiet.RAMGB
-			}
-		}
-		c.Gaming.MinFreeRAMGB = c.MinFreeRAMGB
-	}
-	for _, p := range old.Programs {
-		c.Games = append(c.Games, p.Name)
-	}
-	if old.Fullscreen != nil && has["detect_games"] == nil {
-		c.DetectGames = *old.Fullscreen
-	}
-	for i, m := range old.Modes {
-		if i == 0 || m.CPU > c.Away.CPU {
-			c.Away.CPU, c.Away.RAMGB = m.CPU, m.RAMGB
-		}
-	}
-	return true
 }
 
 // Save validates and writes config.json.
@@ -399,7 +392,7 @@ var (
 	itemFolder   = regexp.MustCompile(`-(\d+)$`)
 )
 
-// Item names the work item a worktree is for, such as ESHOP-14: from a branch
+// Item names the work item a worktree is for, such as SHOP-14: from a branch
 // named <key>-<number>-<name>, or else from a worktree folder that ends in the
 // number. The key is the "Plane project" in AGENTS.md; without one there are no
 // items.

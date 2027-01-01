@@ -1,4 +1,4 @@
-# deanery
+# The queue
 
 One queue and one CPU and RAM budget for all the builds that Claude Code agents
 start on this PC.
@@ -6,7 +6,7 @@ start on this PC.
 ## Set up on Windows
 
 You need [Go](https://go.dev/dl/) 1.26 or newer, because the program isn't kept in Git.
-In PowerShell, in the folder above this one:
+In PowerShell, in the folder of this repository:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File setup.ps1 -Only queue
@@ -54,6 +54,7 @@ shortcut in the Startup folder, so Task Manager lists it too, under Startup apps
 | See where the time went | `deanery week` |
 | Find out what is wrong | `deanery doctor` |
 | Run a job next, or stop it | `deanery bump 12`, `deanery cancel 12` |
+| Give a piece of coding to an agent on Strata | `deanery agent run --brief brief.md --test "npm test"` |
 | Queue something yourself | `deanery run -- gradlew build` |
 | See how a command is treated | `deanery check "npm run build"` |
 
@@ -95,7 +96,7 @@ with a rough estimate of when a job starts if past runs allow one.
   latest 100 finished jobs.
 - The chart and sliders at the top change the budget that applies right now, and
   Undo takes that back. Point at a block in the chart to see which job it is. The budgets for
-  auto mode, games, projects, starting with Windows, notifications and repeated checks are under Settings.
+  auto mode, demanding apps, projects, models, notifications and repeated checks are under Settings.
 - If the service stops, the page turns grey and says when it last had news.
 
 ## Auto and manual mode
@@ -104,26 +105,27 @@ There are two modes. **Manual** keeps to one budget that you set. **Auto** decid
 order:
 
 1. while you are away, builds may use nearly the whole PC
-2. while you play a game, builds get only a few cores and stay out of its way
+2. while you use a demanding app, builds get only a few cores and stay out of its way
 3. while you use the PC for anything else, the normal budget applies
 
 Each of these has its own cores, RAM, and RAM to leave free. The status page shows them in
 one table.
 
 **Away** starts when the PC is locked, or after 10 minutes without a key press or mouse
-movement. While a film or presentation covers the screen, or a game is in front, that takes 3
+movement. While a film or presentation covers the screen, or a demanding app is in front, that takes 3
 hours. It ends within a second of your first input. Running builds are slowed down then, but
 they keep their RAM. An agent that controls your mouse or keyboard looks like you.
 
-**Games** are the ones Windows itself has recognized, also in a window or behind other
-windows, and anything in exclusive full screen. Launchers don't count. On the status page you
-can leave one out, or add any other program that should be treated like a game.
+**Demanding apps** need the PC for themselves: 3D, video and CAD programs, games and the like.
+Windows keeps a list of full-screen 3D programs, mostly games, and deanery uses it. Anything in
+exclusive full screen counts too. Add your other apps on the status page, such as
+`blender.exe`, or leave one out. An app counts as long as it runs, also in the background.
 
-While you play, all builds together stay on the last few cores, get
+While one runs, all builds together stay on the last few cores, get
 the lowest priority, and no Docker job starts. Give it 0 cores to start no new
 builds at all. Builds that were already running keep their RAM. The normal budget
-returns 30 seconds after the game closes. deanery only reads the list of running
-programs. It never opens or changes the game itself.
+returns 30 seconds after the app closes. deanery only reads the list of running
+programs. It never opens or changes the app itself.
 
 `deanery budget` and the sliders change whichever budget applies at that moment.
 
@@ -175,7 +177,7 @@ database that wasn't started.
 
 The page and `deanery status` show what a job builds or tests, not the file edits that an
 agent put in front of it. If `AGENTS.md` names a Plane project, the item comes first:
-"ESHOP-14: full tests". It is read from a branch named `<key>-<number>-<name>`, or from
+"SHOP-14: full tests". It is read from a branch named `<key>-<number>-<name>`, or from
 a worktree folder that ends in `-<number>`. The whole command is in the job's log window and in `deanery status --full`.
 
 ## Tell your agents
@@ -205,11 +207,43 @@ Several of them run one after another. After 30 minutes the other jobs get a tur
 minutes. It can wait for hours, so agents should start it in the background.
 
 At the end deanery says how much of the PC other programs used. Above 15% on average, or
-during a game, it says that the numbers can't be trusted. On NVIDIA cards it also tells if
+beside a demanding app, it says that the numbers can't be trusted. On NVIDIA cards it also tells if
 the graphics card was busy before the run. An old result is never shown again.
 
 Without detection of whether you are away (`away_minutes` 0, or not on Windows), quiet runs
 don't wait for it.
+
+## Agents on Strata
+
+[Strata](https://github.com/Niko1221/Strata) runs AI models on your own PC. With a model
+loaded there, the queue can start coding agents on it:
+
+```powershell
+deanery agent check
+deanery agent run --brief brief.md --test "npm test" --allow "npm run format"
+```
+
+The brief is a text file that says what to do. The agent works in the current folder, or in
+the one after `--worktree`. It is the Claude Code CLI, pointed at Strata instead of Claude, so it costs
+no Claude tokens. Usually a chat starts it: see [the workflow](workflow.md#agents-on-strata).
+
+- **It is a job.** It waits its turn, shows its log while it works, and can be cancelled. One
+  runs at a time. Choose more under Settings if your model can answer several at once.
+- **Its builds and tests are jobs too**, in the same budget. They also run while the queue is
+  paused, because the agent is already running and needs them to finish.
+- **It may do little:** read and edit files in its folder, and run the test command,
+  `git status`, `git diff` and each `--allow` command. One that ends in `:*` takes any
+  arguments. With `--fetch go.dev` it may read pages of that site.
+- **It gets no secrets.** Variables with names such as `GH_TOKEN` or `DB_PASSWORD` are left out. If
+  the tests need one, let them read it from a file.
+- **No time limit**, unless you add `--minutes`. That also counts the time its tests wait.
+- **It never commits.** The last line of its output is JSON with the status, a summary and
+  the files it changed. Check them before you use them.
+
+This is not a sandbox. The test command runs code that the agent wrote, with your rights, so it can
+read and change more than the agent itself may. A page it fetches could try to steer it.
+
+Strata is expected at `http://127.0.0.1:47831`. Set `STRATA_BASE_URL` for another address.
 
 ## Your own commands
 
@@ -246,10 +280,12 @@ may also be shown again while nothing changed.
 | `mode` | `auto` | `auto` or `manual` |
 | `away`, `away_minutes` | all cores but one, 75% of RAM, 10 | the budget while nobody uses the PC, and when that starts; 0 minutes turns it off |
 | `manual` | as `cpu`, `ram_gb` and `min_free_ram_gb` | the budget in manual mode |
-| `gaming` | a sixth of the cores, 20% of RAM | the budget during games; 0 cores starts no new builds |
-| `detect_games` | true | recognize games |
-| `games`, `not_games` | none | more programs to treat as games, and ones to leave out |
+| `demanding` | a sixth of the cores, 20% of RAM | the budget beside a demanding app; 0 cores starts no new builds |
+| `detect_demanding` | true | recognize demanding apps by themselves |
+| `demanding_apps`, `not_demanding_apps` | none | more demanding apps, and ones to leave out |
 | `reuse_minutes` | 120 | how long a pass counts, 0 to always run |
+| `agents` | 1 | how many agents may run on Strata at once, 0 for none |
+| `workflow` | see [the workflow](workflow.md#models-effort-and-items-at-once) | models, effort and items at once for the plugin |
 | `max_jobs` | 0 | most jobs at once, 0 for no limit |
 | `hard_ram_limit` | false | builds that go over the RAM budget fail |
 | `low_priority` | true | keeps the PC responsive during builds |
@@ -298,7 +334,7 @@ Go 1.26 or newer, no other dependencies.
 
 ```
 go test ./...
-go build -trimpath -ldflags "-s -w" -o deanery.exe .
+go build -trimpath -ldflags "-s -w" -o deanery.exe ./cmd/deanery
 ```
 
-See [docs/design.md](docs/design.md).
+See [the design](design/queue.md) and [CONTRIBUTING.md](../CONTRIBUTING.md).

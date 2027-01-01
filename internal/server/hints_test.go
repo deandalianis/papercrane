@@ -61,6 +61,8 @@ func TestHints(t *testing.T) {
 		{job("b", time.Hour, 4*time.Minute), ""},
 		{job("b", time.Hour, 6*time.Minute), "for 6 min"},
 		{&Job{Command: "a", Main: "p", State: Queued}, ""},
+		{&Job{Command: "g", State: Running, Strata: true, Started: now.Add(-time.Hour), busyAt: now.Add(-20 * time.Minute)}, ""},
+		{&Job{Command: "g", State: Running, Strata: true, Started: now.Add(-time.Hour), busyAt: now.Add(-40 * time.Minute)}, "for 40 min"},
 		{&Job{Command: "a", Main: "p", State: Running, Slowed: true, Started: now.Add(-time.Hour), busyAt: now}, ""},
 		{&Job{Command: "a", Main: "p", State: Running, Slowed: true, Started: now.Add(-time.Hour), busyAt: now.Add(-7 * time.Minute)}, "for 7 min"},
 	} {
@@ -71,7 +73,7 @@ func TestHints(t *testing.T) {
 	}
 	s.budget.Focus = true
 	if got := s.hint(job("b", time.Hour, time.Hour), now); got != "" {
-		t.Error("builds step aside for a game, and it says:", got)
+		t.Error("builds step aside for a demanding app, and it says:", got)
 	}
 }
 

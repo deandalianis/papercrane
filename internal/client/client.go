@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/deandalianis/deanery/internal/agent"
 	"github.com/deandalianis/deanery/internal/config"
 	"github.com/deandalianis/deanery/internal/proc"
 	"github.com/deandalianis/deanery/internal/rules"
@@ -266,7 +267,7 @@ func Run(t Ticket) int {
 	}
 	q := server.Submit{Command: t.Command, Shell: t.Shell, ShellPath: path, Argv: t.Argv, Cwd: cwd, Env: os.Environ(),
 		RuleEnv: t.Env, Rule: t.Rule, CPU: t.CPU, RAMGB: t.RAMGB, Limit: t.Limit, First: t.First, Quiet: t.Quiet, Session: t.Session, Agent: t.Agent, Chat: t.Chat,
-		Title: t.Title, Taps: t.Taps, Piped: t.Piped, Early: t.Early}
+		Parent: agent.Inside(), Title: t.Title, Taps: t.Taps, Piped: t.Piped, Early: t.Early}
 	if t.Share {
 		q.ShareKey = shareKey(cwd)
 	}
@@ -364,6 +365,10 @@ func soFar(id, n int) {
 // and most, if set, is the most lines of a passing job to print. The answer
 // says whether it already told how the job ended.
 func explain(j *server.Job, self string, seen bool, most int) (told bool) {
+	if j.Strata {
+		fmt.Println(AgentResult(j).Line())
+		return true
+	}
 	whole, text := server.Explain(j, fmt.Sprintf("%s log %d", self, j.ID), seen)
 	switch {
 	case whole && most > 0:
