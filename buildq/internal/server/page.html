@@ -23,7 +23,7 @@ header { display: flex; align-items: baseline; gap: 20px; flex-wrap: wrap; margi
 h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
 h1 { font-size: 30px; }
 h2 { font-size: 20px; margin: 36px 0 8px; }
-#summary { font-size: 17px; flex: 1; }
+#summary { font-size: 17px; flex: 1 1 190px; }
 button { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--soft); border-radius: 3px; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
 button:hover { background: var(--ink); color: var(--sheet); }
 button.plain { border-color: transparent; text-decoration: underline; padding: 3px 6px; }
@@ -45,9 +45,8 @@ svg .axis { fill: var(--soft); }
 .load { display: grid; grid-template-columns: 90px 190px; gap: 2px 10px; align-items: center; color: var(--soft); font-size: 13.5px; font-variant-numeric: tabular-nums; } .load .bar { height: 10px; }
 .turn { width: 190px; font-size: 13.5px; color: var(--soft); } .turn b { display: block; color: var(--ink); font: 600 17px/1.3 var(--head); font-variant-numeric: tabular-nums; }
 h3 { font: 600 17px/1.3 var(--head); margin: 16px 0 6px; } h3 small { color: var(--soft); font: 13.5px var(--text); margin-left: 8px; }
-.controls label { display: block; margin-bottom: 18px; }
 .controls b { font: 600 26px/1.2 var(--head); font-variant-numeric: tabular-nums; }
-.controls span { color: var(--soft); }
+.controls .row label { color: var(--soft); }
 .controls input { width: 100%; accent-color: var(--frame); margin: 4px 0 0; }
 .controls p { margin: 0; color: var(--soft); font-size: 14px; }
 .job { display: grid; grid-template-columns: 8px 52px minmax(0, 1fr) auto auto; gap: 0 14px; align-items: center; background: var(--sheet); margin-bottom: 3px; padding: 9px 14px 9px 0; }
@@ -63,7 +62,14 @@ h3 { font: 600 17px/1.3 var(--head); margin: 16px 0 6px; } h3 small { color: var
 input:not([type=range]):not([type=checkbox]), select { font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; padding: 3px 8px; }
 input[type=number] { width: 84px; } input[type=time] { width: 116px; } #gameName, #search { width: min(300px, 80vw); }
 .tick { display: inline-flex; gap: 8px; align-items: center; } .tick input { accent-color: var(--frame); width: 17px; height: 17px; }
-#group { margin: 6px 0; } .pick { color: var(--soft); } .controls #why { color: var(--frame); font: 600 17px/1.3 var(--head); margin-bottom: 16px; }
+/* A title with its question mark, and its controls at the far end of the same line. */
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 36px 0 8px; } .head h2 { margin: 0; } .head .tick { margin-left: auto; }
+.help { position: relative; display: inline-flex; vertical-align: middle; }
+.help button { width: 20px; height: 20px; padding: 0; border-radius: 50%; color: var(--soft); font: 600 13px/1 var(--text); cursor: help; } .help button:hover, .help.open button { background: var(--ink); color: var(--sheet); }
+.help [role=tooltip] { display: none; position: absolute; z-index: 5; top: 100%; left: 0; width: max-content; max-width: min(340px, calc(100vw - 24px)); padding-top: 6px; }
+.help.open [role=tooltip] { display: block; } .help [role=tooltip] span { display: block; padding: 9px 13px; border-radius: 3px; background: var(--ink); color: var(--sheet); font: 14px/1.45 var(--text); }
+.controls .row { display: flex; align-items: center; gap: 8px; } .controls .row + b { display: block; } .field { margin-bottom: 18px; }
+.pick { color: var(--soft); } .controls .state { margin-bottom: 16px; } .controls #why { color: var(--frame); font: 600 17px/1.3 var(--head); }
 .program { display: flex; gap: 16px; align-items: center; background: var(--sheet); padding: 9px 14px; margin-bottom: 3px; }
 .program div { flex: 1; min-width: 0; } .program small { display: block; color: var(--soft); font-size: 13.5px; }
 .empty { color: var(--soft); margin: 4px 0; }
@@ -85,37 +91,35 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
 </head>
 <body>
 <main>
-  <header><h1>buildq</h1><div id="summary" role="status">Connecting</div><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><button id="pause">Pause</button></header>
+  <header><h1>buildq</h1><div id="summary" role="status">Connecting</div><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span><button id="pause">Pause</button></header>
   <div id="problem" hidden></div>
-  <section id="totals" class="totals" aria-label="Reserved and used by running jobs"></section>
+  <section id="totals" class="totals" aria-label="Reserved and used by running jobs">
+    <div><strong>CPU cores</strong> <span class="help" data-about="CPU cores">Reserved is what buildq sets aside for running jobs. Used is what they take right now. After its first minute, a job counts for about what it uses. So more jobs can start, and reserved can pass the budget.</span><div id="cpuTotal"></div></div>
+    <div><strong>RAM in GB</strong> <span class="help" data-about="RAM">Reserved is the most RAM buildq expects running jobs to need. Used is what they take right now. A job keeps its whole reservation until it ends, because its RAM use can still grow.</span><div id="ramTotal"></div></div>
+  </section>
   <section class="yard" aria-label="Overall budget">
     <svg id="map" viewBox="0 0 800 430" role="img" aria-label="Running builds inside the CPU and RAM budget"></svg>
     <div class="controls">
-      <p id="why"></p><button id="notGame" type="button" hidden>This is not a game</button>
-      <label><span>CPU for all builds</span><br><b id="cpuText"></b><input id="cpu" type="range" min="1" step="1"></label>
-      <label><span>RAM for all builds</span><br><b id="ramText"></b><input id="ram" type="range" min="1" step="1"></label>
-      <label><span>Always leave free</span><br><b id="freeText"></b><input id="free" type="range" min="0" step="1"></label>
+      <div class="row state"><p id="why"></p><span class="help" id="whyHelp" data-about="this budget">.</span></div><button id="notGame" type="button" hidden>This is not a game</button>
+      <div class="field"><div class="row"><label for="cpu">CPU for all builds</label><span class="help" id="cpuHelp" data-about="the CPU limit">.</span></div><b id="cpuText"></b><input id="cpu" type="range" min="1" step="1"></div>
+      <div class="field"><div class="row"><label for="ram">RAM for all builds</label><span class="help" id="ramHelp" data-about="the RAM limit">.</span></div><b id="ramText"></b><input id="ram" type="range" min="1" step="1"></div>
+      <div class="field"><div class="row"><label for="free">Always leave free</label><span class="help" data-about="RAM to leave free">No new build starts if it could leave less RAM than this for your other programs.</span></div><b id="freeText"></b><input id="free" type="range" min="0" step="1"></div>
       <p id="note"></p>
     </div>
   </section>
-  <h2>Running</h2><div id="running"></div>
-  <h2>Waiting</h2>
-  <label class="tick"><input id="group" type="checkbox"> Group by project</label>
-  <p id="order" class="lead" hidden></p><div id="waiting"></div>
-  <h2>Budgets in auto mode</h2>
-  <p class="lead">You're away once the PC is locked or nobody has touched it for a while. A full-screen film or a game in front counts as you being here. The first key press or mouse movement ends being away.</p>
+  <div class="head"><h2>Running</h2><label class="tick"><input id="groupRunning" type="checkbox"> Group by project</label></div><div id="running"></div>
+  <div class="head"><h2>Waiting</h2><span class="help" id="orderHelp" data-about="the order">.</span><label class="tick"><input id="groupWaiting" type="checkbox"> Group by project</label></div><div id="waiting"></div>
+  <div class="head"><h2>Budgets in auto mode</h2><span class="help" data-about="being away">You're away once the PC is locked or nobody has touched it for a while. A full-screen film or a game in front counts as you being here. The first key press or mouse movement ends being away.</span></div>
   <form id="budgets">
     <div class="wide"><table><thead><tr><th scope="col">When</th><th scope="col">Cores</th><th scope="col">RAM in GB</th><th scope="col">Always leave free, in GB</th></tr></thead><tbody id="budgetRows"></tbody></table></div>
     <div class="line"><label>Minutes without input until you're away, 0 for never <input name="away_minutes" type="number" min="0" step="1" required></label><button>Save budgets</button></div>
   </form>
-  <label class="tick"><input id="games" type="checkbox"> Recognise games by themselves, from the list Windows keeps</label>
-  <p class="lead">While you play, builds move to the last few cores and give way to everything else.</p>
+  <label class="tick"><input id="games" type="checkbox"> Recognise games by themselves</label> <span class="help" data-about="games">Uses the list of games that Windows keeps. While you play, builds move to the last few cores and give way to everything else.</span>
   <div id="gameList"></div>
   <form id="addGame" class="line"><label>Something else counts as a game too <input id="gameName" list="open" placeholder="game.exe" autocomplete="off" required></label><datalist id="open"></datalist><button>Add</button></form>
   <h2>Projects</h2><div id="projects" class="wide"></div>
-  <section id="flakySection" hidden><h2>Flaky checks</h2>
-  <p class="lead">These failed and then passed on the same code. A failure still counts and always runs again.</p><div id="flaky" class="wide"></div></section>
-  <h2>Finished</h2>
+  <section id="flakySection" hidden><div class="head"><h2>Flaky checks</h2><span class="help" data-about="flaky checks">These failed and then passed on the same code. A failure still counts and always runs again.</span></div><div id="flaky" class="wide"></div></section>
+  <div class="head"><h2>Finished</h2><span class="help" id="finishedHelp" data-about="finished jobs">.</span></div>
   <label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label> <span id="saved"></span>
   <div class="line" role="search">
     <label>Search finished jobs <input id="search" type="search" placeholder="Project, item, title or command" autocomplete="off" spellcheck="false"></label>
@@ -154,6 +158,22 @@ function color(main) {
   const all = [...new Set([...state.active, ...state.history].map((j) => j.main))].sort();
   return colors[Math.max(0, all.indexOf(main)) % colors.length];
 }
+// Explanations open on hover, on keyboard focus and on a tap. Escape closes them.
+for (const h of document.querySelectorAll('.help')) {
+  const text = el('span', { textContent: h.textContent }), tip = el('span', { role: 'tooltip', id: 'about-' + h.dataset.about.replaceAll(' ', '-') }, text), b = el('button', { type: 'button', textContent: '?', ariaLabel: 'About ' + h.dataset.about });
+  b.setAttribute('aria-describedby', tip.id);
+  h.replaceChildren(b, tip);
+  const open = () => {
+    h.classList.add('open');
+    const left = h.getBoundingClientRect().left; // keep it inside the window
+    tip.style.left = Math.max(12 - left, Math.min(0, document.documentElement.clientWidth - 12 - tip.offsetWidth - left)) + 'px';
+  }, close = () => h.classList.remove('open');
+  h.onpointerenter = b.onfocus = b.onclick = open;
+  h.onpointerleave = () => { if (document.activeElement !== b) close(); };
+  b.onblur = close;
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const h of document.querySelectorAll('.help.open')) h.classList.remove('open'); });
+function explain(id, text) { const t = $(id).querySelector('[role=tooltip] span'); if (t.textContent !== text) t.textContent = text; }
 function problem(text) { $('problem').hidden = !text; $('problem').textContent = text || ''; }
 
 async function post(path, data) {
@@ -244,11 +264,18 @@ function drawControls() {
     if (Number($(id).value) !== v) $(id).value = v;
     $(id + 'Text').textContent = text;
   }
-  const f = state.budget, by = { normal: state.config.mode === 'auto' && state.config.away_minutes ? "You're here: normal budget" : 'Normal budget', away: "You're away: builds may use more until you're back", manual: 'Manual: fixed until you go back to auto' };
-  $('why').textContent = by[f.kind] || `Stepping aside for ${f.name}` + (f.hold ? ', nothing new starts' : '');
+  const f = state.budget, auto = ' The sliders below change this budget. The others are under "Budgets in auto mode".';
+  const [title, about] = {
+    normal: [state.config.mode === 'auto' && state.config.away_minutes ? "You're here: normal budget" : 'Normal budget', 'This budget applies while you use the PC and no game runs.' + auto],
+    away: ["You're away: away budget", "Builds may use this much until you're back." + auto],
+    manual: ['Manual budget', 'This budget stays as it is until you go back to auto.'],
+  }[f.kind] || [`Stepping aside for ${f.name}`, `This budget applies while the game runs${f.hold ? ', and nothing new starts' : ''}.` + auto];
+  $('why').textContent = title + (f.hold ? ', nothing new starts' : '');
+  explain('whyHelp', about);
   $('notGame').hidden = f.kind !== 'gaming' || f.name === 'a full-screen game';
-  $('note').textContent = (state.vm_gb > 0 ? `Docker's virtual machine uses ${n1(state.vm_gb)} GB and ${n1(state.vm_cores)} cores. ` : '') + (state.cap_works ? 'The CPU limit applies at once, also to running builds. ' : '') +
-    (state.config.hard_ram_limit ? 'The RAM limit is strict: builds that go over it fail.' : 'A lower RAM budget holds back new builds and never kills running ones.');
+  explain('cpuHelp', 'All running builds together stay within this.' + (state.cap_works ? ' A change applies at once, also to builds that already run.' : ''));
+  explain('ramHelp', 'New builds wait until they fit. ' + (state.config.hard_ram_limit ? 'The limit is strict: builds that go over it fail.' : 'A lower limit never stops a build that already runs.'));
+  $('note').textContent = state.vm_gb > 0 ? `Docker's virtual machine uses ${n1(state.vm_gb)} GB and ${n1(state.vm_cores)} cores.` : '';
 }
 for (const [id, key] of [['cpu', 'cpu'], ['ram', 'ram_gb'], ['free', 'min_free_ram_gb']]) {
   $(id).addEventListener('input', () => { draft = { ...budget(), [key]: Number($(id).value) }; drawMap(); drawTotals(); drawControls(); });
@@ -269,16 +296,14 @@ function bar(reserved, used, max, limit) {
 const running = () => state.active.filter((j) => j.state === 'running');
 function drawTotals() {
   const run = running(), b = budget(), sum = (k) => run.reduce((a, j) => a + j[k], 0);
-  const part = (name, unit, reserved, used, limit, pc, total, more = '') => {
+  const part = (id, unit, reserved, used, limit, pc, total) => {
     const figure = (kind, label, v) => el('div', {}, el('b', { textContent: n1(v) }), el('i', { className: kind }), label);
     const share = !run.length ? 'Nothing is running.' : reserved > 0 ? `Running jobs use ${Math.round(used / reserved * 100)}% of what they reserve.` : '';
-    return el('div', {}, el('strong', { textContent: name }),
-      el('div', { className: 'figures' }, figure('reserved', 'reserved', reserved), figure('used', 'used', used), figure('budget', 'budget', limit)),
-      bar(reserved, used, Math.max(total, reserved, used, limit, 1), limit), el('small', { textContent: `${share} The whole PC uses ${n1(pc)} of ${n1(total)} ${unit}.${more}` }));
+    $(id).replaceChildren(el('div', { className: 'figures' }, figure('reserved', 'reserved', reserved), figure('used', 'used', used), figure('budget', 'budget', limit)),
+      bar(reserved, used, Math.max(total, reserved, used, limit, 1), limit), el('small', { textContent: `${share} The whole PC uses ${n1(pc)} of ${n1(total)} ${unit}.` }));
   };
-  $('totals').replaceChildren(part('CPU cores', 'cores', sum('cpu'), sum('now_cpu'), b.cpu, state.cpu_busy * state.cores, state.cores,
-    sum('cpu') > b.cpu ? ' Reserved can pass the budget: after its first minute, a job counts for about what it uses.' : ''),
-    part('RAM in GB', 'GB', sum('ram_gb'), sum('now_ram_gb'), b.ram_gb, state.total_gb - state.free_gb, Math.round(state.total_gb)));
+  part('cpuTotal', 'cores', sum('cpu'), sum('now_cpu'), b.cpu, state.cpu_busy * state.cores, state.cores);
+  part('ramTotal', 'GB', sum('ram_gb'), sum('now_ram_gb'), b.ram_gb, state.total_gb - state.free_gb, Math.round(state.total_gb));
 }
 function loadOf(j) {
   const run = running(), line = (k, now, unit) => [bar(j[k], j[now], Math.max(...run.map((o) => Math.max(o[k], o[now])), .1)),
@@ -337,23 +362,27 @@ function refocus(id, row, key) {
 const none = (text) => el('p', { className: 'empty', textContent: text });
 // A button that is being pressed must not be replaced, or the click is lost.
 const pressed = (id) => $(id).matches(':active') || $(id).querySelector(':active') !== null;
-function drawRunning() { if (!pressed('running')) { const run = running(); redraw('running', run.length ? run.map(jobRow) : [none('Nothing is running.')]); } }
+function rowsOf(jobs, box, word) {
+  if (!$(box).checked) return jobs.map(jobRow);
+  const by = new Map();
+  for (const j of jobs) by.set(j.main, [...(by.get(j.main) || []), j]);
+  return [...by.values()].flatMap((g) => [el('h3', {}, g[0].project, el('small', { textContent: `${g.length} ${word}` })), ...g.map(jobRow)]);
+}
+function drawRunning() { if (!pressed('running')) { const run = running(); redraw('running', run.length ? rowsOf(run, 'groupRunning', 'running') : [none('Nothing is running.')]); } }
 function drawWaiting() {
   if (pressed('waiting')) return;
   const wait = state.active.filter((j) => j.state === 'queued'), known = wait.some((j) => j.place);
   // Jobs on hold have no place and go last. An older service sends no places at all.
   wait.sort((a, b) => (known ? (a.place || Infinity) - (b.place || Infinity) || 0 : 0) || b.priority - a.priority || a.id - b.id);
-  $('order').hidden = known || wait.filter((j) => !j.held).length < 2;
-  $('order').textContent = ($('group').checked ? 'Each project is sorted' : 'Sorted') + ' by priority, then by job number. Projects take turns, so jobs may start in another order.';
-  let rows = wait.map(jobRow);
-  if ($('group').checked) {
-    const by = new Map();
-    for (const j of wait) by.set(j.main, [...(by.get(j.main) || []), j]);
-    rows = [...by.values()].flatMap((jobs) => [el('h3', {}, jobs[0].project, el('small', { textContent: `${jobs.length} waiting` })), ...jobs.map(jobRow)]);
-  }
-  redraw('waiting', rows.length ? rows : [none('Nothing is waiting.')]);
+  explain('orderHelp', known || !wait.length ? 'Jobs are listed in the order buildq considers them. Projects take turns, and a small job may pass one that doesn\'t fit yet. Once a job has waited 5 minutes, only jobs sent ahead with "Run next" may pass it. Start times are rough.'
+    : 'Sorted by priority, then by job number. Projects take turns, so jobs may start in another order.');
+  redraw('waiting', wait.length ? rowsOf(wait, 'groupWaiting', 'waiting') : [none('Nothing is waiting.')]);
 }
-$('group').onchange = () => { if (state) drawWaiting(); };
+// The browser remembers both choices.
+for (const [id, draw] of [['groupRunning', drawRunning], ['groupWaiting', drawWaiting]]) {
+  $(id).checked = localStorage.getItem(id) === '1';
+  $(id).onchange = () => { localStorage.setItem(id, $(id).checked ? '1' : '0'); if (state) draw(); };
+}
 function table(heads, rows) {
   return el('table', {}, el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', { textContent: h })))), el('tbody', {}, ...rows));
 }
@@ -403,7 +432,9 @@ function drawFinished() {
     return (!only || failed(j)) && words.every((w) => text.includes(w));
   });
   const filtering = only || words.length > 0, latest = all === 1 ? 'the only finished job' : `the latest ${all} finished jobs`;
-  $('found').textContent = !all ? '' : filtering ? `Showing ${jobs.length} of ${latest}. Older jobs aren't searched.` : `Search covers only ${latest}.`;
+  explain('finishedHelp', `This list and its search cover ${all ? latest : 'the latest 100 finished jobs'}.`);
+  $('found').textContent = all && filtering ? `Showing ${jobs.length} of ${latest}. Older jobs aren't searched.` : '';
+  $('found').hidden = !(all && filtering);
   // Keeps the search box in place while the list under it gets shorter.
   $('finished').style.minHeight = filtering ? '80vh' : '';
   redraw('finished', [jobs.length ? table(['Job', 'Project', 'Command', 'Result', 'Took', 'Waited', 'Peak RAM', ''], jobs.map((j) => {

@@ -57,13 +57,14 @@ with a rough estimate of when a job starts if past runs allow one.
 
 ## The status page
 
-`buildq ui` opens it.
+`buildq ui` opens it. A question mark next to a title explains it when you point at it.
 
 - The top shows how many cores and how much RAM the running jobs reserve, how much they
   really use, and the budget. Each running job shows its own share. Reserved cores can pass
   the budget, because after its first minute a job counts for about what it uses.
 - Waiting jobs are listed in the order buildq considers them, with a rough estimate when
-  there is one. A small job may pass one that doesn't fit yet. You can group them by project.
+  there is one. A small job may pass one that doesn't fit yet. You can group
+  waiting and running jobs by project.
 - Finished jobs can be searched by project, item, title and command. "Failed only" also
   finds failures that a pipe hid and passes that name failed tests. Both cover only the
   latest 100 finished jobs.
