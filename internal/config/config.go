@@ -44,7 +44,9 @@ type Config struct {
 	Workflow        Workflow     `json:"workflow"`                     // for the plugin, which reads it here
 	Paused          bool         `json:"paused"`
 	PausedUntil     time.Time    `json:"paused_until,omitzero"`     // without it, until somebody resumes
+	Frozen          bool         `json:"frozen,omitempty"`          // that pause also stops what runs
 	PausedProjects  []string     `json:"paused_projects,omitempty"` // start nothing new
+	FrozenProjects  []string     `json:"frozen_projects,omitempty"` // those of them in which running jobs stop too
 	AllProjects     bool         `json:"all_projects"`
 	Projects        []string     `json:"projects"`
 	ExtraSettings   []string     `json:"extra_settings,omitempty"`
@@ -359,6 +361,16 @@ func (c Config) Enabled(p Project) bool {
 // ProjectPaused reports whether nothing new may start in a repository.
 func (c Config) ProjectPaused(main string) bool {
 	return slices.ContainsFunc(c.PausedProjects, func(p string) bool { return Same(p, main) })
+}
+
+// Freezes reports whether the running jobs of a repository should stand still. A
+// pause of everything decides for all projects, so that draining the queue also
+// gets to the end of jobs that stood still.
+func (c Config) Freezes(main string) bool {
+	if c.Paused {
+		return c.Frozen
+	}
+	return c.ProjectPaused(main) && slices.ContainsFunc(c.FrozenProjects, func(p string) bool { return Same(p, main) })
 }
 
 type projectFile struct {

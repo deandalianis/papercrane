@@ -96,6 +96,15 @@ func (g *Group) Usage() Usage {
 	return g.last
 }
 
+// Freeze stops every process in the group where it is, or lets them all go on.
+func (g *Group) Freeze(on bool) error {
+	sig := syscall.SIGCONT
+	if on {
+		sig = syscall.SIGSTOP
+	}
+	return syscall.Kill(-g.pgid, sig)
+}
+
 func (g *Group) Kill()  { syscall.Kill(-g.pgid, syscall.SIGKILL) }
 func (g *Group) Close() { g.Kill() }
 

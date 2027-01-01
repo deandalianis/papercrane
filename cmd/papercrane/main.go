@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"cmp"
+	"errors"
 	"flag"
 	"fmt"
 	"math"
@@ -46,8 +47,10 @@ Use
                           show or change the overall CPU cores, RAM in GB, and
                           RAM to always leave free
   mode [auto|manual]      auto gives builds less beside a demanding app, more while you are away
-  pause [1h] | resume     stop starting jobs, for a while or until you resume
-  pause --project [folder]
+  pause [1h] | resume     pause builds where they are, for a while or until you resume;
+                          no work is lost, and some finish instead (see docs/queue.md)
+  pause --drain [1h]      let running builds finish, and start no new ones
+  pause [--drain] --project [folder]
   resume --project [folder]
                           the same for one project (default: this folder)
   week                    what builds did in the last seven days
@@ -347,12 +350,14 @@ func drain(c *client.Client) (func(), error) {
 		return nil, err
 	}
 	resume := func() {}
-	if ends := s.Config.PausedUntil; !s.Config.Paused || !ends.IsZero() {
+	if ends := s.Config.PausedUntil; !s.Config.Paused || s.Config.Frozen || !ends.IsZero() {
 		if !s.Config.Paused {
 			ends = time.Time{}
 		}
 		// A pause of our own, also in place of one that could end in the middle of
-		// this. It has an end, in case nobody is left to lift it.
+		// this or in which running builds would never finish. It has an end, in case
+		// nobody is left to lift it.
+		was := s.Config
 		var mine config.Config
 		if err := c.Call("POST", "/api/settings", map[string]any{"paused": true, "pause_minutes": 24 * 60}, &mine); err != nil {
 			return nil, err
@@ -364,7 +369,9 @@ func drain(c *client.Client) (func(), error) {
 			}
 			back := map[string]any{"paused": false}
 			if left := time.Until(ends); left > 0 {
-				back = map[string]any{"paused": true, "pause_minutes": int(math.Ceil(left.Minutes()))}
+				back = map[string]any{"paused": true, "pause_minutes": int(math.Ceil(left.Minutes())), "freeze": was.Frozen}
+			} else if was.Paused && ends.IsZero() {
+				back = map[string]any{"paused": true, "freeze": was.Frozen}
 			}
 			if n, err := client.Connect(true); err != nil || n.Call("POST", "/api/settings", back, nil) != nil {
 				fmt.Println("The queue is still paused. Start it with: papercrane resume")
@@ -505,6 +512,11 @@ func control(name string, args []string) int {
 		}
 		week(w)
 	case "pause", "resume":
+		drain := slices.Contains(args, "--drain")
+		if drain && name == "resume" {
+			return fail(errors.New("resume has no --drain"))
+		}
+		args = slices.DeleteFunc(args, func(a string) bool { return a == "--drain" })
 		if len(args) > 0 && args[0] == "--project" {
 			dir, err := filepath.Abs(strings.Join(args[1:], " "))
 			if err != nil {
@@ -514,20 +526,20 @@ func control(name string, args []string) int {
 				return fail(fmt.Errorf("there is no folder %s", dir))
 			}
 			p := config.FindProject(dir)
-			if err := set(map[string]any{name + "_project": p.Main}); err != nil {
+			if err := set(map[string]any{name + "_project": p.Main, "freeze": name == "pause" && !drain}); err != nil {
 				return fail(err)
 			}
 			if name == "resume" {
 				fmt.Println("Resumed", p.Name+".")
 			} else {
-				fmt.Printf("Paused %s. Its running jobs carry on, new ones wait.\n", p.Name)
+				fmt.Printf("Paused %s. Its running builds %s, and new ones wait.\n", p.Name, carry(!drain))
 			}
 			return 0
 		}
 		if slices.Contains(args, "--project") {
 			return fail(fmt.Errorf("a pause of one project has no time limit; put --project first: papercrane %s --project [folder]", name))
 		}
-		v := map[string]any{"paused": name == "pause"}
+		v := map[string]any{"paused": name == "pause", "freeze": name == "pause" && !drain}
 		if name == "pause" && len(args) > 0 {
 			d, err := pauseTime(args[0])
 			if err != nil {
@@ -542,7 +554,7 @@ func control(name string, args []string) int {
 		if name == "resume" {
 			fmt.Println("Resumed.")
 		} else {
-			fmt.Printf("Paused%s. Running jobs carry on, new ones wait.\n", until(cfg))
+			fmt.Printf("Paused%s. Running builds %s, and new ones wait.\n", until(cfg), carry(!drain))
 		}
 	case "enable", "disable":
 		if len(args) > 0 && args[0] == "--all" {
@@ -588,6 +600,14 @@ func control(name string, args []string) int {
 		fmt.Println("Done.")
 	}
 	return 0
+}
+
+// carry says what a pause does with running builds.
+func carry(freeze bool) string {
+	if freeze {
+		return "stop where they are"
+	}
+	return "finish first"
 }
 
 // pauseTime reads how many minutes to pause: 45, 45m or 1h30m.
@@ -647,9 +667,15 @@ func status(s server.State, full bool) {
 			name = string(r[:77]) + "..."
 		}
 		if j.State == server.Running {
-			fmt.Printf("%5d  running %-7s %-18s %.1f cores %.1f GB  %s\n", j.ID, time.Since(j.Started).Round(time.Second), j.Project, j.NowCPU, j.NowRAMGB, name)
-			if j.Hint != "" {
-				fmt.Println("         " + j.Hint)
+			state := "running"
+			if j.Frozen {
+				state = "paused "
+			}
+			fmt.Printf("%5d  %s %-7s %-18s %.1f cores %.1f GB  %s\n", j.ID, state, j.Worked().Round(time.Second), j.Project, j.NowCPU, j.NowRAMGB, name)
+			for _, s := range []string{j.Why, j.Hint} {
+				if s != "" {
+					fmt.Println("         " + s)
+				}
 			}
 		} else {
 			fmt.Printf("%5d  waiting %-7s %-18s %s\n         %s\n", j.ID, time.Since(j.Queued).Round(time.Second), j.Project, name, waiting(j))

@@ -25,7 +25,7 @@ nav { display: flex; gap: 4px; } nav a { color: var(--ink); padding: 3px 12px; t
 header { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
 @media (min-width: 801px) and (min-height: 600px) { header { position: sticky; top: 0; z-index: 7; margin: -12px 0 4px; padding: 12px 0; background: var(--ground); } html { scroll-padding-top: 90px; } }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.menu { position: relative; } .menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 8; display: grid; min-width: 170px; padding: 6px; background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; } .menu > div[hidden] { display: none; } .menu > div > div { display: grid; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; } .menu > div > div:empty { display: none; } .menu > div button { border: 0; padding: 7px 10px; text-align: left; }
+.menu { position: relative; } .menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 8; display: grid; width: max-content; min-width: 170px; padding: 6px; background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; } .menu > div[hidden] { display: none; } .menu > div > div { display: grid; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; } .menu > div > div:empty { display: none; } .menu > div button { border: 0; padding: 7px 10px; text-align: left; } .menu fieldset { border: 0; border-bottom: 1px solid var(--line); margin: 0 0 6px; padding: 0 0 6px; min-width: 0; } .menu fieldset label { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; cursor: pointer; } .menu fieldset b { display: block; font-weight: 600; } .menu fieldset small { color: var(--soft); white-space: nowrap; } .menu input { flex: none; margin: 0; accent-color: var(--frame); }
 h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
 h1 { font-size: 30px; display: flex; align-items: center; gap: 9px; } h1 svg { width: 34px; flex: none; }
 h2 { font-size: 20px; margin: 36px 0 8px; }
@@ -116,7 +116,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   .job { grid-template-columns: 8px 40px minmax(0, 1fr); } .job > i { grid-row: 1 / 4; } .load, .turn { grid-column: 3; margin-top: 4px; } .load { grid-template-columns: minmax(0, 90px) auto; justify-content: start; } .turn { width: auto; } .turn b { display: inline; margin-right: 8px; } .acts { grid-column: 3; margin-top: 6px; flex-wrap: wrap; } }
 /* On a phone every finished job is a card. */
 @media (max-width: 600px) {
-  .menu > div { right: auto; left: 0; } .days { padding: 14px 12px; gap: 8px 10px; } .days small { display: none; }
+  .menu { position: static; } header { position: relative; } .menu > div { right: 0; top: 100%; max-width: 100%; } .days { padding: 14px 12px; gap: 8px 10px; } .days small { display: none; }
   #finished thead { display: none; } #finished table, #finished tbody { display: block; }
   #finished tr { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: center; background: var(--sheet); margin-bottom: 3px; padding: 10px 12px; }
   #finished td { border: 0; padding: 0; height: auto; max-width: none; } #finished td:empty { display: none; }
@@ -127,7 +127,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
 </head>
 <body>
 <main>
-  <header><h1><svg viewBox="1 2 13.5 11" aria-hidden="true"><path fill="#5fb3c6" d="M1 3.5 6 8.5 4.5 13 8.5 11 6.5 7z"/><path fill="var(--ink)" d="M9.5 2 6 8.5 8.5 11 11 9z"/><path fill="#3f93a8" d="M8.5 11 11 9 14.5 5.5 13 9.5z"/></svg>papercrane</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#week">Week</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, using a demanding app, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-controls="pauseMenu" aria-expanded="false">Pause</button><div id="pauseMenu" hidden><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button><div id="pauseOne"></div></div></div></header>
+  <header><h1><svg viewBox="1 2 13.5 11" aria-hidden="true"><path fill="#5fb3c6" d="M1 3.5 6 8.5 4.5 13 8.5 11 6.5 7z"/><path fill="var(--ink)" d="M9.5 2 6 8.5 8.5 11 11 9z"/><path fill="#3f93a8" d="M8.5 11 11 9 14.5 5.5 13 9.5z"/></svg>papercrane</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#week">Week</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, using a demanding app, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-controls="pauseMenu" aria-expanded="false">Pause</button><div id="pauseMenu" hidden><fieldset><legend class="sr">What happens to running builds</legend><label><input type="radio" name="how" value="freeze" checked><span><b>Pause</b><small>Running builds stop where they are</small></span></label><label><input type="radio" name="how" value="drain"><span><b>Drain and pause</b><small>Running builds finish first</small></span></label></fieldset><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button><div id="pauseOne"></div></div></div></header>
   <div id="problem" hidden></div>
   <div id="jobsPage">
   <section id="totals" class="totals" aria-label="Reserved and used by running jobs">
@@ -410,7 +410,8 @@ function drawTotals() {
     $(id).replaceChildren(el('div', { className: 'figures' }, figure('reserved', 'reserved', reserved), figure('used', 'used', used), figure('budget', 'budget', limit)),
       bar(reserved, used, Math.max(total, reserved, used, limit, 1), limit), el('small', { textContent: `${share} The whole PC uses ${n1(pc)} of ${n1(total)} ${unit}.` }));
   };
-  part('cpuTotal', 'cores', sum('cpu'), sum('now_cpu'), b.cpu, state.cpu_busy * state.cores, state.cores);
+  const cores = run.reduce((a, j) => a + (j.frozen ? 0 : j.cpu), 0); // a paused job gives its cores back
+  part('cpuTotal', 'cores', cores, sum('now_cpu'), b.cpu, state.cpu_busy * state.cores, state.cores);
   part('ramTotal', 'GB', sum('ram_gb'), sum('now_ram_gb'), b.ram_gb, state.total_gb - state.free_gb, Math.round(state.total_gb));
 }
 function loadOf(j) {
@@ -442,6 +443,8 @@ const choose = (list, n) => {
   if (![...list.options].some((o) => o.value === String(n))) list.append(el('option', { value: n, textContent: n }));
   list.value = n;
 };
+// How long a job ran, without the time it was paused.
+const worked = (j) => (j.ended ? new Date(j.ended) : Date.now()) - new Date(j.started) - 1000 * (j.still || 0);
 // What a job has to do with a local agent, if anything.
 const kind = (j) => j.strata ? 'agent on Strata, ' : j.parent ? `for the agent in job ${j.parent}, ` : '';
 function jobRow(j, shared, grouped) {
@@ -451,7 +454,7 @@ function jobRow(j, shared, grouped) {
   let detail;
   if (run) {
     const b = el('button', { textContent: 'Log' }); b.dataset.key = 'log'; b.onclick = () => openLog(j); acts.append(b);
-    detail = `${where}${kind(j)}${j.quiet ? 'measures performance, so it runs alone, ' : ''}running for ${span(now - new Date(j.started))}${j.ends_in ? `, about ${about(j.ends_in)} left` : ''}`;
+    detail = `${where}${kind(j)}${j.quiet ? 'measures performance, so it runs alone, ' : ''}${j.frozen ? 'paused after' : 'running for'} ${span(worked(j))}${j.why ? ', ' + j.why : ''}${j.ends_in ? `, about ${about(j.ends_in)} left` : ''}`;
   } else {
     add('Run next', 'bump');
     if (j.parked) { acts.lastChild.disabled = true; acts.lastChild.title = 'Resume the project first'; }
@@ -482,17 +485,19 @@ function headOf(id, ...kids) { const h = el('h3', {}, ...kids); h.dataset.id = i
 const samePath = (a, b) => a.replaceAll('\\', '/').toLowerCase() === b.replaceAll('\\', '/').toLowerCase();
 const isParked = (main) => (state.config.paused_projects || []).some((p) => samePath(p, main));
 const projectName = (main) => [...state.active, ...state.history].find((j) => j.main === main)?.project || main.split(/[\\/]/).pop();
-function pauseButton(main) {
-  const on = isParked(main), b = el('button', { type: 'button', className: 'plain', textContent: on ? 'Resume project' : 'Pause project', ariaLabel: (on ? 'Resume ' : 'Pause ') + projectName(main) });
-  b.dataset.key = 'park'; b.onclick = () => act('/api/settings', { [on ? 'resume_project' : 'pause_project']: main });
-  return b;
+function pauseButtons(main) {
+  const one = (text, label, key, send, title) => { const b = el('button', { type: 'button', className: 'plain', textContent: text, title, ariaLabel: `${label} ${projectName(main)}` }); b.dataset.key = key; b.onclick = () => act('/api/settings', send); return b; };
+  if (isParked(main)) return [one('Resume project', 'Resume', 'park', { resume_project: main }, '')];
+  if (state.config.paused) return [];
+  return [one('Pause project', 'Pause', 'park', { pause_project: main, freeze: true }, 'Its running builds stop where they are, and new ones wait'),
+    one('Drain and pause', 'Drain and pause', 'drain', { pause_project: main }, 'Its running builds finish, and new ones wait')];
 }
 function drawParked() {
   const list = state.config.paused_projects || [];
   if (pressed('parked')) return;
   if (!list.length && $('parked').contains(document.activeElement)) $('pause').focus({ preventScroll: true }); // its button goes away
   $('parked').hidden = !list.length;
-  redraw('parked', list.map((main) => { const p = el('p', {}, el('span', { textContent: `${projectName(main)} is paused. Its running jobs carry on, and new ones wait.` }), pauseButton(main)); p.dataset.id = main; return p; }));
+  redraw('parked', list.map((main) => { const p = el('p', {}, el('span', { textContent: `${projectName(main)} is paused. Its running builds ${(state.config.frozen_projects || []).some((p) => samePath(p, main)) && !state.config.paused ? 'stand still' : 'finish'}, and new ones wait.` }), ...pauseButtons(main)); p.dataset.id = main; return p; }));
 }
 const none = (text) => el('p', { className: 'empty', textContent: text });
 // A button that is being pressed must not be replaced, or the click is lost.
@@ -501,7 +506,7 @@ function rowsOf(jobs, box, word, shared) {
   if (!$(box).checked) return jobs.map((j) => jobRow(j, shared));
   const by = new Map();
   for (const j of jobs) by.set(j.main, [...(by.get(j.main) || []), j]);
-  return [...by.values()].flatMap((g) => [headOf(g[0].main, g[0].project, el('small', { textContent: `${g.length} ${word}` }), pauseButton(g[0].main)), ...g.map((j) => jobRow(j, shared, true))]);
+  return [...by.values()].flatMap((g) => [headOf(g[0].main, g[0].project, el('small', { textContent: `${g.length} ${g.every((j) => j.frozen) ? 'paused' : word}` }), ...pauseButtons(g[0].main)), ...g.map((j) => jobRow(j, shared, true))]);
 }
 // The reason that most waiting jobs share is shown once, above the list.
 function commonReason(wait) {
@@ -515,7 +520,7 @@ let asked = null;
 function askCancel(j) {
   asked = j;
   $('askTitle').textContent = `Cancel job ${j.id}?`;
-  $('askText').textContent = `${jobName(j)} has run for ${span(Date.now() - new Date(j.started))}. ${j.strata ? 'The files it changed stay as they are.' : 'That work is lost.'}`;
+  $('askText').textContent = `${jobName(j)} has run for ${span(worked(j))}. ${j.strata ? 'The files it changed stay as they are.' : 'That work is lost.'}`;
   $('ask').showModal(); $('keep').focus();
 }
 $('keep').onclick = () => $('ask').close();
@@ -579,8 +584,8 @@ function drawTables() {
     const listed = state.config.projects.includes(p.main);
     const b = el('button', { className: 'plain', textContent: listed ? 'Stop managing' : 'Manage' });
     b.dataset.key = 'manage'; b.onclick = () => act('/api/settings', listed ? { disable: p.main } : { enable: p.main });
-    return line(p.main, el('td', { className: 'path' }, ...p.main.split(/(?<=[\\/])/).flatMap((part) => [part, el('wbr')])), cell(String(p.jobs.length)), cell(span(sum((j) => new Date(j.ended) - new Date(j.started))), 'num'),
-      cell(span(sum((j) => new Date(j.started) - new Date(j.queued))), 'num'), el('td', {}, pauseButton(p.main), ...(state.config.all_projects ? [] : [b])));
+    return line(p.main, el('td', { className: 'path' }, ...p.main.split(/(?<=[\\/])/).flatMap((part) => [part, el('wbr')])), cell(String(p.jobs.length)), cell(span(sum(worked)), 'num'),
+      cell(span(sum((j) => new Date(j.started) - new Date(j.queued))), 'num'), el('td', {}, ...pauseButtons(p.main), ...(state.config.all_projects ? [] : [b])));
   });
   redraw('projects', [rows.length ? table(['Folder', 'Recent jobs', 'Time building', 'Time waiting', ''], rows)
     : none(state.config.all_projects ? 'Projects show up here after their first build.' : 'No project is managed yet. In a terminal, run: papercrane enable <project folder>')]);
@@ -631,7 +636,7 @@ function drawFinished() {
     const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
     const r = j.flaky_job ? cell('Passed, may be flaky', 'flaky') : j.suspect ? cell('Passed, but names failed tests', 'flaky') : j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : j.disturbed ? cell(result + ', PC was busy', j.state === 'passed' ? 'flaky' : j.state) : cell(result, j.state); r.title = [j.note, j.noise, j.flaky_job ? `Failed as job ${j.flaky_job} on the same code` : '', ...(j.tests || [])].filter(Boolean).join('\n');
     const ran = j.started && j.ended;
-    return line(j.id, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command + (j.chat ? '\n\nChat: ' + j.chat : '')), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : '', 'num'),
+    return line(j.id, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command + (j.chat ? '\n\nChat: ' + j.chat : '')), r, cell(ran ? span(worked(j)) : '', 'num'),
       cell(span(new Date(j.started || j.ended) - new Date(j.queued)), 'num'), cell(ran ? n1(j.peak_gb) + ' GB' : '', 'num'), el('td', {}, ...(ran ? [b] : [])));
   })) : none(all ? 'No finished job matches.' : 'Finished builds show up here.')]);
 }
@@ -739,10 +744,10 @@ async function followLog() {
   if (ended) await testsOf(j);
 }
 function aboutLog(j, tests) {
-  const out = [], result = { passed: 'Passed', failed: j.exit === undefined ? 'Failed' : `Failed with exit code ${j.exit}`, cancelled: 'Cancelled', lost: 'Lost', running: 'Running' }[j.state];
+  const out = [], result = { passed: 'Passed', failed: j.exit === undefined ? 'Failed' : `Failed with exit code ${j.exit}`, cancelled: 'Cancelled', lost: 'Lost', running: j.frozen ? 'Paused' : 'Running' }[j.state];
   if (result) {
-    const took = j.started ? span((j.ended ? new Date(j.ended) : Date.now()) - new Date(j.started)) : '';
-    out.push(el('p', {}, el('b', { className: failed(j) ? 'failed' : j.state, textContent: j.hidden ? `Failed with exit code ${j.hidden}, hidden by a pipe` : result }), took && (j.state === 'running' ? ' for ' : ' after ') + took, j.note ? `. ${j.note[0].toUpperCase()}${j.note.slice(1)}` : ''));
+    const took = j.started ? span(worked(j)) : '';
+    out.push(el('p', {}, el('b', { className: failed(j) ? 'failed' : j.state, textContent: j.hidden ? `Failed with exit code ${j.hidden}, hidden by a pipe` : result }), took && (j.state === 'running' && !j.frozen ? ' for ' : ' after ') + took, j.note ? `. ${j.note[0].toUpperCase()}${j.note.slice(1)}` : ''));
   }
   if (tests.length) out.push(el('p', {}, tests.length === 1 ? 'Failed test: ' : `${tests.length} failed tests: `, tests.slice(0, 5).join(', ') + (tests.length > 5 ? ` and ${tests.length - 5} more` : '')));
   if (j.cwd) out.push(el('small', { textContent: `${j.chat ? `Started by the chat "${j.chat}"` : j.session ? 'Started by a chat' : 'Started by hand'}${' in ' + j.cwd}` }));
@@ -818,12 +823,13 @@ for (const [id, from] of [['copyLog', 'logText'], ['copyCommand', 'logCommand']]
 $('log').addEventListener('close', () => { logJob = 0; if (logFrom) refocus(...logFrom); });
 $('startup').onchange = async () => { startupBusy = true; await act('/api/startup', { on: $('startup').checked }); startupBusy = false; };
 function pauseMenu(open) { $('pauseMenu').hidden = !open; $('pause').ariaExpanded = String(open); }
-$('pause').onclick = () => { if (state.config.paused) act('/api/settings', { paused: false }); else { drawPauseOne(); pauseMenu($('pauseMenu').hidden); if (!$('pauseMenu').hidden) $('pauseMenu').firstElementChild.focus(); } };
-for (const b of $('pauseMenu').querySelectorAll('[data-minutes]')) b.onclick = () => { pauseMenu(false); $('pause').focus(); act('/api/settings', { paused: true, pause_minutes: Number(b.dataset.minutes) }); };
+$('pause').onclick = () => { if (state.config.paused) act('/api/settings', { paused: false }); else { drawPauseOne(); pauseMenu($('pauseMenu').hidden); if (!$('pauseMenu').hidden) $('pauseMenu').querySelector(':checked').focus(); } };
+for (const b of $('pauseMenu').querySelectorAll('[data-minutes]')) b.onclick = () => { pauseMenu(false); $('pause').focus(); act('/api/settings', { paused: true, freeze: freezes(), pause_minutes: Number(b.dataset.minutes) }); };
+const freezes = () => $('pauseMenu').querySelector(':checked').value === 'freeze';
 // One project at a time, for those that have jobs now.
 function drawPauseOne() {
   const mains = [...new Set(state.active.map((j) => j.main))].filter((m) => !isParked(m)).slice(0, 8);
-  $('pauseOne').replaceChildren(...(mains.length ? mains.map((m) => { const b = el('button', { type: 'button', textContent: `Only ${projectName(m)}` }); b.onclick = () => { pauseMenu(false); $('pause').focus(); act('/api/settings', { pause_project: m }); }; return b; }) : []));
+  $('pauseOne').replaceChildren(...(mains.length ? mains.map((m) => { const b = el('button', { type: 'button', textContent: `Only ${projectName(m)}` }); b.onclick = () => { pauseMenu(false); $('pause').focus(); act('/api/settings', { pause_project: m, freeze: freezes() }); }; return b; }) : []));
 }
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.menu')) pauseMenu(false); });
 $('pauseMenu').parentNode.addEventListener('focusout', (e) => { if (e.relatedTarget && !e.relatedTarget.closest('.menu')) pauseMenu(false); });
@@ -893,8 +899,8 @@ async function load() {
   if (r.status === 401) throw new Error('This page has expired. In a terminal, run: papercrane ui');
   state = await r.json();
   const run = running(), wait = state.active.filter((j) => j.state === 'queued');
-  $('counts').textContent = `${run.length} running, ${wait.length} waiting` + (state.config.paused ? `. Paused${state.config.paused_until ? ' until ' + new Date(state.config.paused_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}, so nothing new starts` : '');
-  document.title = run.length + wait.length ? `${run.length} running, ${wait.length} waiting` : 'papercrane';
+  $('counts').textContent = `${[[run.filter((j) => !j.frozen).length, 'running'], [run.filter((j) => j.frozen).length, 'paused'], [wait.length, 'waiting']].filter(([n, w]) => n || w !== 'paused').map((x) => x.join(' ')).join(', ')}` + (state.config.paused ? `. Paused${state.config.paused_until ? ' until ' + new Date(state.config.paused_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}${state.config.frozen ? '' : ', nothing new starts'}` : '');
+  document.title = run.length + wait.length ? $('counts').textContent.split('. ')[0] : 'papercrane';
   $('pause').textContent = state.config.paused ? 'Resume' : 'Pause';
   $('pause').ariaExpanded = state.config.paused ? null : String(!$('pauseMenu').hidden);
   problem(notice || state.error);

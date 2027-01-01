@@ -1,0 +1,35 @@
+name: Release
+
+# A tag such as v1.2.0 builds papercrane.exe from this code and puts it on the Releases page.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./internal/...
+      - name: Build
+        run: |
+          go build -trimpath -ldflags "-s -w" -o papercrane.exe ./cmd/papercrane
+          test "papercrane $(./papercrane.exe version | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)" = "papercrane ${GITHUB_REF_NAME#v}"
+          grep -q "\"version\": \"${GITHUB_REF_NAME#v}\"" .claude-plugin/plugin.json
+          sha256sum papercrane.exe | sed 's/ \*/  /' > papercrane.exe.sha256
+          cat papercrane.exe.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" papercrane.exe papercrane.exe.sha256 --verify-tag --title "papercrane ${GITHUB_REF_NAME#v}" --generate-notes

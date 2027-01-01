@@ -1,0 +1,28 @@
+name: Something doesn't work
+description: A build, the queue, the status page or a skill does something wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repeat
+    attributes:
+      label: How can it be repeated?
+      description: The command, or what you told Claude.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of "papercrane doctor"
+      description: Remove names and folders that you don't want to be public.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What "papercrane version" prints, and your Windows version.
+    validations:
+      required: true

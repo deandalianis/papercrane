@@ -1,5 +1,8 @@
 # papercrane
 
+[![Tests](https://github.com/deandalianis/papercrane/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/deandalianis/papercrane/actions/workflows/test.yml)
+[![Latest release](https://img.shields.io/github/v/release/deandalianis/papercrane)](https://github.com/deandalianis/papercrane/releases/latest)
+
 **Run many Claude Code agents on one PC without them getting in each other's way.**
 
 One agent is easy. With ten, they edit the same files, push over each other, and start ten
@@ -59,7 +62,7 @@ that you name. [All about the workflow](docs/workflow.md)
 | For | You need |
 | --- | --- |
 | Both parts | Windows 10 or 11, [Claude Code](https://claude.com/claude-code), Git |
-| The queue | [Go](https://go.dev/dl/) 1.26 or newer, to build the program |
+| The queue | Nothing else. With [Go](https://go.dev/dl/) 1.26 or newer, the setup builds the program from the code instead of downloading it. |
 | The workflow | Python 3, and a [Plane](https://plane.so) workspace, where the work items live |
 
 ### 2. Run the setup
@@ -80,6 +83,33 @@ asks whether to queue the builds of all your projects and whether to start with 
 | `-Check` | only looks, and changes nothing |
 | `-Only queue` | installs just the queue |
 | `-Only plugin` | installs just the workflow |
+| `-Download` | downloads the ready-made `papercrane.exe`, even if you have Go |
+
+#### Other ways to install
+
+**From inside Claude Code.** These two lines install **only the workflow**, not the queue, because
+a plugin can't install a program on your PC:
+
+```
+/plugin marketplace add deandalianis/papercrane
+/plugin install papercrane@papercrane
+```
+
+They also bring the setup script along. To add the queue, run this in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$HOME\.claude\plugins\marketplaces\papercrane\setup.ps1" -Only queue
+```
+
+**Just the program.** Download `papercrane.exe` from the
+[latest release](https://github.com/deandalianis/papercrane/releases/latest) and open it. It asks the
+same questions as the setup script. GitHub builds the file from the code of that version, but it
+isn't signed, so Windows may say "Windows protected your PC". Choose **More info**, then **Run
+anyway**. To check the file first, compare this with `papercrane.exe.sha256` on the same page:
+
+```powershell
+Get-FileHash papercrane.exe
+```
 
 ### 3. Connect Plane (only for the workflow)
 
@@ -129,7 +159,8 @@ papercrane check "npm run build"
 - see what runs, what waits and why, and about when it starts
 - open a job's log while it runs. The log of a failed job opens at its first error.
 - start a waiting job next, hold it or cancel it
-- pause all new builds or those of one project
+- pause everything or one project: **Pause** stops running builds where they are, **Drain and
+  pause** lets them finish first. [What each one does](docs/queue.md#two-ways-to-pause)
 - drag the sliders to change how many cores and how much RAM builds may use
 - see under **Week** which builds took the most time and what failed most
 
@@ -140,7 +171,8 @@ The same from a terminal:
 | See the queue | `papercrane status` |
 | Run job 12 next, or stop it | `papercrane bump 12`, `papercrane cancel 12` |
 | Read its log | `papercrane log 12` |
-| Pause new builds for an hour | `papercrane pause 1h`, and `papercrane resume` to end it sooner |
+| Pause all builds for an hour | `papercrane pause 1h`, and `papercrane resume` to end it sooner |
+| Let running builds finish and start no new ones | `papercrane pause --drain` |
 | Change the budget | `papercrane budget --cpu 10 --ram 32 --free 6` |
 | Queue a command of your own | `papercrane run -- npm test` |
 
@@ -277,16 +309,9 @@ To update the workflow, type `/plugin marketplace update papercrane` in a Claude
 have it update by itself: type `/plugin`, open Marketplaces, choose papercrane and turn on auto-update.
 
 <details>
-<summary>Install or update the plugin without the script</summary>
+<summary>Turn on auto-update in the settings file instead</summary>
 
-In a Claude Code session:
-
-```
-/plugin marketplace add deandalianis/papercrane
-/plugin install papercrane@papercrane
-```
-
-To get new versions by themselves, add this to `~/.claude/settings.json`:
+Add this to `~/.claude/settings.json`:
 
 ```json
 "extraKnownMarketplaces": {

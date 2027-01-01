@@ -108,7 +108,7 @@ func ranOf(j *Job) (ran, bool) {
 		return ran{}, false
 	}
 	r := ran{At: j.Ended, Main: j.Main, Project: j.Project, What: brief(cmp.Or(j.Title, j.Command)), State: j.State,
-		Took: j.Ended.Sub(j.Started).Seconds(), Waited: max(0, j.Started.Sub(j.Queued).Seconds())}
+		Took: j.ran(j.Ended).Seconds(), Waited: max(0, j.Started.Sub(j.Queued).Seconds())}
 	if j.Hidden != 0 || j.Suspect {
 		r.State = Failed
 	}

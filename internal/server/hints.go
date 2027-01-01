@@ -70,8 +70,8 @@ const (
 // hint says what is odd about a running job, or returns "". It is only a hint:
 // nothing is stopped for it. The lock must be held.
 func (s *Server) hint(j *Job, now time.Time) string {
-	if j.State != Running || s.budget.Focus {
-		return "" // builds are slowed, so this says nothing
+	if j.State != Running || j.Frozen || s.budget.Focus {
+		return "" // builds are slowed or stand still, so this says nothing
 	}
 	for _, c := range s.jobs {
 		if c.Parent == j.ID {
@@ -85,7 +85,7 @@ func (s *Server) hint(j *Job, now time.Time) string {
 	if d := now.Sub(j.busyAt); !j.busyAt.IsZero() && d >= long {
 		return fmt.Sprintf("No CPU use and no output for %d min, so it may be stuck", int(d.Minutes()))
 	}
-	if most := longestRun(s.history, j); most > 0 && !j.Slowed && !j.Strata && now.Sub(j.Started) > max(2*most, most+2*time.Minute) {
+	if most := longestRun(s.history, j); most > 0 && !j.Slowed && !j.Strata && j.ran(now) > max(2*most, most+2*time.Minute) {
 		return fmt.Sprintf("Takes longer than usual: earlier runs took %s at most", about(most))
 	}
 	return ""
@@ -108,7 +108,7 @@ func longestRun(history []*Job, j *Job) (most time.Duration) {
 			continue
 		}
 		n++
-		most = max(most, h.Ended.Sub(h.Started))
+		most = max(most, h.ran(h.Ended))
 	}
 	if n < usualLeast {
 		return 0
@@ -121,7 +121,7 @@ func (s *Server) unpause(now time.Time) {
 	if !s.cfg.Paused || s.cfg.PausedUntil.IsZero() || now.Before(s.cfg.PausedUntil) {
 		return
 	}
-	s.cfg.Paused, s.cfg.PausedUntil = false, time.Time{}
+	s.cfg.Paused, s.cfg.Frozen, s.cfg.PausedUntil = false, false, time.Time{}
 	if s.cfgError == "" { // else the file has edits that must not be lost
 		s.save()
 	}

@@ -5,15 +5,16 @@ start on this PC.
 
 ## Set up on Windows
 
-You need [Go](https://go.dev/dl/) 1.26 or newer, because the program isn't kept in Git.
 In PowerShell, in the folder of this repository:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File setup.ps1 -Only queue
 ```
 
-This builds papercrane and opens its guided setup. With a `papercrane.exe` that is already built
-([Develop](#develop)), double-click it or run `.\papercrane.exe setup`. Setup:
+With [Go](https://go.dev/dl/) 1.26 or newer this builds papercrane from the code. Without Go it
+downloads the same version from the [Releases page](https://github.com/deandalianis/papercrane/releases)
+and checks its checksum. Then it opens the guided setup. If you already have a `papercrane.exe`,
+double-click it or run `.\papercrane.exe setup`. Setup:
 
 - asks whether to queue the builds of all projects, and whether to start with Windows
 - checks that limits and measuring work on this PC
@@ -48,9 +49,10 @@ shortcut in the Startup folder, so Task Manager lists it too, under Startup apps
 | See the queue | `papercrane ui` or `papercrane status` |
 | Set the overall limit | `papercrane budget --cpu 10 --ram 32 --free 6` |
 | Fix the budget yourself | `papercrane mode manual`, then `papercrane mode auto` |
-| Stop new builds for an hour | `papercrane pause 1h` |
-| Stop them until you say so | `papercrane pause`, then `papercrane resume` |
-| Stop new builds of one project | `papercrane pause --project`, then `papercrane resume --project` in its folder |
+| Pause all builds for an hour | `papercrane pause 1h` |
+| Pause them until you say so | `papercrane pause`, then `papercrane resume` |
+| Let running builds finish and start no new ones | `papercrane pause --drain` |
+| Pause one project | `papercrane pause --project`, then `papercrane resume --project` in its folder |
 | See where the time went | `papercrane week` |
 | Find out what is wrong | `papercrane doctor` |
 | Run a job next, or stop it | `papercrane bump 12`, `papercrane cancel 12` |
@@ -72,6 +74,26 @@ sent with `PAPERCRANE_FIRST=1` may pass it, unless it is on hold or can't run ye
 because its folder is busy or Docker is held back. `papercrane status` lists the queue in order,
 with a rough estimate of when a job starts if past runs allow one.
 
+## Two ways to pause
+
+Neither loses any work, and both keep new builds waiting until you resume.
+
+| | What happens to builds that run |
+|---|---|
+| **Pause** | They stop where they are and use no CPU. When you resume, they carry on. |
+| **Drain and pause** | They finish first. |
+
+Good to know about **Pause**:
+
+- A paused build keeps its RAM. If you need that too, drain instead.
+- Some builds can't stand still, so they finish: those that run through Docker, local agents on
+  Strata with their tests, and builds that measure performance. The queue says so next to them.
+- A test that waits for a server or a clock may fail after a long pause. Run it again then.
+- Paused builds are lost if you restart the PC. Before a restart, drain.
+- The time a build stood still doesn't count towards its time limit or the statistics.
+
+`papercrane install` and updates let paused builds finish first, and then pause the queue again.
+
 ## The status page
 
 `papercrane ui` opens it. A question mark next to a title explains it when you point at it.
@@ -84,8 +106,8 @@ with a rough estimate of when a job starts if past runs allow one.
   waiting and running jobs by project. A reason that most of them share is shown once, on top.
 - Every job names the chat that started it. One that used no CPU and printed nothing for 5
   minutes, or runs much longer than it used to, gets a hint. Nothing is stopped for that.
-- **Pause** stops new builds for a while or until you resume. Running ones carry on.
-  It can also pause a single project.
+- **Pause** offers [both ways to pause](#two-ways-to-pause), for a while or until you resume,
+  for everything or a single project.
 - **Week** sums up the last seven days: time by day and project, the builds that took the most
   time, and what failed most.
 - The log of a failed job opens at its first error, with its failed tests on top. Next and

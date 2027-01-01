@@ -80,7 +80,7 @@ func doctor() int {
 			fix("See the message", "The service reports a problem: %s", s.Error)
 		}
 		if s.Config.Paused {
-			note("The queue is paused%s. To go on, run: papercrane resume", until(s.Config))
+			note("The queue is paused%s, and running builds "+carry(s.Config.Frozen)+". To go on, run: papercrane resume", until(s.Config))
 		}
 		for _, j := range s.Active {
 			if j.Hint != "" {

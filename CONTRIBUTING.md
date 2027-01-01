@@ -26,6 +26,12 @@ a service and settings of their own, so a queue that you have installed isn't to
 To try a change next to an installed queue, set `PAPERCRANE_HOME` to an empty folder and choose
 another `port` in the `config.json` there.
 
+## Release
+
+Raise both versions named below to the same number and push a tag such as `v1.2.0`. GitHub then
+builds `papercrane.exe` and puts it with its checksum on the Releases page, where `setup.ps1`
+finds it. Without that release, people without Go can't install this version.
+
 ## Rules
 
 - Commit messages are one line that says what changes, such as "Keep waiting jobs through an

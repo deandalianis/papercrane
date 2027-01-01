@@ -100,7 +100,9 @@ type Job struct {
 	StartsIn  int       `json:"starts_in,omitempty"` // rough seconds, 0 if nobody can tell
 	EndsIn    int       `json:"ends_in,omitempty"`   // the same for a running job
 	Waiters   int       `json:"waiters"`
-	Hint      string    `json:"hint,omitempty"` // what is odd about it while it runs
+	Frozen    bool      `json:"frozen,omitempty"` // it stands still while the queue or its project is paused
+	Still     float64   `json:"still,omitempty"`  // seconds it stood still so far
+	Hint      string    `json:"hint,omitempty"`   // what is odd about it while it runs
 	Docker    bool      `json:"docker,omitempty"`
 	Quiet     bool      `json:"quiet,omitempty"`     // it measures performance and runs alone
 	Noise     string    `json:"noise,omitempty"`     // how quiet the PC was during it
@@ -121,6 +123,8 @@ type Job struct {
 	lastSeen   time.Time
 	cancelled  string
 	heard      hearing
+	stillFrom  time.Time // since when it stands still
+	noFreeze   bool      // that failed, so it runs to its end
 	cpuTime    time.Duration
 	sampled    time.Time
 	busyAt     time.Time // when it last used CPU or printed something
@@ -136,6 +140,15 @@ type Job struct {
 	vmCores    float64
 	vmShared   bool // other Docker jobs ran too, so the numbers are a split
 	statusFile string
+}
+
+// ran is how long the job had worked at a moment, without the time it stood still.
+func (j *Job) ran(at time.Time) time.Duration {
+	d := at.Sub(j.Started) - time.Duration(j.Still*float64(time.Second))
+	if j.Frozen {
+		d -= at.Sub(j.stillFrom)
+	}
+	return max(0, d)
 }
 
 // Name says in a few words what the job is.
@@ -593,6 +606,7 @@ func (s *Server) sample() {
 	if s.choose() || was != s.away && s.quietRuns() {
 		s.setCaps()
 	}
+	s.freeze(now)
 	dockers := 0
 	for _, j := range s.jobs {
 		if j.State == Running && j.Docker {
@@ -600,7 +614,8 @@ func (s *Server) sample() {
 		}
 	}
 	for _, j := range s.jobs {
-		if j.Waiters > 0 {
+		// Nobody can be blamed for not asking while it is paused.
+		if j.Waiters > 0 || j.Frozen || j.State == Queued && (s.cfg.Paused || s.cfg.ProjectPaused(j.Main)) {
 			j.lastSeen = now
 		}
 		if o := time.Duration(s.cfg.OrphanMinutes) * time.Minute; o > 0 && now.Sub(j.lastSeen) > o {
@@ -610,7 +625,7 @@ func (s *Server) sample() {
 		if j.State != Running || j.group == nil {
 			continue
 		}
-		if s.budget.Focus {
+		if s.budget.Focus && !j.Frozen {
 			j.Slowed = true
 			j.slow += gap
 		}
@@ -623,7 +638,7 @@ func (s *Server) sample() {
 		}
 		s.measure(j, now)
 		size := logSize(j.ID)
-		if j.NowCPU >= idleCores || size != j.logged || j.busyAt.IsZero() || s.budget.Focus {
+		if j.NowCPU >= idleCores || size != j.logged || j.busyAt.IsZero() || s.budget.Focus || j.Frozen {
 			j.busyAt, j.logged = now, size
 		}
 		if j.Quiet {
@@ -636,7 +651,7 @@ func (s *Server) sample() {
 		if limit > 0 && j.req.Limit > 0 {
 			limit = j.req.Limit
 		}
-		if l := time.Duration(limit) * time.Minute; l > 0 && now.Sub(j.Started)-j.slow > l {
+		if l := time.Duration(limit) * time.Minute; l > 0 && j.ran(now)-j.slow > l {
 			s.cancel(j, fmt.Sprintf("it ran longer than the %d minute limit", limit))
 		} else if size > s.cfg.MaxLogMB<<20 {
 			s.cancel(j, fmt.Sprintf("its log grew past %d MB", s.cfg.MaxLogMB))
@@ -653,7 +668,7 @@ func (s *Server) measure(j *Job, now time.Time) {
 		j.NowCPU = max(0, float64(u.CPU-j.cpuTime)/float64(d)) + j.vmCores
 		j.sampled, j.cpuTime = now, u.CPU
 	}
-	if d := now.Sub(j.Started); d > 0 {
+	if d := j.ran(now); d > 0 {
 		j.AvgCPU = float64(u.CPU+j.vmCPU) / float64(d)
 	}
 }
@@ -663,9 +678,13 @@ func (s *Server) held(j *Job) bool { return j.Held || j.Parent == 0 && s.cfg.Pro
 
 // view is what the scheduler needs to know. The lock must be held.
 func (s *Server) view() (lim sched.Limits, running, queued []sched.Job) {
+	now := time.Now()
 	for _, j := range s.sorted() {
 		v := sched.Job{ID: j.ID, Project: j.Main, Dir: j.Dir, Rule: j.Rule, CPU: j.CPU, RAM: j.RAMGB, UsedRAM: j.NowRAMGB,
-			UsedCPU: j.recent.peak(), Priority: j.Priority, Held: s.held(j), Quiet: j.Quiet, Docker: j.Docker, Agent: j.Strata, Child: j.Parent != 0, Queued: j.Queued, Started: j.Started}
+			UsedCPU: j.recent.peak(), Priority: j.Priority, Held: s.held(j), Quiet: j.Quiet, Docker: j.Docker, Agent: j.Strata, Child: j.Parent != 0, Frozen: j.Frozen, Queued: j.Queued, Started: j.Started}
+		if !j.Started.IsZero() {
+			v.Started = now.Add(-j.ran(now)) // as if it had never stood still
+		}
 		if j.State == Running {
 			running = append(running, v)
 		} else if j.State == Queued {
@@ -687,7 +706,7 @@ func (s *Server) view() (lim sched.Limits, running, queued []sched.Job) {
 			lim.Paused += " until " + t.Local().Format("15:04")
 		}
 	}
-	s.quietLimits(&lim, time.Now())
+	s.quietLimits(&lim, now)
 	return lim, running, queued
 }
 
@@ -936,6 +955,7 @@ func tapped(r Submit, copier string) string {
 
 func (s *Server) finish(j *Job, code int, note string) {
 	j.Ended, j.Exit, j.Note, j.Why, j.Place = time.Now(), code, note, "", 0
+	j.goOn(j.Ended)
 	j.NowCPU, j.NowRAMGB = 0, 0
 	switch {
 	case note == restarting:
@@ -953,7 +973,7 @@ func (s *Server) finish(j *Job, code int, note string) {
 		// Only successful runs show what the whole build needs.
 		k := learnKey(j.Main, j.Rule, j.Command)
 		c := cost{CPU: max(0.5, halfUp(j.AvgCPU)), RAM: max(0.25, j.PeakGB*1.15)}
-		if j.squeezed*10 > j.Ended.Sub(j.Started) {
+		if j.squeezed*10 > j.ran(j.Ended) {
 			// It may need more than it got. Learning that would let in more jobs
 			// next time, and teach an even smaller number.
 			c.CPU = max(c.CPU, j.CPU)

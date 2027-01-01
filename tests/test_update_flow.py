@@ -4,9 +4,11 @@ Run: python -m unittest discover -s tests
 """
 
 import contextlib
+import hashlib
 import io
 import json
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
@@ -352,6 +354,36 @@ class PapercraneTest(Case):
         self.assertEqual(flow._read(self.exe), "1.5.0")
         self.assertEqual(self.ran, ["build", "install 1.5.0", "status"])
         self.assertTrue(flow.load()["run"]["installed"])
+
+    def release(self, text, checksum=None):
+        """Put a ready-made program where the Releases page would be."""
+        self.write(text, "releases", "v1.5.0", "papercrane.exe")
+        self.write((checksum or hashlib.sha256(text.encode()).hexdigest()) + "  papercrane.exe\n",
+                   "releases", "v1.5.0", "papercrane.exe.sha256")
+
+    def without_go(self):
+        url = pathlib.Path(self.base, "releases").as_uri()
+        for patch in (mock.patch.object(flow.shutil, "which", return_value=None),
+                      mock.patch.dict(os.environ, {"PAPERCRANE_RELEASES": url})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_downloads_without_go(self):
+        self.without_go()
+        self.release("1.5.0")
+        self.begin()
+        self.assertEqual(flow.install(), "")
+        self.assertEqual(flow._read(self.exe), "1.5.0")
+        self.assertEqual(self.ran, ["install 1.5.0", "status"])
+
+    def test_a_download_that_is_wrong_or_missing(self):
+        self.without_go()
+        self.begin()
+        self.assertIn("could not be downloaded", flow.install())
+        self.release("1.5.0", checksum="0" * 64)
+        self.assertIn("doesn't match its checksum", flow.install())
+        self.assertEqual(flow._read(self.exe), "1.4.0")
+        self.assertEqual(self.ran, [])
 
     def test_a_newer_source_since_the_question(self):
         self.begin()

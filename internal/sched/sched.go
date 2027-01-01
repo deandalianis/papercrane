@@ -25,6 +25,7 @@ type Job struct {
 	Docker   bool // runs in Docker's virtual machine, out of reach of the CPU cap
 	Agent    bool // a local agent, which mostly waits for its model
 	Child    bool // a running agent started it and waits for it
+	Frozen   bool // it stands still, so it only takes RAM and its folder
 	Queued   time.Time
 	Started  time.Time
 }
@@ -60,6 +61,9 @@ const (
 // more than it reserved: a job that takes more only slows itself and the others,
 // because the CPU cap holds for all of them together.
 func (j Job) counted(now time.Time) float64 {
+	if j.Frozen {
+		return 0
+	}
 	if j.Docker || now.Sub(j.Started) < Settle {
 		return j.CPU
 	}
@@ -123,7 +127,9 @@ func Order(now time.Time, lim Limits, running, queued []Job, last map[string]tim
 	// would change with it.
 	share := map[string]float64{}
 	for _, r := range running {
-		share[r.Project] += r.CPU
+		if !r.Frozen {
+			share[r.Project] += r.CPU
+		}
 	}
 	q := slices.Clone(queued)
 	slices.SortStableFunc(q, func(a, b Job) int {
@@ -158,9 +164,11 @@ func Next(now time.Time, lim Limits, running, queued []Job, last map[string]time
 	more, unused := growth(lim, running)
 	cpu, ram := 0.0, more
 	folder := map[string]int{}
-	builds, agents := 0, 0
+	builds, agents, frozen := 0, 0, 0
 	for _, r := range running {
-		if r.Agent {
+		if r.Frozen {
+			frozen++
+		} else if r.Agent {
 			agents++
 		} else {
 			builds++
@@ -210,7 +218,7 @@ func Next(now time.Time, lim Limits, running, queued []Job, last map[string]time
 			reason = fmt.Sprintf("already running %d jobs", builds)
 		case builds > 0 && cpu+needCPU > lim.CPU+eps:
 			reason = fmt.Sprintf("needs %s CPU cores, %s left in the budget", num(needCPU), num(max(0, lim.CPU-cpu)))
-		case builds > 0 && ram+needRAM > lim.RAM+eps:
+		case (builds > 0 || frozen > 0 && lim.HardRAM) && ram+needRAM > lim.RAM+eps:
 			reason = fmt.Sprintf("needs %s GB RAM, %s left in the budget", num(needRAM), num(max(0, lim.RAM-ram)))
 		case lim.FreeRAM-unused-needRAM < lim.MinFree && !(builds == 0 && now.Sub(j.Queued) > lim.RAMWait):
 			reason = fmt.Sprintf("PC is low on RAM: needs %s GB, %s can be used now", num(needRAM), num(max(0, lim.FreeRAM-unused-lim.MinFree)))

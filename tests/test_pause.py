@@ -42,7 +42,9 @@ class PauseStateTest(unittest.TestCase):
         shutil.copy(os.path.join(self.repo, "AGENTS.md"), self.tree)
 
     def test_worktree_and_folder_share_one_state(self):
-        self.assertEqual(pause_state.store_path(self.repo), pause_state.store_path(self.tree))
+        self.assertTrue(pause_state.store_path(self.repo))
+        self.assertEqual(os.path.realpath(pause_state.store_path(self.repo)),
+                         os.path.realpath(pause_state.store_path(self.tree)))
         self.assertEqual(pause_state.current_branch(self.tree), "dry-12-wash")
         self.assertEqual(pause_state.item_of("dry-12-wash", "DRY"), "DRY-12")
         self.assertIsNone(pause_state.item_of("main", "DRY"))

@@ -28,7 +28,7 @@ import (
 var page []byte
 
 // Version is shown by the command line and the status page.
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 // Event is one line of a job's output stream.
 type Event struct {
@@ -214,6 +214,12 @@ func (s *Server) State() State {
 	for _, j := range s.sorted() {
 		v := *j
 		v.Parked = s.cfg.ProjectPaused(j.Main) && j.Parent == 0
+		if j.State == Running {
+			v.Why = s.whyGoesOn(j)
+		}
+		if j.Frozen {
+			v.Still += time.Since(j.stillFrom).Seconds()
+		}
 		v.StartsIn, v.EndsIn, v.Hint = in[j.ID], s.endsIn(j), s.hint(j, time.Now())
 		st.Active = append(st.Active, v)
 	}
@@ -230,6 +236,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		MinFreeRAMGB    *float64         `json:"min_free_ram_gb"`
 		Paused          *bool            `json:"paused"`
 		PauseMinutes    int              `json:"pause_minutes"` // 0 pauses until somebody resumes
+		Freeze          bool             `json:"freeze"`        // a pause also stops what runs, until it is resumed
 		AllProjects     *bool            `json:"all_projects"`
 		Mode            *string          `json:"mode"`
 		Away            *config.Amount   `json:"away"`
@@ -327,7 +334,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		*free = *q.MinFreeRAMGB
 	}
 	if q.Paused != nil {
-		s.cfg.Paused, s.cfg.PausedUntil = *q.Paused, time.Time{}
+		s.cfg.Paused, s.cfg.Frozen, s.cfg.PausedUntil = *q.Paused, *q.Paused && q.Freeze, time.Time{}
 		if q.PauseMinutes < 0 || q.PauseMinutes > 24*60 {
 			s.cfg = old
 			reply(w, nil, errors.New("a pause takes at most 24 hours; without a time it lasts until you resume"))
@@ -344,9 +351,14 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		if p == "" {
 			continue
 		}
-		s.cfg.PausedProjects = slices.DeleteFunc(slices.Clone(s.cfg.PausedProjects), func(e string) bool { return config.Same(e, p) })
+		one := func(e string) bool { return config.Same(e, p) }
+		s.cfg.PausedProjects = slices.DeleteFunc(slices.Clone(s.cfg.PausedProjects), one)
+		s.cfg.FrozenProjects = slices.DeleteFunc(slices.Clone(s.cfg.FrozenProjects), one)
 		if p == q.PauseOne {
 			s.cfg.PausedProjects = append(s.cfg.PausedProjects, p)
+			if q.Freeze {
+				s.cfg.FrozenProjects = append(s.cfg.FrozenProjects, p)
+			}
 		}
 	}
 	for _, p := range []string{q.Enable, q.Disable} {
@@ -370,6 +382,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.applyCaps()
+	s.freeze(time.Now())
 	s.poke()
 	reply(w, s.cfg, nil)
 }
@@ -491,7 +504,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if k := fmt.Sprint(snap.State, snap.Place, snap.Why); k != seen || snap.done() {
+		if k := fmt.Sprint(snap.State, snap.Place, snap.Why, snap.Frozen); k != seen || snap.done() {
 			seen = k
 			if !send(Event{Job: &snap, Position: snap.Place}) || snap.done() {
 				return

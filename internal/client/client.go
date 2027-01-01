@@ -416,6 +416,9 @@ func explain(j *server.Job, self string, seen bool, most int) (told bool) {
 
 func stillGoing(j *server.Job, again string) {
 	state := "still running"
+	if j.Frozen {
+		state = "paused by the user, and carries on once they resume"
+	}
 	if j.State == server.Queued {
 		state = "still waiting in the queue"
 		if j.Why != "" {

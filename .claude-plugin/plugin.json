@@ -1,6 +1,6 @@
 {
   "name": "papercrane",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Plane work items, one worktree per item, fresh-agent reviews, rebase-and-push merges and a coordinator for parallel sessions.",
   "author": { "name": "Dean Dalianis" },
   "homepage": "https://github.com/deandalianis/papercrane",

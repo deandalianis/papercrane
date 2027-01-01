@@ -39,11 +39,11 @@ Otherwise another chat drives it: leave it alone.
 3. Ask with the question tool. For a new papercrane, say that running builds are finished first
    and waiting ones stay in line. The options:
    - **Install now (Recommended):** nothing is paused. Chats only wait longer for a build.
-   - **Pause everything first:** every chat stops at a safe point.
-   - **Finish running items first:** nothing new starts. This can take hours.
+   - **Pause everything first:** every chat stops at a safe point, and keeps its place.
+   - **Drain and pause:** items in progress are finished first, and nothing new starts. This can take hours.
    - **Later:** the question comes back tomorrow.
 
-   For a restart, ask only "Stop now" or "Finish running items first", unless the owner
+   For a restart, ask only "Pause" or "Drain and pause", unless the owner
    already said which. If a new papercrane is ready too, ask whether to install it on the way.
 4. "Later": run `answer later`. If the owner never wants this version: `answer skip`.
 

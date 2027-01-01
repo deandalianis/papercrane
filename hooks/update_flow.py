@@ -33,6 +33,7 @@ gone. Chats are given as a JSON list: [{"id", "title", "cwd", "startedBy"}, ...]
 import argparse
 import contextlib
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -42,6 +43,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -53,6 +55,7 @@ from workflow_settings import load_settings, plane_key  # noqa: E402
 QUIET = {"asked": 2 * 3600, "later": 24 * 3600, "skip": None}  # None: until a newer version
 STUCK = 45 * 60  # seconds without progress after which an update counts as forgotten
 TOOL = os.path.abspath(__file__)
+RELEASES = "https://github.com/deandalianis/papercrane/releases/download"
 
 
 class Refused(Exception):
@@ -395,19 +398,37 @@ def install_program(exe):
     call([exe, "install"], timeout=4 * 3600)
 
 
+def download(version, to):
+    """Get the ready-made papercrane.exe of a version from the Releases page, and check its checksum."""
+    url = "%s/v%s/papercrane.exe" % (os.environ.get("PAPERCRANE_RELEASES") or RELEASES, version)
+    try:
+        with urllib.request.urlopen(url, timeout=300) as reply:
+            data = reply.read()
+        with urllib.request.urlopen(url + ".sha256", timeout=60) as reply:
+            wanted = reply.read().decode("ascii", "replace").split()[:1]
+    except OSError as error:
+        raise Refused("papercrane %s could not be downloaded from %s: %s. With Go installed it is built instead."
+                      % (version, url, error))
+    if [hashlib.sha256(data).hexdigest()] != [w.lower() for w in wanted]:
+        raise Refused("The download of papercrane %s doesn't match its checksum. Nothing was installed." % version)
+    with open(to, "wb") as f:
+        f.write(data)
+
+
 def install_papercrane(run):
-    """Build the new papercrane and install it; put the old one back if it doesn't work."""
+    """Build or download the new papercrane and install it; put the old one back if it doesn't work."""
     exe, version, go = papercrane_exe(), run["papercrane"]["to"], shutil.which("go")
-    if not go:
-        raise Refused("Go is needed to build papercrane, and is not on the PATH.")
     old = os.path.join(folder(), "papercrane-before.exe")
     if papercrane_version(exe) == run["papercrane"]["from"]:
         shutil.copy2(exe, old)  # on a second try, the installed one may be the broken one
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
-        shutil.copytree(source(), os.path.join(temp, "source"), ignore=shutil.ignore_patterns(".git"))
         new = os.path.join(temp, "papercrane-new.exe")
-        call([go, "build", "-trimpath", "-ldflags", "-s -w", "-o", new, "./cmd/papercrane"], cwd=os.path.join(temp, "source"),
-             timeout=900)
+        if go:
+            shutil.copytree(source(), os.path.join(temp, "source"), ignore=shutil.ignore_patterns(".git"))
+            call([go, "build", "-trimpath", "-ldflags", "-s -w", "-o", new, "./cmd/papercrane"],
+                 cwd=os.path.join(temp, "source"), timeout=900)
+        else:
+            download(version, new)
         if papercrane_version(new) != version:
             raise Refused("The new papercrane says it is %s, not %s. Nothing was installed." % (papercrane_version(new), version))
         try:

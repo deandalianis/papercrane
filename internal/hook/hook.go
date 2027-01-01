@@ -15,6 +15,7 @@ import (
 	"github.com/deandalianis/papercrane/internal/agent"
 	"github.com/deandalianis/papercrane/internal/client"
 	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/rules"
 )
 
 const (
@@ -45,8 +46,52 @@ type decision struct {
 
 // Words an agent can put in front of a command: PAPERCRANE_FRESH=1 runs a check
 // even if nothing has changed, PAPERCRANE_FIRST=1 goes ahead of other jobs, and
-// PAPERCRANE_QUIET=1 runs alone because it measures performance.
-var options = regexp.MustCompile(`(?i)(?:\$env:|\bexport\s+)?PAPERCRANE_(FRESH|FIRST|QUIET)\s*=\s*["']?1["']?(?:\s*(?:;|&&)\s*|\s+)`)
+// PAPERCRANE_QUIET=1 runs alone because it measures performance. They count only
+// where the shell would read them, not inside a text that mentions them.
+var (
+	option  = regexp.MustCompile(`(?i)^(?:\$env:)?PAPERCRANE_(FRESH|FIRST|QUIET)\s*=\s*(?:"1"|'1'|1)(?:\s+|$)`)
+	exports = regexp.MustCompile(`^export\s+`)
+	lead    = regexp.MustCompile(`^(?:[({!]\s*|(?:env|time|nohup|command|exec)\s+|\w+=(?:"[^"]*"|'[^']*'|[^\s"']*)\s+|(?:\S*[\\/])?(?:bash|sh|zsh|pwsh|powershell)(?:\.exe)?\s+(?:-\w+\s+)*["'])`)
+)
+
+// takeOptions returns the command without those words, and which ones it had.
+func takeOptions(cmd, shell string) (rest string, had map[string]bool) {
+	had = map[string]bool{}
+	segs := rules.Split(cmd, shell)
+	for i := len(segs) - 1; i >= 0; i-- { // from the end, so that positions stay right
+		seg := segs[i]
+		at := strings.Index(cmd[seg.Start:], seg.Text)
+		if at < 0 {
+			continue
+		}
+		at += seg.Start
+		text, found := seg.Text, false
+		export := exports.FindString(text)
+		var kept strings.Builder
+		kept.WriteString(export)
+		text = text[len(export):]
+		for {
+			if m := option.FindStringSubmatch(text); m != nil {
+				had[strings.ToUpper(m[1])], found = true, true
+				text = text[len(m[0]):]
+			} else if m := lead.FindString(text); m != "" {
+				kept.WriteString(m)
+				text = text[len(m):]
+			} else {
+				break
+			}
+		}
+		if !found {
+			continue
+		}
+		if now := strings.TrimSpace(kept.String() + text); now != "" && now != "export" {
+			cmd = cmd[:at] + now + cmd[at+len(seg.Text):]
+		} else { // nothing is left of it, so its && or ; goes too
+			cmd = cmd[:at] + strings.TrimLeft(cmd[seg.End:], " \t")
+		}
+	}
+	return cmd, had
+}
 
 var lookCmd = regexp.MustCompile(`^(?:&\s*)?"([^"]+)"\s+(?:status|log\s+\d+)$`)
 var waitCmd = regexp.MustCompile(`^(?:&\s*)?"([^"]+)"\s+wait\s+(\d+)$`)
@@ -93,14 +138,8 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 	if !cfg.AllProjects && len(cfg.Projects) == 0 {
 		return
 	}
-	first, fresh, quiet := false, false, false
-	for _, m := range options.FindAllStringSubmatch(cmd, -1) {
-		first = first || strings.EqualFold(m[1], "FIRST")
-		fresh = fresh || strings.EqualFold(m[1], "FRESH")
-		quiet = quiet || strings.EqualFold(m[1], "QUIET")
-	}
-	cmd = options.ReplaceAllString(cmd, "")
-	r, project, err := client.Classify(cfg, ev.Cwd, cmd, shell, quiet)
+	cmd, had := takeOptions(cmd, shell)
+	r, project, err := client.Classify(cfg, ev.Cwd, cmd, shell, had["QUIET"])
 	if !cfg.Enabled(project) {
 		return
 	}
@@ -135,8 +174,8 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 	rand.Read(b)
 	id := hex.EncodeToString(b)
 	t := client.Ticket{Command: r.Rest, Shell: shell, Rule: r.Rule, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share,
-		Limit: r.Limit, First: first, Quiet: r.Quiet,
-		Reuse:      r.Reuse && !fresh && cfg.ReuseMinutes > 0,
+		Limit: r.Limit, First: had["FIRST"], Quiet: r.Quiet,
+		Reuse:      r.Reuse && !had["FRESH"] && cfg.ReuseMinutes > 0,
 		HoldSecond: hold, Session: ev.Session, Agent: ev.Agent, Chat: ev.Chat, Title: r.Title, Check: r.Check, Taps: r.Taps, Piped: r.Piped, Early: r.Early}
 	if bg, _ := ev.Input["run_in_background"].(bool); bg {
 		t.HoldSecond = 0

@@ -2,6 +2,7 @@ package sched
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -13,6 +14,8 @@ const Settling = "waits a few seconds until the PC is quiet"
 // jobs that the usual rules decide about.
 func alone(now time.Time, lim Limits, running, queued []Job) (id int, why map[int]string, rest []Job, done bool) {
 	why = map[int]string{}
+	// A paused job does nothing, and would keep a test waiting for hours.
+	running = slices.DeleteFunc(slices.Clone(running), func(j Job) bool { return j.Frozen })
 	behind := func(list []Job, reason string) {
 		for _, j := range list {
 			if why[j.ID] = reason; j.Held {

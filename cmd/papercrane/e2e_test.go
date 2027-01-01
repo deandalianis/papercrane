@@ -209,7 +209,7 @@ func TestBudgetHoldsAndCanChangeLive(t *testing.T) {
 			t.Errorf("job %d waits without a reason", j.ID)
 		}
 	}
-	e.must("pause")
+	e.must("pause", "--drain")
 	e.until("the running jobs to end", func(s server.State) bool { return count(s, server.Running) == 0 })
 	time.Sleep(1500 * time.Millisecond)
 	if n := count(e.state(), server.Running); n != 0 {

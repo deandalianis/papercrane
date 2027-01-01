@@ -31,6 +31,13 @@ func install(t *testing.T) {
 	}
 }
 
+// same is true for two names of one file: Windows may shorten one (RUNNER~1).
+func same(a, b string) bool {
+	x, err1 := os.Stat(a)
+	y, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(x, y)
+}
+
 func TestShortcuts(t *testing.T) {
 	try(t, "O'Neil & co")
 	if Set(true) == nil || State() != "off" {
@@ -48,8 +55,10 @@ func TestShortcuts(t *testing.T) {
 	cmd := exec.Command("powershell", "-NoProfile", "-Command", `$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:L); "$($s.TargetPath)|$($s.Arguments)|$($s.WindowStyle)|$($s.WorkingDirectory)"`)
 	cmd.Env = append(os.Environ(), "L="+startLink())
 	out, err := cmd.Output()
-	if want := config.Program() + "|start|7|" + filepath.Dir(config.Program()); err != nil || strings.TrimSpace(string(out)) != want {
-		t.Fatalf("got %s %v, want %s", out, err, want)
+	got := strings.Split(strings.TrimSpace(string(out)), "|")
+	if err != nil || len(got) != 4 || got[1] != "start" || got[2] != "7" ||
+		!same(got[0], config.Program()) || !same(got[3], filepath.Dir(config.Program())) {
+		t.Fatalf("got %s %v", out, err)
 	}
 	if err := Set(false); err != nil || State() != "off" {
 		t.Fatal("still on", err)

@@ -222,3 +222,17 @@ for commands queued by hand, it uses the guess.
   agent's own job.
 - **Settings of its own.** The CLI uses a settings folder inside papercrane's. The agent is refused if
   that folder sets permissions, hooks or plugins, because they would widen what it may do.
+
+## Pausing builds that run
+
+"Drain and pause" only keeps new jobs from starting. "Pause" also freezes the running ones:
+
+- **Windows freezes the whole job object**, so every process of a build stops at once, also one
+  that it starts in that moment. On other systems the process group gets a stop signal.
+- **No pause ends a build.** If freezing fails, the build finishes and the queue says why.
+- **Three kinds are never frozen.** Docker does the work outside the job object, an agent on
+  Strata would lose its connection, and a measurement would be wrong.
+- **A frozen job gives back its cores but not its RAM**, and its folder stays taken. So while one
+  project is paused, the others use its cores.
+- **The time it stood still is subtracted** from its time limit and from the statistics.
+- **The freeze ends with the service.** An update therefore drains, and then restores the pause.

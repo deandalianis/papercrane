@@ -16,15 +16,22 @@ Pausing changes nothing in Plane except a comment: a paused item stays In Progre
 
 | The owner picks | What happens | Mode |
 | --- | --- | --- |
-| **Stop now** | Every running item stops at a safe point and keeps its place. | `now` |
-| **Finish running items** | Items in progress are finished, reviewed and merged as usual. Nothing new starts. | `finish` |
+| **Pause** | Every running item stops at a safe point and keeps its place. Its builds stand still. | `now` |
+| **Drain and pause** | Items in progress are finished, reviewed and merged as usual. Nothing new starts. | `finish` |
 
 When the owner says which one ("stop everything now", "let them finish", "drain", "no new
 items"), do that. When the owner only says "pause" for a whole project, ask with the question
-tool, with these two options and "Stop now" first. One item is always paused with `now`.
+tool, with these two options and "Pause" first. Neither ends a build or throws work away. One item is always paused with `now`.
 
 The owner can change it at any time: run `pause` again with the other mode, and tell the
 running sessions. `resume` ends both.
+
+If the project's builds go through the papercrane queue (`papercrane status` works), a pause of
+the whole project with `now` also pauses those: run `papercrane pause --project` in the
+repository folder after the pause tool, and `papercrane resume --project` when you resume or
+change to `finish`. Running builds then stop where they are and carry on later. Don't do this
+with `finish`, because the items still need builds, nor for a single item. Before a restart of
+the PC, paused builds would be lost: use `update-workflow`, which lets them finish.
 
 While a project finishes up:
 
@@ -107,8 +114,8 @@ Work that is only reading, planning or talking may stop at once; record it the s
      sweep, but do not treat a paused session as stalled, and do not hand a paused item
      whose session is gone to `archive-session`: it waits to be resumed.
 - **"pause KEY-12"**: run `pause --item KEY-12` and message only that item's session.
-- **"resume"**: run `resume`. Its output names each item to carry on and its stopping
-  point. Message each one's session to run `resume --item` if it was paused on its own,
+- **"resume"**: run `resume`, and resume the queue too if the pause stopped it ("Two ways
+  to pause"). Its output names each item to carry on and its stopping point. Message each one's session to run `resume --item` if it was paused on its own,
   or simply to carry on (project pause), from its recorded point. If a session is gone,
   start a new one for the item (`pick-up-item`, "Resume an item"). If the output says
   keep-going mode was on, turn it back on. Show the owner the table.

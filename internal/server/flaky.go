@@ -108,7 +108,7 @@ func (s *Server) judge(j *Job, result int, saw Status) {
 	}
 	if j.req.ReuseKey != "" && saw.Before != "" && saw.Before == saw.After {
 		now := time.Now()
-		s.passes[snap.Join(j.req.ReuseKey, saw.Before)] = pass{Job: j.ID, At: now, Took: now.Sub(j.Started), Check: j.req.CheckKey, Tree: saw.Before}
+		s.passes[snap.Join(j.req.ReuseKey, saw.Before)] = pass{Job: j.ID, At: now, Took: j.ran(now), Check: j.req.CheckKey, Tree: saw.Before}
 		s.savePasses()
 	}
 }

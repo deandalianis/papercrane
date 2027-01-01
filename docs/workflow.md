@@ -13,7 +13,7 @@ What each part does, and the settings of a project. Start with the [README](../R
 | `finish-item` skill | Moves the item to Done, removes the worktree, hands over the session. |
 | `archive-session` skill | Checks a finished session, archives it and removes what it left. |
 | `coordinate-items` skill | Runs several items at once, each in its own session; reads their statuses, archives finished ones at once, sweeps for leftovers and, when told to keep going, keeps starting ready items. |
-| `pause-work` skill | Pauses the whole project or one item at a safe point, or lets running items finish and starts nothing new, and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/papercrane/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
+| `pause-work` skill | Pauses the whole project or one item at a safe point, or drains it (running items finish, and nothing new starts), and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/papercrane/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
 | `update-workflow` skill | Asks before a new papercrane is installed. Pauses the running chats in all projects for that, or for a restart of the Claude app or the PC, and resumes them afterwards. Its state is kept by `hooks/update_flow.py`. |
 | `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
 | `delegate-to-strata` skill | When the project turns it on, hands coding pieces of an item to an agent on Strata, which runs as a job in the queue; Claude keeps the item, checks the result and reviews it. |

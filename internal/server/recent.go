@@ -59,7 +59,7 @@ func (s *Server) note(now time.Time) {
 	used, gaps := 0.0, map[int]time.Duration{}
 	s.pc.add(now, s.busy)
 	for _, j := range s.jobs {
-		if j.State == Running {
+		if j.State == Running && !j.Frozen {
 			gap := now.Sub(j.recent.at)
 			gaps[j.ID] = gap
 			j.recent.add(now, j.NowCPU)
@@ -75,7 +75,7 @@ func (s *Server) note(now time.Time) {
 		return
 	}
 	for _, j := range s.jobs {
-		if j.State == Running {
+		if j.State == Running && !j.Frozen {
 			j.recent.raise(j.CPU)
 			j.squeezed += gaps[j.ID]
 		}
@@ -92,7 +92,7 @@ func usualTime(history []*Job, j *Job, elapsed time.Duration) (time.Duration, bo
 		if h.Rule != j.Rule || !config.Same(h.Main, j.Main) || h.State != Passed && h.State != Failed || h.PeakGB == 0 || h.Slowed {
 			continue
 		}
-		d := h.Ended.Sub(h.Started)
+		d := h.ran(h.Ended)
 		if len(tool) < usualRuns {
 			tool = append(tool, d)
 		}
@@ -115,10 +115,10 @@ func usualTime(history []*Job, j *Job, elapsed time.Duration) (time.Duration, bo
 // endsIn estimates in how many seconds a running job ends, or returns 0 if
 // nobody can tell. The lock must be held.
 func (s *Server) endsIn(j *Job) int {
-	if j.State != Running || s.budget.Focus {
+	if j.State != Running || j.Frozen || s.budget.Focus {
 		return 0
 	}
-	elapsed := time.Since(j.Started)
+	elapsed := j.ran(time.Now())
 	if d, ok := usualTime(s.history, j, elapsed); ok {
 		return max(1, int((d-elapsed).Seconds()+0.5))
 	}
@@ -139,9 +139,12 @@ func (s *Server) startsIn() map[int]int {
 	now := time.Now()
 	takes := map[int]time.Duration{}
 	for _, j := range s.jobs {
+		if j.Frozen {
+			continue // nobody knows when it goes on
+		}
 		elapsed := time.Duration(0)
 		if j.State == Running {
-			elapsed = now.Sub(j.Started)
+			elapsed = j.ran(now)
 		}
 		if d, ok := usualTime(s.history, j, elapsed); ok {
 			takes[j.ID] = d

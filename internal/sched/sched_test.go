@@ -403,3 +403,28 @@ func TestRunningJobsRarelyAllNeedTheirRAMAtOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestPausedJobsOnlyTakeRAM(t *testing.T) {
+	l := lim()
+	still := job(1, "a", l.CPU, 4)
+	still.Frozen, still.UsedRAM = true, 4
+	next := job(2, "b", l.CPU, 1)
+	if id, why := Next(t0, l, []Job{still}, []Job{next}, nil); id != 2 {
+		t.Errorf("its cores are free: %v", why)
+	}
+	// A test that runs alone doesn't wait for it, as that could take hours.
+	next.Quiet, l.Settled = true, true
+	if id, why := Next(t0, l, []Job{still}, []Job{next}, nil); id != 2 {
+		t.Errorf("a quiet run waits: %v", why)
+	}
+	// Its folder stays taken, and with a hard limit its RAM counts.
+	same := job(3, "a", 1, 1)
+	same.Dir, same.Rule = still.Dir, still.Rule
+	if id, _ := Next(t0, l, []Job{still}, []Job{same}, nil); id != 0 {
+		t.Error("two builds in one folder")
+	}
+	l.HardRAM = true
+	if id, _ := Next(t0, l, []Job{still}, []Job{job(4, "b", 1, l.RAM)}, nil); id != 0 {
+		t.Error("it would go over the hard limit")
+	}
+}

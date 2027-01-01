@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
@@ -39,6 +40,7 @@ const (
 	classBasicAccounting = 1
 	classExtendedLimit   = 9
 	classCPURate         = 15
+	classFreeze          = 18
 	classMemoryUsage     = 28
 
 	limitAffinity      = 0x10
@@ -78,6 +80,12 @@ type accounting struct {
 	faults, total, active, terminated      uint32
 }
 type cpuRate struct{ flags, rate uint32 }
+type freezeInfo struct {
+	flags        uint32
+	freeze, swap bool
+	_            [2]byte
+	high, low    uint32
+}
 type memoryUsage struct{ now, peak uint64 }
 type memoryStatus struct {
 	length, load                                     uint32
@@ -220,6 +228,18 @@ func (g *Group) Usage() Usage {
 		u.RAM = u.PeakRAM
 	}
 	return u
+}
+
+// Freeze stops every process in the group where it is, or lets them all go on.
+// They keep their memory, and can still be ended.
+func (g *Group) Freeze(on bool) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.h == 0 {
+		return errors.New("it has ended")
+	}
+	f := freezeInfo{flags: 1, freeze: on}
+	return set(g.h, classFreeze, unsafe.Pointer(&f), unsafe.Sizeof(f))
 }
 
 // Kill ends every process in the group.
