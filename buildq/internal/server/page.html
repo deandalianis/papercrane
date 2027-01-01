@@ -34,25 +34,36 @@ svg { width: 100%; height: auto; display: block; touch-action: none; font-family
 svg text { fill: var(--ink); font-size: 13px; }
 svg .axis { fill: var(--soft); }
 #corner { cursor: nwse-resize; }
+.totals { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 40px; background: var(--sheet); padding: 14px 22px; margin-bottom: 3px; }
+.totals strong { font: 600 17px/1.3 var(--head); } .totals small { display: block; color: var(--soft); font-size: 13.5px; }
+.figures { display: flex; flex-wrap: wrap; gap: 0 26px; margin: 2px 0 6px; color: var(--soft); }
+.figures b { display: block; color: var(--ink); font: 600 26px/1.2 var(--head); font-variant-numeric: tabular-nums; }
+.figures i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; } .figures .budget { width: 3px; background: var(--frame); }
+.bar { position: relative; height: 16px; background: var(--ground); color: var(--soft); } .bar i { position: absolute; left: 0; top: 0; bottom: 0; }
+.bar .budget { width: 3px; top: -4px; bottom: -4px; margin-left: -3px; background: var(--frame); } .totals .bar { margin: 8px 0; }
+.reserved { border: 1.5px solid currentColor; background: color-mix(in srgb, currentColor 28%, transparent); } .used { background: currentColor; } .over { width: 3px; margin-left: -3px; background: var(--sheet); }
+.load { display: grid; grid-template-columns: 90px 190px; gap: 2px 10px; align-items: center; color: var(--soft); font-size: 13.5px; font-variant-numeric: tabular-nums; } .load .bar { height: 10px; }
+.turn { width: 190px; font-size: 13.5px; color: var(--soft); } .turn b { display: block; color: var(--ink); font: 600 17px/1.3 var(--head); font-variant-numeric: tabular-nums; }
+h3 { font: 600 17px/1.3 var(--head); margin: 16px 0 6px; } h3 small { color: var(--soft); font: 13.5px var(--text); margin-left: 8px; }
 .controls label { display: block; margin-bottom: 18px; }
 .controls b { font: 600 26px/1.2 var(--head); font-variant-numeric: tabular-nums; }
 .controls span { color: var(--soft); }
 .controls input { width: 100%; accent-color: var(--frame); margin: 4px 0 0; }
 .controls p { margin: 0; color: var(--soft); font-size: 14px; }
-.job { display: grid; grid-template-columns: 8px 52px minmax(0, 1fr) auto; gap: 0 14px; align-items: center; background: var(--sheet); margin-bottom: 3px; padding: 9px 14px 9px 0; }
-.job i { align-self: stretch; margin: -9px 0; }
+.job { display: grid; grid-template-columns: 8px 52px minmax(0, 1fr) auto auto; gap: 0 14px; align-items: center; background: var(--sheet); margin-bottom: 3px; padding: 9px 14px 9px 0; }
+.job > i { align-self: stretch; margin: -9px 0; }
 .job .id { font: 600 18px var(--head); font-variant-numeric: tabular-nums; text-align: right; }
 .job .cmd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job small { color: var(--soft); font-size: 13.5px; display: block; }
-.acts { display: flex; gap: 6px; }
+.acts { display: flex; gap: 6px; grid-column: 5; } .acts [data-key=hold] { min-width: 82px; }
 .lead { color: var(--soft); margin: 0 0 10px; max-width: 70ch; }
 .line { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; margin: 10px 0; }
 .line label { color: var(--soft); font-size: 14px; }
 .line input { display: block; }
 input:not([type=range]):not([type=checkbox]), select { font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; padding: 3px 8px; }
-input[type=number] { width: 84px; } input[type=time] { width: 116px; } #programName { width: min(300px, 80vw); }
+input[type=number] { width: 84px; } input[type=time] { width: 116px; } #programName, #search { width: min(300px, 80vw); }
 .tick { display: inline-flex; gap: 8px; align-items: center; } .tick input { accent-color: var(--frame); width: 17px; height: 17px; }
-.pick { color: var(--soft); } .controls #why { color: var(--frame); font: 600 17px/1.3 var(--head); margin-bottom: 16px; }
+#group { margin: 6px 0; } .pick { color: var(--soft); } .controls #why { color: var(--frame); font: 600 17px/1.3 var(--head); margin-bottom: 16px; }
 .program { display: flex; gap: 16px; align-items: center; background: var(--sheet); padding: 9px 14px; margin-bottom: 3px; }
 .program div { flex: 1; min-width: 0; } .program small { display: block; color: var(--soft); font-size: 13.5px; }
 .empty { color: var(--soft); margin: 4px 0; }
@@ -68,14 +79,15 @@ dialog form { display: flex; justify-content: space-between; gap: 16px; padding:
 dialog[open] { display: flex; flex-direction: column; } dialog details { border-bottom: 1px solid var(--line); padding: 6px 18px; color: var(--soft); } dialog summary { cursor: pointer; }
 #logText { flex: 1; min-height: 0; } #logCommand { max-height: 30vh; color: var(--ink); padding: 8px 0; }
 pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 800px) { .yard { grid-template-columns: 1fr; } main { padding: 14px 12px 48px; }
-  .job { grid-template-columns: 8px 40px minmax(0, 1fr); } .job i { grid-row: 1 / 3; } .acts { grid-column: 3; margin-top: 6px; flex-wrap: wrap; } }
+@media (max-width: 800px) { .yard { grid-template-columns: 1fr; } main { padding: 14px 12px 48px; } .totals { grid-template-columns: 1fr; padding: 14px 12px; } td.cmd { max-width: 150px; }
+  .job { grid-template-columns: 8px 40px minmax(0, 1fr); } .job > i { grid-row: 1 / 4; } .load, .turn { grid-column: 3; margin-top: 4px; } .load { grid-template-columns: minmax(0, 90px) auto; justify-content: start; } .turn { width: auto; } .turn b { display: inline; margin-right: 8px; } .acts { grid-column: 3; margin-top: 6px; flex-wrap: wrap; } }
 </style>
 </head>
 <body>
 <main>
   <header><h1>buildq</h1><div id="summary" role="status">Connecting</div><label class="pick">Mode <select id="mode"></select></label><button id="pause">Pause</button></header>
   <div id="problem" hidden></div>
+  <section id="totals" class="totals" aria-label="Reserved and used by running jobs"></section>
   <section class="yard" aria-label="Overall budget">
     <svg id="map" viewBox="0 0 800 430" role="img" aria-label="Running builds inside the CPU and RAM budget"></svg>
     <div class="controls">
@@ -87,7 +99,9 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
     </div>
   </section>
   <h2>Running</h2><div id="running"></div>
-  <h2>Waiting</h2><div id="waiting"></div>
+  <h2>Waiting</h2>
+  <label class="tick"><input id="group" type="checkbox"> Group by project</label>
+  <p id="order" class="lead" hidden></p><div id="waiting"></div>
   <h2>Programs that come first</h2>
   <p class="lead">While one of these runs, builds move to the last few cores and give way to everything else.</p>
   <div id="programs"></div>
@@ -104,7 +118,12 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <section id="flakySection" hidden><h2>Flaky checks</h2>
   <p class="lead">These failed and then passed on the same code. A failure still counts and always runs again.</p><div id="flaky" class="wide"></div></section>
   <h2>Finished</h2>
-  <label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label> <span id="saved"></span><div id="finished" class="wide"></div>
+  <label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label> <span id="saved"></span>
+  <div class="line" role="search">
+    <label>Search finished jobs <input id="search" type="search" placeholder="Project, item, title or command" autocomplete="off" spellcheck="false"></label>
+    <label class="tick"><input id="failedOnly" type="checkbox"> Failed only</label>
+  </div>
+  <p id="found" class="lead" role="status"></p><div id="finished" class="wide"></div>
 </main>
 <dialog id="log"><form method="dialog"><strong id="logTitle"></strong><button>Close</button></form><details><summary>Command</summary><pre id="logCommand" tabindex="0"></pre></details><pre id="logText" tabindex="0"></pre></dialog>
 <script>
@@ -169,8 +188,8 @@ function drawMap() {
   const pat = sv('pattern', { id: 'hatch', width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
   pat.append(sv('line', { x1: 0, y1: 0, x2: 0, y2: 7, stroke: 'var(--hatch)', 'stroke-width': 2.5 }));
   defs.append(pat); out.push(defs);
-  const running = state.active.filter((j) => j.state === 'running');
-  const others = Math.max(0, gb - state.free_gb - running.reduce((a, j) => a + j.now_ram_gb, 0));
+  const run = running();
+  const others = Math.max(0, gb - state.free_gb - run.reduce((a, j) => a + j.now_ram_gb, 0));
   out.push(sv('rect', { x: L, y: T, width: W, height: H, fill: 'none', stroke: 'var(--line)' }));
   out.push(sv('rect', { x: L, y: T, width: W, height: others / gb * H, fill: 'url(#hatch)' }));
   const label = 'Other programs use ' + n1(others) + ' GB';
@@ -183,7 +202,7 @@ function drawMap() {
   out.push(sv('text', { x: L, y: T + H + 36, class: 'axis' }, 'Up: GB of RAM'));
   // Running builds form a staircase: each starts where the last one ended.
   let c0 = 0, g0 = 0;
-  for (const j of running) {
+  for (const j of run) {
     const g = Math.max(j.ram_gb, j.now_ram_gb), x0 = x(c0), y1 = y(g0 + g);
     const w = Math.max(3, x(c0 + j.cpu) - x0), h = Math.max(3, y(g0) - y1), k = color(j.main);
     const box = sv('g', {});
@@ -214,7 +233,7 @@ $('map').addEventListener('pointermove', (e) => {
   const r = $('map').getBoundingClientRect(), k = 800 / r.width;
   const c = ((e.clientX - r.left) * k - L) / W * state.cores, g = (T + H - (e.clientY - r.top) * k) / H * state.total_gb;
   draft = { ...draft, cpu: Math.min(state.cores, Math.max(1, Math.round(c))), ram_gb: Math.min(Math.floor(state.total_gb), Math.max(1, Math.round(g))) };
-  drawMap(); drawControls();
+  drawMap(); drawTotals(); drawControls();
 });
 for (const n of ['pointerup', 'pointercancel']) $('map').addEventListener(n, () => { if (dragging) { dragging = false; saveBudget(); } });
 
@@ -231,43 +250,118 @@ function drawControls() {
     (state.config.hard_ram_limit ? 'The RAM limit is strict: builds that go over it fail.' : 'A lower RAM budget holds back new builds and never kills running ones.');
 }
 for (const [id, key] of [['cpu', 'cpu'], ['ram', 'ram_gb'], ['free', 'min_free_ram_gb']]) {
-  $(id).addEventListener('input', () => { draft = { ...budget(), [key]: Number($(id).value) }; drawMap(); drawControls(); });
+  $(id).addEventListener('input', () => { draft = { ...budget(), [key]: Number($(id).value) }; drawMap(); drawTotals(); drawControls(); });
   $(id).addEventListener('change', saveBudget);
+}
+
+// Every pair of bars shows reserved as an outline with the used part solid on top, like the map.
+const percent = (v, max) => Math.min(100, Math.max(0, v / max * 100)) + '%';
+function bar(reserved, used, max, limit) {
+  const b = el('div', { className: 'bar' });
+  if (reserved > 0) b.append(el('i', { className: 'reserved', style: { width: percent(reserved, max) } }));
+  if (used > 0) b.append(el('i', { className: 'used', style: { width: percent(used, max) } }));
+  if (used > reserved && reserved > 0) b.append(el('i', { className: 'over', style: { left: percent(reserved, max) } }));
+  if (limit !== undefined) b.append(el('i', { className: 'budget', style: { left: percent(limit, max) } }));
+  b.ariaHidden = 'true';
+  return b;
+}
+const running = () => state.active.filter((j) => j.state === 'running');
+function drawTotals() {
+  const run = running(), b = budget(), sum = (k) => run.reduce((a, j) => a + j[k], 0);
+  const part = (name, unit, reserved, used, limit, pc, total) => {
+    const figure = (kind, label, v) => el('div', {}, el('b', { textContent: n1(v) }), el('i', { className: kind }), label);
+    const share = !run.length ? 'Nothing is running.' : reserved > 0 ? `Running jobs use ${Math.round(used / reserved * 100)}% of what they reserve.` : '';
+    return el('div', {}, el('strong', { textContent: name }),
+      el('div', { className: 'figures' }, figure('reserved', 'reserved', reserved), figure('used', 'used', used), figure('budget', 'budget', limit)),
+      bar(reserved, used, Math.max(total, reserved, used, limit, 1), limit), el('small', { textContent: `${share} The whole PC uses ${n1(pc)} of ${n1(total)} ${unit}.` }));
+  };
+  $('totals').replaceChildren(part('CPU cores', 'cores', sum('cpu'), sum('now_cpu'), b.cpu, state.cpu_busy * state.cores, state.cores),
+    part('RAM in GB', 'GB', sum('ram_gb'), sum('now_ram_gb'), b.ram_gb, state.total_gb - state.free_gb, Math.round(state.total_gb)));
+}
+function loadOf(j) {
+  const run = running(), line = (k, now, unit) => [bar(j[k], j[now], Math.max(...run.map((o) => Math.max(o[k], o[now])), .1)),
+    el('span', { textContent: `${n1(j[k])} ${unit} reserved, ${n1(j[now])} used` })];
+  const e = el('div', { className: 'load' }, ...line('cpu', 'now_cpu', j.cpu === 1 ? 'core' : 'cores'), ...line('ram_gb', 'now_ram_gb', 'GB'));
+  for (const b of e.querySelectorAll('.bar')) b.style.color = color(j.main);
+  return e;
+}
+// Rough on purpose: the estimate moves as jobs finish.
+function about(s) {
+  if (s <= 50) return Math.max(10, Math.ceil(s / 10) * 10) + ' s';
+  const m = Math.max(1, Math.round(s / 60));
+  if (m < 60) return m + ' min';
+  const r = Math.round(m / 5) * 5;
+  return Math.floor(r / 60) + ' h' + (r % 60 ? ` ${r % 60} min` : '');
+}
+function turn(j) {
+  const e = el('div', { className: 'turn' });
+  if (j.held) e.append(el('b', { textContent: 'On hold' }));
+  else if (j.place) e.append(el('b', { textContent: 'Place ' + j.place }), Number.isFinite(j.starts_in) ? `starts in about ${about(j.starts_in)}` : '');
+  return e;
 }
 
 function jobRow(j) {
   const now = Date.now(), run = j.state === 'running', acts = el('div', { className: 'acts' });
-  const add = (text, path) => { const b = el('button', { textContent: text }); b.dataset.key = path; b.onclick = () => act(`/api/jobs/${j.id}/${path}`); acts.append(b); };
+  const add = (text, path, key) => { const b = el('button', { textContent: text }); b.dataset.key = key || path; b.onclick = () => act(`/api/jobs/${j.id}/${path}`); acts.append(b); };
   let detail;
   if (run) {
     const b = el('button', { textContent: 'Log' }); b.dataset.key = 'log'; b.onclick = () => openLog(j); acts.append(b);
-    detail = `${j.project}, ${span(now - new Date(j.started))}, using ${n1(j.now_cpu)} cores and ${n1(j.now_ram_gb)} GB`;
+    detail = `${j.project}, running for ${span(now - new Date(j.started))}`;
   } else {
     add('Run next', 'bump');
-    add(j.held ? 'Release' : 'Hold', j.held ? 'release' : 'hold');
+    add(j.held ? 'Release' : 'Hold', j.held ? 'release' : 'hold', 'hold');
     detail = `${j.project}, waiting ${span(now - new Date(j.queued))}: ${j.why || 'starting'}`;
   }
   add('Cancel', 'cancel');
   const row = el('div', { className: 'job' }, el('i', { style: { background: color(j.main) } }), el('div', { className: 'id', textContent: j.id }),
-    el('div', {}, el('div', { className: 'cmd', textContent: jobName(j), title: j.command + '\n' + j.cwd }), el('small', { textContent: detail })), acts);
+    el('div', {}, el('div', { className: 'cmd', textContent: jobName(j), title: j.command + '\n' + j.cwd }), el('small', { textContent: detail })), run ? loadOf(j) : turn(j), acts);
   row.dataset.id = j.id;
   return row;
 }
-function fill(id, jobs, empty) {
-  // Keep keyboard focus on the same button while the list refreshes.
-  const f = document.activeElement, at = f && f.closest('#' + id + ' .job');
+// Keep keyboard focus on the same button while a list refreshes, without scrolling to it.
+function redraw(id, nodes) {
+  const f = document.activeElement, at = f && f.dataset.key && f.closest(`#${id} [data-id]`);
   const want = at && [at.dataset.id, f.dataset.key];
-  $(id).replaceChildren(...(jobs.length ? jobs.map(jobRow) : [el('p', { className: 'empty', textContent: empty })]));
-  if (want) $(id).querySelector(`[data-id="${want[0]}"] [data-key="${want[1]}"]`)?.focus();
+  $(id).replaceChildren(...nodes);
+  if (!want) return;
+  refocus(id, ...want);
 }
+function refocus(id, row, key) {
+  const next = [...$(id).querySelectorAll('[data-key]')].find((b) => b.dataset.key === key && b.closest('[data-id]').dataset.id === row);
+  // If the job left the list, stay at the list instead of jumping to the top of the page.
+  if (!next) $(id).tabIndex = -1;
+  (next || $(id)).focus({ preventScroll: true });
+}
+const none = (text) => el('p', { className: 'empty', textContent: text });
+// A button that is being pressed must not be replaced, or the click is lost.
+const pressed = (id) => $(id).matches(':active') || $(id).querySelector(':active') !== null;
+function drawRunning() { if (!pressed('running')) { const run = running(); redraw('running', run.length ? run.map(jobRow) : [none('Nothing is running.')]); } }
+function drawWaiting() {
+  if (pressed('waiting')) return;
+  const wait = state.active.filter((j) => j.state === 'queued'), known = wait.some((j) => j.place);
+  // Jobs on hold have no place and go last. An older service sends no places at all.
+  wait.sort((a, b) => (known ? (a.place || Infinity) - (b.place || Infinity) || 0 : 0) || b.priority - a.priority || a.id - b.id);
+  $('order').hidden = known || wait.filter((j) => !j.held).length < 2;
+  $('order').textContent = ($('group').checked ? 'Each project is sorted' : 'Sorted') + ' by priority, then by job number. Projects take turns, so jobs may start in another order.';
+  let rows = wait.map(jobRow);
+  if ($('group').checked) {
+    const by = new Map();
+    for (const j of wait) by.set(j.main, [...(by.get(j.main) || []), j]);
+    rows = [...by.values()].flatMap((jobs) => [el('h3', {}, jobs[0].project, el('small', { textContent: `${jobs.length} waiting` })), ...jobs.map(jobRow)]);
+  }
+  redraw('waiting', rows.length ? rows : [none('Nothing is waiting.')]);
+}
+$('group').onchange = () => { if (state) drawWaiting(); };
 function table(heads, rows) {
   return el('table', {}, el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', { textContent: h })))), el('tbody', {}, ...rows));
 }
 const cell = (t, c, full) => el('td', { textContent: t, className: c || '', title: full || (c === 'cmd' ? t : '') });
 
+const historyKey = () => [state.history[0]?.id, state.history.length];
+function line(id, ...cells) { const r = el('tr', {}, ...cells); r.dataset.id = id; return r; }
 let slowKey = '';
 function drawTables() {
-  const key = JSON.stringify([state.config.projects, state.config.all_projects, state.history[0]?.id, state.history.length, state.flaky]);
+  const key = JSON.stringify([state.config.projects, state.config.all_projects, historyKey(), state.flaky]);
   if (key === slowKey) return;
   slowKey = key;
   const by = new Map(state.config.projects.map((p) => [p, { main: p, on: true, jobs: [] }]));
@@ -279,29 +373,48 @@ function drawTables() {
     const ran = p.jobs.filter((j) => j.started && j.ended), sum = (f) => ran.reduce((a, j) => a + f(j), 0);
     const listed = state.config.projects.includes(p.main);
     const b = el('button', { className: 'plain', textContent: listed ? 'Stop managing' : 'Manage' });
-    b.onclick = () => act('/api/settings', listed ? { disable: p.main } : { enable: p.main });
-    return el('tr', {}, cell(p.main, 'cmd'), cell(String(p.jobs.length)), cell(span(sum((j) => new Date(j.ended) - new Date(j.started)))),
+    b.dataset.key = 'manage'; b.onclick = () => act('/api/settings', listed ? { disable: p.main } : { enable: p.main });
+    return line(p.main, cell(p.main, 'cmd'), cell(String(p.jobs.length)), cell(span(sum((j) => new Date(j.ended) - new Date(j.started)))),
       cell(span(sum((j) => new Date(j.started) - new Date(j.queued)))), el('td', {}, ...(state.config.all_projects ? ['All projects are managed'] : [b])));
   });
-  $('projects').replaceChildren(rows.length ? table(['Folder', 'Recent jobs', 'Time building', 'Time waiting', ''], rows)
-    : el('p', { className: 'empty', textContent: 'No project is managed yet. In a terminal, run: buildq enable <project folder>' }));
+  redraw('projects', [rows.length ? table(['Folder', 'Recent jobs', 'Time building', 'Time waiting', ''], rows)
+    : none('No project is managed yet. In a terminal, run: buildq enable <project folder>')]);
   $('flakySection').hidden = !state.flaky.length;
-  $('flaky').replaceChildren(table(['Project', 'Check', 'Tests that failed', 'Times', 'Last seen', ''], state.flaky.map((f) => {
+  redraw('flaky', [table(['Project', 'Check', 'Tests that failed', 'Times', 'Last seen', ''], state.flaky.map((f) => {
     const b = el('button', { className: 'plain', textContent: 'Log of the failure' });
-    b.onclick = () => openLog({ id: f.failed, project: f.project, command: f.check });
-    return el('tr', {}, cell(f.project), cell(f.check, 'cmd'), cell((f.tests || []).join(', ') || 'Not named in the output', 'cmd', (f.tests || []).join('\n')), cell(String(f.count)),
+    b.dataset.key = 'log'; b.onclick = () => openLog({ id: f.failed, project: f.project, command: f.check });
+    return line(f.project + ' ' + f.check, cell(f.project), cell(f.check, 'cmd'), cell((f.tests || []).join(', ') || 'Not named in the output', 'cmd', (f.tests || []).join('\n')), cell(String(f.count)),
       cell(new Date(f.at).toLocaleString()), el('td', {}, b));
-  })));
-  $('finished').replaceChildren(state.history.length ? table(['Job', 'Project', 'Command', 'Result', 'Took', 'Waited', 'Peak RAM', ''], state.history.map((j) => {
+  }))]);
+}
+
+// Also finds failures that a pipe hid and passes that name failed tests.
+const failed = (j) => j.state === 'failed' || Boolean(j.hidden) || Boolean(j.suspect);
+let finishedKey = '';
+function drawFinished() {
+  const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean), only = $('failedOnly').checked, all = state.history.length;
+  const key = JSON.stringify([historyKey(), words, only]);
+  if (key === finishedKey || pressed('finished')) return;
+  finishedKey = key;
+  const jobs = state.history.filter((j) => {
+    const text = [j.project, jobName(j), j.command].join('\n').toLowerCase();
+    return (!only || failed(j)) && words.every((w) => text.includes(w));
+  });
+  const filtering = only || words.length > 0, latest = all === 1 ? 'the only finished job' : `the latest ${all} finished jobs`;
+  $('found').textContent = !all ? '' : filtering ? `Showing ${jobs.length} of ${latest}. Older jobs aren't searched.` : `Search covers only ${latest}.`;
+  // Keeps the search box in place while the list under it gets shorter.
+  $('finished').style.minHeight = filtering ? '80vh' : '';
+  redraw('finished', [jobs.length ? table(['Job', 'Project', 'Command', 'Result', 'Took', 'Waited', 'Peak RAM', ''], jobs.map((j) => {
     const b = el('button', { className: 'plain', textContent: 'Log' });
-    b.onclick = () => openLog(j);
+    b.dataset.key = 'log'; b.onclick = () => openLog(j);
     const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
     const r = j.flaky_job ? cell('Passed, may be flaky', 'flaky') : j.suspect ? cell('Passed, but names failed tests', 'flaky') : j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : cell(result, j.state); r.title = [j.note, j.flaky_job ? `Failed as job ${j.flaky_job} on the same code` : '', ...(j.tests || [])].filter(Boolean).join('\n');
     const ran = j.started && j.ended;
-    return el('tr', {}, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : ''),
+    return line(j.id, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : ''),
       cell(span(new Date(j.started || j.ended) - new Date(j.queued))), cell(ran ? n1(j.peak_gb) + ' GB' : ''), el('td', {}, ...(ran ? [b] : [])));
-  })) : el('p', { className: 'empty', textContent: 'Finished builds show up here.' }));
+  })) : none(all ? 'No finished job matches.' : 'Finished builds show up here.')]);
 }
+$('search').oninput = $('failedOnly').onchange = () => { if (state) drawFinished(); };
 
 let settingsKey = '';
 function drawSettings() {
@@ -357,30 +470,31 @@ $('mode').onchange = () => { $('mode').blur(); act('/api/settings', { mode: $('m
 $('fullscreen').onchange = () => act('/api/settings', { fullscreen_games: $('fullscreen').checked });
 $('reuse').onchange = () => act('/api/settings', { reuse_minutes: $('reuse').checked ? 120 : 0 });
 
-async function openLog(j) { logJob = j.id; $('logTitle').textContent = `Job ${j.id}, ${j.project}` + (j.title ? ', ' + jobName(j) : ''); $('logCommand').textContent = j.command; $('logText').textContent = ''; $('log').showModal(); await loadLog(true); }
+let logFrom = null;
+async function openLog(j) { const f = document.activeElement, at = f.dataset.key && f.closest('[data-id]'); logFrom = at && [at.parentNode.closest('[id]').id, at.dataset.id, f.dataset.key]; logJob = j.id; $('logTitle').textContent = `Job ${j.id}, ${j.project}` + (j.title ? ', ' + jobName(j) : ''); $('logCommand').textContent = j.command; $('logText').textContent = ''; $('log').showModal(); await loadLog(true); }
 async function loadLog(first) {
   const r = await fetch(`/api/jobs/${logJob}/log`), p = $('logText'), end = first || p.scrollTop + p.clientHeight > p.scrollHeight - 30;
   const t = (await r.text()).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '') || 'No output yet.';
   if (t !== p.textContent) { p.textContent = t; if (end) p.scrollTop = p.scrollHeight; }
 }
-$('log').addEventListener('close', () => { logJob = 0; });
+$('log').addEventListener('close', () => { logJob = 0; if (logFrom) refocus(...logFrom); });
 $('pause').onclick = () => act('/api/settings', { paused: !state.config.paused });
 
 async function load() {
   const r = await fetch('/api/state');
   if (r.status === 401) throw new Error('This page has expired. In a terminal, run: buildq ui');
   state = await r.json();
-  const run = state.active.filter((j) => j.state === 'running');
-  const wait = state.active.filter((j) => j.state === 'queued').sort((a, b) => b.priority - a.priority || a.id - b.id);
+  const run = running(), wait = state.active.filter((j) => j.state === 'queued');
   $('summary').textContent = `${run.length} running, ${wait.length} waiting` + (state.config.paused ? '. Paused, so nothing new starts' : '');
   document.title = run.length + wait.length ? `${run.length} running, ${wait.length} waiting` : 'buildq';
   $('pause').textContent = state.config.paused ? 'Resume' : 'Pause';
   problem(notice || state.error);
-  if (!dragging) { drawMap(); drawControls(); }
-  fill('running', run, 'Nothing is running.');
-  fill('waiting', wait, 'Nothing is waiting.');
+  if (!dragging) { drawMap(); drawTotals(); drawControls(); }
+  drawRunning();
+  drawWaiting();
   drawSettings();
   drawTables();
+  drawFinished();
   if (logJob && run.some((j) => j.id === logJob)) loadLog(false);
 }
 async function loop() {

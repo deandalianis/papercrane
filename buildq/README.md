@@ -47,6 +47,18 @@ When it works well, turn on more projects, a parent folder, or everything with
 The budget covers all builds together. The CPU limit applies at once, also to
 running builds. The RAM limit holds back new builds.
 
+## The status page
+
+`buildq ui` opens it.
+
+- The top shows how many cores and how much RAM the running jobs reserve, how much they
+  really use, and the budget. Each running job shows its own share.
+- Waiting jobs are listed in the order they should start, with a rough estimate when
+  there is one. Both change as jobs finish or arrive. You can group them by project.
+- Finished jobs can be searched by project, item, title and command. "Failed only" also
+  finds failures that a pipe hid and passes that name failed tests. Both cover only the
+  latest 100 finished jobs.
+
 ## Modes and programs that come first
 
 What builds may use is decided in this order:
