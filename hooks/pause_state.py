@@ -5,7 +5,8 @@ The state lives in one file in the repository's shared Git folder (the "common d
 worktree read and write the same file, and nothing in it is ever committed:
 
     {
-      "all": {"since": ..., "by": ..., "reason": ..., "keep_going": true} or null,
+      "all": {"since": ..., "by": ..., "reason": ..., "keep_going": true,
+              "mode": "now" or "finish", "update": <update id, if an update paused it>} or null,
       "items": {
         "DRY-12": {"since": ..., "by": ..., "reason": ..., "with_all": false,
                    "stopped": {"at": ..., "where": ..., "session": ...} or null}
@@ -16,10 +17,14 @@ worktree read and write the same file, and nothing in it is ever committed:
 "with_all", records an item that stopped because the whole project was paused (resuming
 the project removes those entries and keeps the items paused on their own).
 
+With the mode "now" everyone stops at a safe point. With "finish" the items that run are
+finished and merged as usual, and nothing new starts.
+
 Used as a command by agents (run it from the repository folder or a worktree):
 
     python pause_state.py status [--item KEY-12] [--json]
     python pause_state.py pause [--item KEY-12] [--reason TEXT] [--by NAME] [--keep-going]
+                          [--mode now|finish]
     python pause_state.py stopped KEY-12 --where TEXT [--session ID]
     python pause_state.py resume [--item KEY-12]
 
@@ -165,12 +170,20 @@ def editing(start):
         _save(path, state)
 
 
+def finishing(state):
+    """Whether the project lets running items finish and starts nothing new."""
+    return bool(state.get("all")) and state["all"].get("mode") == "finish"
+
+
 def paused_entry(state, item):
-    """Return (scope, entry) when item is paused ("item" or "all"), else (None, None)."""
+    """Return (scope, entry) when item is paused ("item" or "all"), else (None, None).
+
+    A project that is finishing up doesn't count: its running items go on.
+    """
     entry = state["items"].get(item) if item else None
     if entry and not entry.get("with_all"):
         return "item", entry
-    if state.get("all"):
+    if state.get("all") and not finishing(state):
         return "all", state["all"]
     return None, None
 
@@ -183,7 +196,7 @@ def anything_paused(state):
 
 # --- Changes ---------------------------------------------------------------------
 
-def pause(start, item=None, reason="", by="", keep_going=False):
+def pause(start, item=None, reason="", by="", keep_going=False, mode="now"):
     with editing(start) as state:
         if item:
             entry = state["items"].get(item) or {}
@@ -191,9 +204,35 @@ def pause(start, item=None, reason="", by="", keep_going=False):
             entry.setdefault("stopped", None)
             state["items"][item] = entry
         else:
-            state["all"] = {"since": now(), "by": by, "reason": reason,
-                            "keep_going": bool(keep_going)}
+            before = state.get("all") or {}
+            state["all"] = {"since": now(), "by": by, "reason": reason, "mode": mode,
+                            "keep_going": bool(keep_going or before.get("keep_going"))}
         return state
+
+
+def pause_for_update(start, update, reason, mode="now"):
+    """Pause the project for an update, unless someone else has paused it.
+
+    Return whether the pause is the update's. Called again, it changes the mode.
+    """
+    with editing(start) as state:
+        before = state.get("all")
+        if before and before.get("update") != update:
+            return False
+        state["all"] = dict(before or {"since": now(), "by": "", "keep_going": False},
+                            reason=reason, mode=mode, update=update)
+        return True
+
+
+def resume_after_update(start, update):
+    """Lift the update's own pause; return whether it was still there."""
+    with editing(start) as state:
+        if (state.get("all") or {}).get("update") != update:
+            return False
+        state["all"] = None
+        for key in [k for k, e in state["items"].items() if e.get("with_all")]:
+            del state["items"][key]
+        return True
 
 
 def stopped(start, item, where, session=""):
@@ -216,7 +255,7 @@ def resume(start, item=None):
             entry = state["items"].pop(item, None)
             if entry is None:
                 raise RuntimeError("%s is not paused on its own" % item)
-            if state.get("all"):
+            if state.get("all") and not finishing(state):
                 # Still covered by the project pause: keep its stopping point.
                 entry["with_all"] = True
                 state["items"][item] = entry
@@ -238,7 +277,8 @@ def describe(state):
     lines = []
     if state.get("all"):
         a = state["all"]
-        lines.append("- The whole project is paused since %s%s%s." % (
+        lines.append("- The whole project is %s since %s%s%s." % (
+            "finishing up (running items go on, nothing new starts)" if finishing(state) else "paused",
             a.get("since", "?"), " by " + a["by"] if a.get("by") else "",
             ": " + a["reason"] if a.get("reason") else ""))
         if a.get("keep_going"):
@@ -270,7 +310,8 @@ def notice_for(cwd, tool_path=None):
     key = plane_key(settings)
     item = item_of(current_branch(cwd), key)
     tool = 'python "%s"' % (tool_path or os.path.abspath(__file__))
-    text = ["dean-agent-workflow: work is paused (pause-work skill).", describe(state)]
+    text = ["dean-agent-workflow: work is %s (pause-work skill)." % (
+        "being finished before a pause" if finishing(state) else "paused"), describe(state)]
     scope, _entry = paused_entry(state, item)
     if item and scope:
         recorded = (state["items"].get(item) or {}).get("stopped")
@@ -287,6 +328,12 @@ def notice_for(cwd, tool_path=None):
                 "%s --where \"<what is done, what comes next>\"\nadd the same as a Plane "
                 "comment, and end the turn with the status \"Paused %s: <where>\"."
                 % (item, tool, item, item))
+    elif finishing(state):
+        text.append(
+            "An item that is already in progress goes on as usual until it is merged and "
+            "finished, with the merge train if the project has one. Start no other item, also "
+            "in keep-going mode and when a finished item unblocks one (git worktree add is "
+            "refused for it). Status, pause and resume: %s status | pause | resume." % tool)
     else:
         text.append(
             "Start no new item while this lasts (git worktree add is refused for paused "
@@ -304,6 +351,9 @@ def item_pause_reason(cwd, branch):
         return None
     item = item_of(branch, plane_key(settings))
     scope, _entry = paused_entry(state, item)
+    if scope is None and item and finishing(state) and not has_branch(cwd, item):
+        return ("The project is finishing up (pause-work skill): %s has not been started, so it "
+                "waits until the owner resumes the project." % item)
     if scope == "all":
         return ("The project is paused (pause-work skill): start no item, and make no "
                 "worktree, until the owner resumes it.")
@@ -311,6 +361,19 @@ def item_pause_reason(cwd, branch):
         return ("%s is paused (pause-work skill): make no worktree for it until the "
                 "owner resumes it." % item)
     return None
+
+
+def has_branch(start, item):
+    """Whether item has a branch here, so that work on it has begun."""
+    _git_dir, common = git_dirs(start)
+    names = []
+    for folder, _dirs, files in os.walk(os.path.join(common, "refs", "heads")):
+        names += files
+    for line in (_read(os.path.join(common, "packed-refs")) or "").splitlines():
+        if " refs/heads/" in line:
+            names.append(line.split(" refs/heads/", 1)[1].rsplit("/", 1)[-1])
+    key = item.rsplit("-", 1)[0]
+    return any(item_of(name, key) == item for name in names)
 
 
 # --- Command line ------------------------------------------------------------------
@@ -339,6 +402,8 @@ def main(argv=None):
     p.add_argument("--by", default="")
     p.add_argument("--keep-going", action="store_true",
                    help="keep-going mode was on; it comes back on resume")
+    p.add_argument("--mode", choices=("now", "finish"), default="now",
+                   help="now: stop at a safe point; finish: let running items finish, start nothing new")
     p = sub.add_parser("stopped")
     p.add_argument("item")
     p.add_argument("--where", required=True)
@@ -361,6 +426,8 @@ def main(argv=None):
             elif item:
                 scope, entry = paused_entry(state, item)
                 print("%s is %s." % (item, "paused (%s)" % scope if scope else "not paused"))
+                if not scope and finishing(state):
+                    print("The project is finishing up: go on only if %s is already in progress." % item)
                 stop = (state["items"].get(item) or {}).get("stopped")
                 if stop:
                     print("Stopped %s at: %s" % (stop.get("at"), stop.get("where")))
@@ -369,8 +436,11 @@ def main(argv=None):
                       else "Nothing is paused.")
             return 0
         if args.command == "pause":
-            state = pause(cwd, item, args.reason, args.by, args.keep_going)
-            print("Paused %s.\n%s" % (item or "the whole project", describe(state)))
+            if item and args.mode == "finish":
+                raise RuntimeError("Only the whole project can finish up. Pause one item with --mode now.")
+            state = pause(cwd, item, args.reason, args.by, args.keep_going, args.mode)
+            print("%s.\n%s" % ("The whole project is finishing up" if args.mode == "finish"
+                               else "Paused %s" % (item or "the whole project"), describe(state)))
             return 0
         if args.command == "stopped":
             state = stopped(cwd, item, args.where, args.session)

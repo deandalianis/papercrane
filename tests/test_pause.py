@@ -77,6 +77,46 @@ class PauseStateTest(unittest.TestCase):
         pause_state.resume(self.repo, item="DRY-12")
         self.assertFalse(pause_state.anything_paused(pause_state.load(self.repo)))
 
+    def test_finishing_lets_running_items_go_on(self):
+        pause_state.pause(self.repo, keep_going=True, mode="finish")
+        notice = pause_state.notice_for(self.tree)
+        self.assertIn("goes on as usual", notice)
+        self.assertNotIn("stopped DRY-12 --where", notice)
+        state = pause_state.load(self.repo)
+        self.assertEqual(pause_state.paused_entry(state, "DRY-12"), (None, None))
+        # DRY-12 has a branch, so it runs already. DRY-13 would be new.
+        self.assertIsNone(pause_state.item_pause_reason(self.repo, "dry-12-again"))
+        self.assertIsNone(pause_state.item_pause_reason(self.repo, None))
+        self.assertIn("has not been started", pause_state.item_pause_reason(self.repo, "dry-13-x"))
+        git(self.repo, "pack-refs", "--all")
+        self.assertIsNone(pause_state.item_pause_reason(self.repo, "dry-12-again"))
+        # The owner may stop everything after all. Keep-going mode is not forgotten.
+        pause_state.pause(self.repo)
+        self.assertIn("stopped DRY-12 --where", pause_state.notice_for(self.tree))
+        lifted, _go_on = pause_state.resume(self.repo)
+        self.assertTrue(lifted["all"]["keep_going"])
+
+    def test_an_item_paused_on_its_own_stays_so_while_finishing(self):
+        pause_state.pause(self.repo, item="DRY-12")
+        pause_state.pause(self.repo, mode="finish")
+        self.assertIn("DRY-12 is paused", pause_state.item_pause_reason(self.repo, "dry-12-wash"))
+        lifted, go_on = pause_state.resume(self.repo, item="DRY-12")
+        self.assertEqual([k for k, _e in go_on], ["DRY-12"])
+
+    def test_an_update_lifts_only_its_own_pause(self):
+        self.assertTrue(pause_state.pause_for_update(self.repo, "u1", "Update", "finish"))
+        self.assertTrue(pause_state.pause_for_update(self.repo, "u1", "Update", "now"))
+        self.assertFalse(pause_state.finishing(pause_state.load(self.repo)))
+        pause_state.pause(self.repo, reason="the owner's own")
+        self.assertFalse(pause_state.pause_for_update(self.repo, "u1", "Update"))
+        self.assertFalse(pause_state.resume_after_update(self.repo, "u1"))
+        self.assertEqual(pause_state.load(self.repo)["all"]["reason"], "the owner's own")
+        pause_state.resume(self.repo)
+        pause_state.pause_for_update(self.repo, "u2", "Update")
+        pause_state.stopped(self.tree, "DRY-12", "x")
+        self.assertTrue(pause_state.resume_after_update(self.repo, "u2"))
+        self.assertEqual(pause_state.load(self.repo), {"all": None, "items": {}})
+
     def test_stopped_needs_a_pause(self):
         with self.assertRaises(RuntimeError):
             pause_state.stopped(self.tree, "DRY-12", "x")
@@ -91,6 +131,7 @@ class PauseStateTest(unittest.TestCase):
                                   capture_output=True, text=True, encoding="utf-8")
 
         self.assertIn("Nothing is paused", run("status").stdout)
+        self.assertEqual(run("pause", "--item", "dry-12", "--mode", "finish").returncode, 1)
         self.assertEqual(run("pause", "--item", "dry-12").returncode, 0)
         self.assertIn("DRY-12 is paused (item)", run("status", "--item", "DRY-12").stdout)
         self.assertEqual(run("stopped", "DRY-12", "--where", "half done").returncode, 0)

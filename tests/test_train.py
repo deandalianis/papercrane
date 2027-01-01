@@ -661,6 +661,12 @@ class TrainTest(unittest.TestCase):
         self.assertIsNotNone(check("git worktree add --detach ../repo-train origin/develop", "DRY",
                                    pause_reason=lambda _folder, branch: pause_state.item_pause_reason(self.repo, branch)))
 
+    def test_trains_run_while_the_project_finishes_up(self):
+        self.ok(self.item(12), "ready")
+        pause_state.pause(self.repo, mode="finish")
+        self.ok(self.repo, "start")
+        self.assertEqual([e["item"] for e in self.state()["train"]["stack"]], ["DRY-12"])
+
     def test_withdraw_and_branches_that_are_gone(self):
         a, b = self.item(12), self.item(13)
         self.ok(a, "ready")
