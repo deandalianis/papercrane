@@ -390,8 +390,11 @@ func TestRunningJobsRarelyAllNeedTheirRAMAtOnce(t *testing.T) {
 		{"one job counts in full", false, 40, []Job{ram(1, 10, 0)}, 7, false},
 		{"the one with the most left counts in full", false, 40, []Job{ram(1, 10, 0), ram(2, 1, 0)}, 7, false},
 		{"more than reserved counts as well", false, 40, []Job{ram(1, 4, 12)}, 5, false},
-		{"the free RAM follows the same rule", false, 18.7, three, 5, true},
-		{"and keeps its reserve", false, 18.5, three, 5, false},
+		// 12 may still come. Three of the 4 GB must survive even that.
+		{"the free RAM may count less", false, 20, three, 5, true},
+		{"but keeps three quarters", false, 19.9, three, 5, false},
+		{"and all of it with a strict limit", true, 20, []Job{ram(1, 4, 0), ram(2, 4, 0), ram(3, 3, 0)}, 5, true},
+		{"strict, a little less", true, 19.9, []Job{ram(1, 4, 0), ram(2, 4, 0), ram(3, 3, 0)}, 5, false},
 	} {
 		l.HardRAM, l.FreeRAM = c.hard, c.free
 		id, why := Next(t0, l, c.running, []Job{job(9, "z", 1, c.need)}, nil)

@@ -88,25 +88,26 @@ plus half a core.
 - **RAM** isn't treated this way. It can't be shared by going slower, and a job may
   need the most at its very end.
 
+The price is that tests with tight time limits may slow down when several jobs get
+busy together.
+
 ### RAM that is reserved but not used
 
 Running jobs rarely all need the most RAM at the same moment. So of what they
 reserved but don't use yet, buildq counts four fifths, and always at least what the
-one with the most left may still take. This holds for the budget and for the RAM that
-must stay free. With `hard_ram_limit`, a build over the budget fails, so there every
-reservation counts in full.
+one with the most left may still take. For the RAM that must stay free there is a second
+limit: three quarters of it stay free even if all of them need the most at once, unless
+a job takes more than it reserved. With `hard_ram_limit`, a build over the budget fails,
+so there every reservation counts in full.
 
-The four fifths come from replaying 176 recorded jobs on a PC with 64 GB, of which other
+The four fifths come from replaying 181 recorded jobs on a PC with 64 GB, of which other
 programs used 37. History only has each job's peak, so this was tried with jobs that reach
-it early, late and in between. The average wait fell from about 11 to between 5 and 7
-minutes, together with letting small jobs pass for 10 minutes instead of 5. With 8 GB to
-stay free, the lowest was 2.5 GB, and 4.7 GB before.
+it early, late and in between. The average wait fell from about 11 to about 7 minutes,
+together with letting small jobs pass for 10 minutes instead of 5. With 8 GB to stay
+free, the lowest was 7 GB, and 4.7 GB before. Without the second limit it was 2.5.
 Counting less saves more time, but the real peaks of jobs that ran together add up to
 most of what they reserved. Reserving by what a tool usually took in a project, as for
 cores, was tried too. It saved little and was too low more often.
-
-The price is that tests with tight time limits may slow down when several jobs get
-busy together.
 
 ### Place and estimate
 

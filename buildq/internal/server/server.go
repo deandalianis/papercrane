@@ -91,8 +91,8 @@ type Job struct {
 	Priority  int       `json:"priority"`
 	Why       string    `json:"why,omitempty"`
 	Place     int       `json:"place,omitempty"`     // in the order jobs are considered, from 1
-	EndsIn    int       `json:"ends_in,omitempty"`   // the same for a running job
 	StartsIn  int       `json:"starts_in,omitempty"` // rough seconds, 0 if nobody can tell
+	EndsIn    int       `json:"ends_in,omitempty"`   // the same for a running job
 	Waiters   int       `json:"waiters"`
 	Docker    bool      `json:"docker,omitempty"`
 	Quiet     bool      `json:"quiet,omitempty"`     // it measures performance and runs alone

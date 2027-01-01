@@ -62,18 +62,21 @@ func (j Job) counted(now time.Time) float64 {
 	return min(j.CPU, j.UsedCPU+margin)
 }
 
-// growth is how much more RAM the running jobs may still take together. The
-// largest single one always counts in full.
-func growth(l Limits, running []Job) float64 {
+// growth is how much more RAM the running jobs may still take together: what
+// counts towards the budget, and towards the RAM that must stay free. The largest
+// single job always counts in full. The second number is higher if needed to keep
+// three quarters of the free RAM even when all jobs need the most at once.
+func growth(l Limits, running []Job) (budget, free float64) {
 	most, sum := 0.0, 0.0
 	for _, r := range running {
 		u := max(0, r.RAM-r.UsedRAM)
 		most, sum = max(most, u), sum+u
 	}
 	if l.HardRAM {
-		return sum
+		return sum, sum
 	}
-	return max(most, together*sum)
+	budget = max(most, together*sum)
+	return budget, max(budget, sum-l.MinFree/4)
 }
 
 func (l Limits) long(now time.Time, j Job) bool { return now.Sub(j.Queued) > l.StarveWait }
@@ -129,8 +132,8 @@ func Next(now time.Time, lim Limits, running, queued []Job, last map[string]time
 	if done {
 		return id, why
 	}
-	unused := growth(lim, running)
-	cpu, ram := 0.0, unused
+	more, unused := growth(lim, running)
+	cpu, ram := 0.0, more
 	folder := map[string]int{}
 	for _, r := range running {
 		cpu += r.counted(now)
@@ -206,6 +209,7 @@ func Next(now time.Time, lim Limits, running, queued []Job, last map[string]time
 func Starts(now time.Time, lim Limits, running, queued []Job, last map[string]time.Time, takes map[int]time.Duration) map[int]time.Duration {
 	running, queued = slices.Clone(running), slices.Clone(queued)
 	lim.Settled = true // that only takes seconds
+	lim.HardRAM = true // running jobs still grow, which this can't follow
 	if last = maps.Clone(last); last == nil {
 		last = map[string]time.Time{}
 	}

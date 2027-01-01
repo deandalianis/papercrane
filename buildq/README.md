@@ -49,7 +49,8 @@ running builds. The RAM limit holds back new builds.
 After its first minute, a build counts for the cores it really uses, not for all it
 reserved, so more builds can run at once. If several get busy together, they share the
 budget and each gets slower. Of the RAM that running builds reserved but don't use yet,
-four fifths count, because they rarely all need the most at once.
+four fifths count, because they rarely all need the most at once. With `hard_ram_limit`
+all of it counts.
 
 Projects take turns. Once a job has waited 10 minutes, only jobs that were bumped or
 sent with `BUILDQ_FIRST=1` may pass it, unless it is on hold or can't run yet

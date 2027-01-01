@@ -98,7 +98,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <div id="jobsPage">
   <section id="totals" class="totals" aria-label="Reserved and used by running jobs">
     <div><strong>CPU cores</strong> <span class="help" data-about="CPU cores">Reserved is what buildq sets aside for running jobs. Used is what they take right now. After its first minute, a job counts for about what it uses. So more jobs can start, and reserved can pass the budget.</span><div id="cpuTotal"></div></div>
-    <div><strong>RAM in GB</strong> <span class="help" data-about="RAM">Reserved is the most RAM buildq expects running jobs to need. Used is what they take right now. Running jobs rarely all need the most at once, so buildq counts four fifths of what they haven't used yet. Reserved can therefore pass the budget a little.</span><div id="ramTotal"></div></div>
+    <div><strong>RAM in GB</strong> <span class="help" id="ramTotalHelp" data-about="RAM">.</span><div id="ramTotal"></div></div>
   </section>
   <section class="yard" aria-label="Overall budget">
     <svg id="map" viewBox="0 0 800 430" role="img" aria-label="Running builds inside the CPU and RAM budget"></svg>
@@ -106,7 +106,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
       <div class="row state"><p id="why"></p><span class="help" id="whyHelp" data-about="this budget">.</span></div><button id="notGame" type="button" hidden>This is not a game</button>
       <div class="field"><div class="row"><label for="cpu">CPU for all builds</label><span class="help" id="cpuHelp" data-about="the CPU limit">.</span></div><b id="cpuText"></b><input id="cpu" type="range" min="1" step="1"></div>
       <div class="field"><div class="row"><label for="ram">RAM for all builds</label><span class="help" id="ramHelp" data-about="the RAM limit">.</span></div><b id="ramText"></b><input id="ram" type="range" min="1" step="1"></div>
-      <div class="field"><div class="row"><label for="free">Always leave free</label><span class="help" data-about="RAM to leave free">No new build starts if it could leave less RAM than this for your other programs.</span></div><b id="freeText"></b><input id="free" type="range" min="0" step="1"></div>
+      <div class="field"><div class="row"><label for="free">Always leave free</label><span class="help" data-about="RAM to leave free">No new build starts if it would probably leave less RAM than this for your other programs. Even if all builds need the most at once, three quarters of it stay free, unless a build takes more than it reserved.</span></div><b id="freeText"></b><input id="free" type="range" min="0" step="1"></div>
       <p id="note"></p>
     </div>
   </section>
@@ -135,7 +135,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label> <span id="saved"></span>
   </div>
 </main>
-<dialog id="ask" aria-labelledby="askTitle"><form method="dialog"><strong id="askTitle"></strong></form><p id="askText"></p><div class="line"><button id="keep" type="button">Keep it running</button><button id="stop" type="button">Cancel the job</button></div></dialog>
+<dialog id="ask" aria-labelledby="askTitle" aria-describedby="askText"><form method="dialog"><strong id="askTitle"></strong></form><p id="askText"></p><div class="line"><button id="keep" type="button">Keep it running</button><button id="stop" type="button">Cancel the job</button></div></dialog>
 <dialog id="log"><form method="dialog"><strong id="logTitle"></strong><button>Close</button></form><details><summary>Command</summary><pre id="logCommand" tabindex="0"></pre></details><pre id="logText" tabindex="0"></pre></dialog>
 <script>
 'use strict';
@@ -284,6 +284,7 @@ function drawControls() {
   explain('whyHelp', about);
   $('notGame').hidden = f.kind !== 'gaming' || f.name === 'a full-screen game';
   explain('cpuHelp', 'All running builds together stay within this.' + (state.cap_works ? ' A change applies at once, also to builds that already run.' : ''));
+  explain('ramTotalHelp', 'Reserved is the most RAM buildq expects running jobs to need. Used is what they take right now. ' + (state.config.hard_ram_limit ? 'Because the limit is strict, all of it counts.' : 'Running jobs rarely all need the most at once, so buildq counts four fifths of what they haven\'t used yet. Reserved can therefore pass the budget a little.'));
   explain('ramHelp', 'New builds wait until they fit. ' + (state.config.hard_ram_limit ? 'The limit is strict: builds that go over it fail.' : 'A lower limit never stops a build that already runs.'));
   $('note').textContent = state.vm_gb > 0 ? `Docker's virtual machine uses ${n1(state.vm_gb)} GB and ${n1(state.vm_cores)} cores.` : '';
 }
@@ -384,7 +385,7 @@ function commonReason(wait) {
   const n = new Map();
   for (const j of wait) if (j.why && !j.held) n.set(j.why, (n.get(j.why) || 0) + 1);
   const [why, times] = [...n].sort((a, b) => b[1] - a[1])[0] || ['', 0];
-  return times > 1 ? why : '';
+  return times > 1 && times > wait.length / 2 ? why : '';
 }
 // Cancelling a running job throws its work away, so ask first.
 let asked = null;
@@ -562,6 +563,7 @@ async function load() {
   $('pause').textContent = state.config.paused ? 'Resume' : 'Pause';
   problem(notice || state.error);
   if (!dragging) { drawMap(); drawTotals(); drawControls(); }
+  if (asked && !run.some((j) => j.id === asked.id)) $('ask').close(); // it ended by itself
   drawRunning();
   drawWaiting();
   drawSettings();
