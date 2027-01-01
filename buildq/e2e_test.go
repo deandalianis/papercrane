@@ -619,10 +619,18 @@ func copyExe(t *testing.T, name string) string {
 	return p
 }
 
-func TestBuildsStepAsideForAProgram(t *testing.T) {
-	e := setup(t, func(c *config.Config) { c.CPU = 4 })
-	if out := e.must("first", "biggame.exe", "--cpu", "1"); !strings.Contains(out, "builds get 1 cores") {
-		t.Fatal(out)
+func TestBuildsStepAsideForAGame(t *testing.T) {
+	e := setup(t, func(c *config.Config) { c.CPU, c.Gaming.CPU, c.Games = 4, 1, []string{"biggame.exe"} })
+	change := func(edit func(*config.Config)) {
+		t.Helper()
+		c, err := config.Load(config.Default(64))
+		if err != nil {
+			t.Fatal(err)
+		}
+		edit(&c)
+		if err := config.Save(c); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if b := e.state().Budget; b.Kind != "normal" || b.CPU != 4 {
 		t.Fatalf("got %+v", b)
@@ -632,9 +640,9 @@ func TestBuildsStepAsideForAProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer game.Process.Kill()
-	s := e.until("the game to be noticed", func(s server.State) bool { return s.Budget.Kind == "program" })
-	if s.Budget.CPU != 1 || !s.Budget.Focus || len(s.Seen) != 1 {
-		t.Fatalf("got %+v %v", s.Budget, s.Seen)
+	s := e.until("the game to be noticed", func(s server.State) bool { return s.Budget.Kind == "gaming" })
+	if s.Budget.CPU != 1 || !s.Budget.Focus || s.Budget.Name != "biggame" {
+		t.Fatalf("got %+v", s.Budget)
 	}
 	// One small build still runs, but its numbers must not be learned.
 	if b, err := e.build("", "1", "1", "1.5", "50", "0").CombinedOutput(); err != nil {
@@ -647,18 +655,19 @@ func TestBuildsStepAsideForAProgram(t *testing.T) {
 		t.Error("a slowed run was used for learning")
 	}
 	// With 0 cores nothing new starts.
-	e.must("first", "biggame", "--cpu", "0")
+	change(func(c *config.Config) { c.Gaming.CPU = 0 })
+	e.until("no more builds", func(s server.State) bool { return s.Budget.Hold })
 	c := e.build("", "1", "1", "0.1", "1", "0")
 	c.Start()
 	e.until("a held job", func(s server.State) bool { return len(s.Active) == 1 && strings.Contains(s.Active[0].Why, "biggame") })
-	// Manual beats the program.
+	// Manual beats the game.
 	e.must("mode", "manual")
 	if err := c.Wait(); err != nil {
 		t.Fatal(err)
 	}
 	e.must("mode", "auto")
-	e.until("stepping aside again", func(s server.State) bool { return s.Budget.Kind == "program" })
-	e.must("first", "biggame.exe", "--remove")
+	e.until("stepping aside again", func(s server.State) bool { return s.Budget.Kind == "gaming" })
+	change(func(c *config.Config) { c.Games = nil })
 	e.until("the normal budget", func(s server.State) bool { return s.Budget.Kind == "normal" })
 }
 

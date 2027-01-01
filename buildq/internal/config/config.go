@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/deandalianis/buildq/internal/rules"
@@ -33,9 +34,9 @@ type Config struct {
 	Manual          Amount       `json:"manual"`
 	Away            Amount       `json:"away"`         // while nobody uses the PC
 	AwayMinutes     int          `json:"away_minutes"` // without input; 0 never counts as away
-	Programs        []Program    `json:"programs"`
-	Gaming          Amount       `json:"gaming"` // 0 cores starts no new builds
+	Gaming          Amount       `json:"gaming"`       // 0 cores starts no new builds
 	DetectGames     bool         `json:"detect_games"`
+	Games           []string     `json:"games,omitempty"`     // also games, whatever Windows says
 	NotGames        []string     `json:"not_games,omitempty"` // found by mistake
 	ReuseMinutes    int          `json:"reuse_minutes"`       // 0 always runs checks again
 	Paused          bool         `json:"paused"`
@@ -53,13 +54,6 @@ type Amount struct {
 	MinFreeRAMGB float64 `json:"min_free_ram_gb"`
 }
 
-// Program is something that matters more than builds while it runs.
-type Program struct {
-	Name  string  `json:"name"` // for example "League of Legends.exe"
-	CPU   float64 `json:"cpu"`  // cores left for builds; 0 starts no new ones
-	RAMGB float64 `json:"ram_gb"`
-}
-
 // Default uses three quarters of the cores and half the RAM, and nearly
 // everything while nobody uses the PC.
 func Default(ramGB float64) Config {
@@ -68,8 +62,8 @@ func Default(ramGB float64) Config {
 	normal := Amount{math.Max(1, math.Floor(cores*0.75)), math.Max(1, math.Floor(ramGB*0.5)), free}
 	return Config{
 		Mode: "auto", Manual: normal, AwayMinutes: 10,
-		Away:     Amount{math.Max(1, cores-1), math.Max(1, math.Floor(ramGB*0.75)), free},
-		Programs: []Program{}, Gaming: Amount{math.Max(1, math.Floor(cores/6)), math.Max(1, math.Floor(ramGB*0.2)), free},
+		Away:        Amount{math.Max(1, cores-1), math.Max(1, math.Floor(ramGB*0.75)), free},
+		Gaming:      Amount{math.Max(1, math.Floor(cores/6)), math.Max(1, math.Floor(ramGB*0.2)), free},
 		DetectGames: true, ReuseMinutes: 120,
 		Port: 7717, CPU: normal.CPU, RAMGB: normal.RAMGB, MinFreeRAMGB: normal.MinFreeRAMGB,
 		LowPriority: true, RunLimitMinutes: 60, OrphanMinutes: 15, RAMWaitMinutes: 10,
@@ -102,12 +96,12 @@ func (c Config) Validate() error {
 			return fmt.Errorf("%s needs at least 1 core and 1 GB, and can't leave less than 0 GB free", name)
 		}
 	}
-	for _, p := range append([]Program{{"gaming", c.Gaming.CPU, c.Gaming.RAMGB}}, c.Programs...) {
-		if strings.TrimSpace(p.Name) == "" || strings.ContainsAny(p.Name, `/\\`) {
-			return errors.New("a program needs its file name only, such as game.exe")
-		}
-		if !(p.CPU >= 0) || !(p.RAMGB >= 1) {
-			return fmt.Errorf("%s: cores can't be negative, and RAM must be at least 1 GB", p.Name)
+	if !(c.Gaming.CPU >= 0) || !(c.Gaming.RAMGB >= 1) {
+		return errors.New("gaming can't have less than 0 cores, and needs at least 1 GB")
+	}
+	for _, n := range append(slices.Clone(c.Games), c.NotGames...) {
+		if strings.TrimSpace(n) == "" || strings.ContainsAny(n, `/\\`) {
+			return errors.New("a game needs its file name only, such as game.exe")
 		}
 	}
 	_, err := rules.Compile(c.Rules, c.Skip)
@@ -116,15 +110,11 @@ func (c Config) Validate() error {
 
 // Budget is what builds may use right now, and why.
 type Budget struct {
-	Kind string `json:"kind"` // normal, gaming, away, manual or program
+	Kind string `json:"kind"` // normal, gaming, away or manual
 	Name string `json:"name"`
 	Amount
 	Focus bool `json:"focus"` // keep builds away from the other cores
 	Hold  bool `json:"hold"`  // start nothing new
-}
-
-func (c Config) stepAside(kind, name string, cpu, ram float64) Budget {
-	return Budget{Kind: kind, Name: name, Amount: Amount{max(1, cpu), ram, c.Gaming.MinFreeRAMGB}, Focus: true, Hold: cpu < 1}
 }
 
 // SameProgram compares program names, with or without .exe.
@@ -133,29 +123,28 @@ func SameProgram(a, b string) bool {
 	return cut(a) == cut(b)
 }
 
-// BudgetNow picks the budget. Manual wins. In auto, programs that come first do,
-// then it matters whether somebody uses the PC, and whether for a game.
-func (c Config) BudgetNow(running func(string) bool, game string, away bool) Budget {
-	if c.Mode == "manual" {
-		return Budget{Kind: "manual", Name: "Manual", Amount: c.Manual}
-	}
-	var best *Budget
-	for _, p := range c.Programs {
-		if running(p.Name) {
-			if b := c.stepAside("program", strings.TrimSuffix(p.Name, ".exe"), p.CPU, p.RAMGB); best == nil || b.Hold || b.CPU < best.CPU && !best.Hold {
-				best = &b
-			}
-		}
-	}
+// BudgetNow picks the budget. Manual wins. In auto it matters whether somebody
+// uses the PC, and whether for a game.
+func (c Config) BudgetNow(game string, away bool) Budget {
 	switch {
-	case best != nil:
-		return *best
+	case c.Mode == "manual":
+		return Budget{Kind: "manual", Name: "Manual", Amount: c.Manual}
 	case away:
 		return Budget{Kind: "away", Name: "Away", Amount: c.Away}
 	case game != "":
-		return c.stepAside("gaming", game, c.Gaming.CPU, c.Gaming.RAMGB)
+		a := c.Gaming
+		a.CPU = max(1, a.CPU)
+		return Budget{Kind: "gaming", Name: game, Amount: a, Focus: true, Hold: c.Gaming.CPU < 1}
 	}
 	return Budget{Kind: "normal", Name: "Normal", Amount: Amount{c.CPU, c.RAMGB, c.MinFreeRAMGB}}
+}
+
+// IsGame reports whether a program counts as a game, if Windows says so.
+func (c Config) IsGame(name string) bool {
+	in := func(list []string) bool {
+		return slices.ContainsFunc(list, func(n string) bool { return SameProgram(n, name) })
+	}
+	return in(c.Games) || c.DetectGames && !in(c.NotGames)
 }
 
 // Home is where buildq keeps its settings, logs and history.
@@ -194,13 +183,15 @@ func Load(def Config) (Config, error) {
 	return c, nil
 }
 
-// upgrade turns the modes of version 1.4 and older into the budget for being
-// away: the largest of them, which was the one for the night.
+// upgrade reads the settings of version 1.4 and older. Its largest mode, the one
+// for the night, becomes the budget for being away, and programs that came first
+// count as games.
 func (c *Config) upgrade(file []byte) {
 	var old struct {
 		Away       *Amount
 		Modes      []Amount
 		Quiet      *Amount
+		Programs   []struct{ Name string }
 		Fullscreen *bool `json:"fullscreen_games"`
 	}
 	if json.Unmarshal(file, &old) != nil || old.Away != nil {
@@ -213,6 +204,9 @@ func (c *Config) upgrade(file []byte) {
 		c.Gaming.CPU, c.Gaming.RAMGB = old.Quiet.CPU, old.Quiet.RAMGB
 	}
 	c.Gaming.MinFreeRAMGB = c.MinFreeRAMGB
+	for _, p := range old.Programs {
+		c.Games = append(c.Games, p.Name)
+	}
 	if old.Fullscreen != nil {
 		c.DetectGames = *old.Fullscreen
 	}

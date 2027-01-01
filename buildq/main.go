@@ -39,9 +39,6 @@ Use
                           show or change the overall CPU cores, RAM in GB, and
                           RAM to always leave free
   mode [auto|manual]      auto gives builds less during games and more while you are away
-  first [PROGRAM] [--cpu N] [--remove]
-                          builds step aside while this program runs, using at
-                          most N cores (0 starts no new builds)
   pause | resume          stop or continue starting jobs
   bump N                  run job N next
   hold N | release N      keep a waiting job from starting, or let it go
@@ -338,7 +335,7 @@ func addToPath(dir string) error {
 }
 
 func control(name string, args []string) int {
-	known := map[string]bool{"start": true, "ui": true, "status": true, "budget": true, "mode": true, "first": true, "pause": true, "resume": true, "enable": true,
+	known := map[string]bool{"start": true, "ui": true, "status": true, "budget": true, "mode": true, "pause": true, "resume": true, "enable": true,
 		"disable": true, "bump": true, "hold": true, "release": true, "cancel": true, "log": true}
 	if !known[name] {
 		return fail(fmt.Errorf("unknown command %q; see: buildq help", name))
@@ -415,8 +412,6 @@ func control(name string, args []string) int {
 			fmt.Printf("          %g cores and %g GB when it is locked or unused for %d minutes\n", g.Away.CPU, g.Away.RAMGB, g.AwayMinutes)
 		}
 		fmt.Printf("  manual  %g cores and %g GB, always\n", g.Manual.CPU, g.Manual.RAMGB)
-	case "first":
-		return first(c, args)
 	case "pause", "resume":
 		if err := set(map[string]any{"paused": name == "pause"}); err != nil {
 			return fail(err)
@@ -511,7 +506,7 @@ func status(s server.State, full bool) {
 
 func describe(s server.State) string {
 	switch b := s.Budget; b.Kind {
-	case "program", "gaming":
+	case "gaming":
 		return "Builds are stepping aside for " + b.Name + "."
 	case "away":
 		return "Mode: auto. You are away, so builds may use more until you are back."
@@ -519,62 +514,4 @@ func describe(s server.State) string {
 		return "Mode: manual. `buildq mode auto` goes back."
 	}
 	return "Mode: auto. You are using the PC, so the normal budget applies."
-}
-
-func first(c *client.Client, args []string) int {
-	name, cpu, remove := []string{}, -1.0, false
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "--remove":
-			remove = true
-		case args[i] == "--cpu" && i+1 < len(args):
-			i++
-			v, err := strconv.ParseFloat(args[i], 64)
-			if err != nil || v < 0 {
-				return fail(fmt.Errorf("%q isn't a number of cores", args[i]))
-			}
-			cpu = v
-		default:
-			name = append(name, args[i])
-		}
-	}
-	var s server.State
-	if err := c.Call("GET", "/api/state", nil, &s); err != nil {
-		return fail(err)
-	}
-	if n := strings.Join(name, " "); n != "" {
-		if cpu < 0 {
-			cpu = s.Config.Gaming.CPU
-		}
-		if !strings.Contains(n, ".") && runtime.GOOS == "windows" {
-			n += ".exe"
-		}
-		v := map[string]any{"program": config.Program{Name: n, CPU: cpu}}
-		if remove {
-			v = map[string]any{"drop_program": n}
-		}
-		if err := c.Call("POST", "/api/settings", v, nil); err != nil {
-			return fail(err)
-		}
-		if err := c.Call("GET", "/api/state", nil, &s); err != nil {
-			return fail(err)
-		}
-	}
-	if len(s.Config.Programs) == 0 {
-		fmt.Println("No program comes first yet. For example: buildq first \"League of Legends.exe\" --cpu 4")
-	}
-	for _, p := range s.Config.Programs {
-		what := fmt.Sprintf("builds get %g cores", p.CPU)
-		if p.CPU < 1 {
-			what = "no new builds start"
-		}
-		now := ""
-		for _, n := range s.Seen {
-			if n == p.Name {
-				now = " (running now)"
-			}
-		}
-		fmt.Printf("While %s runs: %s%s\n", p.Name, what, now)
-	}
-	return 0
 }

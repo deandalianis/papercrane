@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 )
 
@@ -58,35 +57,35 @@ func TestBudgetNow(t *testing.T) {
 	c := Default(64)
 	c.CPU, c.RAMGB, c.MinFreeRAMGB = 12, 32, 10
 	c.Away, c.Manual, c.Gaming = Amount{22, 44, 4}, Amount{6, 20, 8}, Amount{5, 10, 12}
-	c.Programs = []Program{{"League of Legends.exe", 4, 12}, {"render.exe", 0, 8}}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
-	}
-	now := func(game string, away bool, programs ...string) Budget {
-		return c.BudgetNow(func(n string) bool {
-			return slices.ContainsFunc(programs, func(p string) bool { return SameProgram(p, n) })
-		}, game, away)
 	}
 	for _, x := range []struct {
 		b         Budget
 		name      string
 		cpu, free float64
 	}{
-		{now("", false), "Normal", 12, 10}, {now("", true), "Away", 22, 4},
-		{now("", true, "league of legends"), "League of Legends", 4, 12},
-		{now("valheim", false), "valheim", 5, 12}, {now("valheim", true), "Away", 22, 4},
-		{now("valheim", false, "league of legends"), "League of Legends", 4, 12},
+		{c.BudgetNow("", false), "Normal", 12, 10}, {c.BudgetNow("", true), "Away", 22, 4},
+		{c.BudgetNow("valheim", false), "valheim", 5, 12}, {c.BudgetNow("valheim", true), "Away", 22, 4},
 	} {
-		if x.b.Name != x.name || x.b.CPU != x.cpu || x.b.MinFreeRAMGB != x.free {
+		if x.b.Name != x.name || x.b.CPU != x.cpu || x.b.MinFreeRAMGB != x.free || x.b.Focus != (x.name == "valheim") {
 			t.Errorf("got %+v, want %s %v %v", x.b, x.name, x.cpu, x.free)
 		}
 	}
-	if b := now("", false, "League of Legends.exe", "render.exe"); !b.Hold || b.CPU != 1 || !b.Focus {
-		t.Errorf("the strictest program must win, got %+v", b)
+	c.Gaming.CPU = 0
+	if b := c.BudgetNow("valheim", false); !b.Hold || b.CPU != 1 {
+		t.Errorf("0 cores must start nothing new, got %+v", b)
 	}
 	c.Mode = "manual"
-	if b := now("valheim", false, "render.exe"); b.Amount != c.Manual || b.Focus || b.Hold {
+	if b := c.BudgetNow("valheim", true); b.Amount != c.Manual || b.Focus || b.Hold {
 		t.Errorf("manual must win, got %+v", b)
+	}
+	c.Games, c.NotGames = []string{"render.exe"}, []string{"Editor"}
+	if !c.IsGame("render") || !c.IsGame("valheim") || c.IsGame("editor.exe") {
+		t.Error("the lists of games don't count")
+	}
+	if c.DetectGames = false; !c.IsGame("Render.exe") || c.IsGame("valheim") {
+		t.Error("only the listed game must count")
 	}
 	c.Mode = "night"
 	if c.Validate() == nil {
@@ -111,9 +110,9 @@ func TestOldModesBecomeTheBudgetForBeingAway(t *testing.T) {
 		}
 		return c
 	}
-	c := load(`{"cpu": 18, "ram_gb": 22, "min_free_ram_gb": 10, "mode": "night", "fullscreen_games": false, "quiet": {"name": "", "cpu": 3, "ram_gb": 9}, "modes": [
+	c := load(`{"cpu": 18, "ram_gb": 22, "min_free_ram_gb": 10, "mode": "night", "fullscreen_games": false, "programs": [{"name": "League of Legends.exe", "cpu": 4, "ram_gb": 12}], "quiet": {"name": "", "cpu": 3, "ram_gb": 9}, "modes": [
 		{"name": "Lunch", "from": "", "to": "", "cpu": 20, "ram_gb": 30}, {"name": "Night", "from": "00:00", "to": "08:00", "cpu": 23, "ram_gb": 45}]}`)
-	if c.Mode != "auto" || c.Away != (Amount{23, 45, 4}) || c.Manual != (Amount{18, 22, 10}) || c.Gaming != (Amount{3, 9, 10}) || c.DetectGames || c.AwayMinutes != 10 {
+	if c.Mode != "auto" || c.Away != (Amount{23, 45, 4}) || c.Manual != (Amount{18, 22, 10}) || c.Gaming != (Amount{3, 9, 10}) || c.DetectGames || len(c.Games) != 1 || c.Games[0] != "League of Legends.exe" || c.AwayMinutes != 10 {
 		t.Errorf("got %+v", c)
 	}
 	// Once saved, it isn't an old file any more.

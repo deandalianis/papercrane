@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -168,7 +168,6 @@ type Server struct {
 	gamesAt  time.Time
 	playing  map[int]string // the running ones, by process
 	focusEnd time.Time
-	seen     map[string]bool // programs running now, in lower case
 	vm       proc.Process
 	vmRate   float64 // cores
 	vmAt     time.Time
@@ -200,7 +199,7 @@ func New(exe, token string) (*Server, error) {
 		def: config.Default(float64(sys.TotalRAM) / proc.GB), exe: exe, token: token, session: randomHex(),
 		codes: map[string]time.Time{}, jobs: map[int]*Job{}, nextID: 1, last: map[string]time.Time{},
 		learned: map[string][]cost{}, sys: sys, present: proc.Present, known: proc.Games, wake: make(chan struct{}, 1), stop: make(chan struct{}),
-		seen: map[string]bool{}, passes: map[string]pass{}, fails: map[string]failure{},
+		passes: map[string]pass{}, fails: map[string]failure{},
 	}
 	for _, d := range []string{"logs", "tmp", "tickets"} {
 		if err := os.MkdirAll(config.Path(d), 0o700); err != nil {
@@ -225,7 +224,7 @@ func New(exe, token string) (*Server, error) {
 	return s, nil
 }
 
-// look notes which programs run and how much Docker's machine uses.
+// look notes which games run and how much Docker's machine uses.
 func (s *Server) look() {
 	now := time.Now()
 	list := proc.Processes()
@@ -235,12 +234,19 @@ func (s *Server) look() {
 	if now.Sub(s.gamesAt) > time.Minute {
 		s.games, s.gamesAt = s.known(), now
 	}
-	s.seen, s.playing = make(map[string]bool, len(list)), map[int]string{}
+	s.playing = map[int]string{}
+	games := maps.Clone(s.games)
+	if games == nil {
+		games = map[string]string{}
+	}
+	for _, g := range s.cfg.Games {
+		g = strings.TrimSuffix(strings.TrimSpace(g), ".exe")
+		games[strings.ToLower(g)] = g
+	}
 	vm := proc.Process{}
 	for _, p := range list {
 		name := strings.TrimSuffix(strings.ToLower(p.Name), ".exe")
-		s.seen[name] = true
-		if g, ok := s.games[name]; ok {
+		if g, ok := games[name]; ok {
 			s.playing[p.PID] = g
 		}
 		if proc.IsVM(p.Name) {
@@ -258,12 +264,9 @@ func (s *Server) look() {
 // game names the game that is running, or nothing. One in front of the others
 // counts as covering the screen: a game pad doesn't count as input.
 func (s *Server) game(here *proc.Presence) string {
-	if !s.cfg.DetectGames {
-		return ""
-	}
 	name := ""
 	for pid, g := range s.playing {
-		if slices.ContainsFunc(s.cfg.NotGames, func(n string) bool { return config.SameProgram(n, g) }) {
+		if !s.cfg.IsGame(g) {
 			continue
 		}
 		if pid == here.Front {
@@ -272,42 +275,27 @@ func (s *Server) game(here *proc.Presence) string {
 		}
 		name = max(name, g) // always the same one of several
 	}
-	if name == "" && here.Game {
+	if name == "" && here.Game && s.cfg.DetectGames {
 		return "a full-screen game"
 	}
 	return name
 }
 
 // choose works out the budget. Stepping aside starts at once, but ends only after the
-// program has been gone for a while, so a restart doesn't cause a burst.
+// game has been gone for a while, so a restart doesn't cause a burst.
 func (s *Server) choose() (changed bool) {
 	now := time.Now()
 	here := s.present()
 	game := s.game(&here)
-	b := s.cfg.BudgetNow(func(n string) bool {
-		return s.seen[strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".exe")]
-	}, game, here.Away(time.Duration(s.cfg.AwayMinutes)*time.Minute))
-	byProgram := func(k string) bool { return k == "program" || k == "gaming" }
-	if byProgram(b.Kind) {
+	b := s.cfg.BudgetNow(game, here.Away(time.Duration(s.cfg.AwayMinutes)*time.Minute))
+	if b.Kind == "gaming" {
 		s.focusEnd = now.Add(30 * time.Second)
-	} else if byProgram(s.budget.Kind) && now.Before(s.focusEnd) && s.cfg.Mode == "auto" && s.stillListed() {
+	} else if b.Kind == "normal" && s.budget.Kind == "gaming" && now.Before(s.focusEnd) && s.cfg.IsGame(s.budget.Name) {
 		return false
 	}
 	changed = b != s.budget
 	s.budget = b
 	return changed
-}
-
-func (s *Server) stillListed() bool {
-	if s.budget.Kind == "gaming" {
-		return s.cfg.DetectGames && !slices.ContainsFunc(s.cfg.NotGames, func(n string) bool { return config.SameProgram(n, s.budget.Name) })
-	}
-	for _, p := range s.cfg.Programs {
-		if config.SameProgram(p.Name, s.budget.Name) {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Server) applyCaps() {

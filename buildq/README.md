@@ -37,7 +37,6 @@ When it works well, turn on more projects, a parent folder, or everything with
 |---|---|
 | See the queue | `buildq ui` or `buildq status` |
 | Set the overall limit | `buildq budget --cpu 10 --ram 32 --free 6` |
-| Step aside for a game | `buildq first "League of Legends.exe" --cpu 4` |
 | Fix the budget yourself | `buildq mode manual`, then `buildq mode auto` |
 | Stop new builds for now | `buildq pause`, then `buildq resume` |
 | Run a job next, or stop it | `buildq bump 12`, `buildq cancel 12` |
@@ -60,15 +59,14 @@ running builds. The RAM limit holds back new builds.
   finds failures that a pipe hid and passes that name failed tests. Both cover only the
   latest 100 finished jobs.
 
-## Modes and programs that come first
+## Auto and manual mode
 
 There are two modes. **Manual** keeps to one budget that you set. **Auto** decides in this
 order:
 
-1. a program on your list that is running comes first
-2. while you are away, builds may use nearly the whole PC
-3. while you play a game, builds get only a few cores and stay out of its way
-4. while you use the PC for anything else, the normal budget applies
+1. while you are away, builds may use nearly the whole PC
+2. while you play a game, builds get only a few cores and stay out of its way
+3. while you use the PC for anything else, the normal budget applies
 
 Each of these has its own cores, RAM, and RAM to leave free. The status page shows them in
 one table.
@@ -79,14 +77,14 @@ hours. It ends within a second of your first input. Running builds are slowed do
 they keep their RAM. An agent that controls your mouse or keyboard looks like you.
 
 **Games** are the ones Windows itself has recognized, also in a window or behind other
-windows, and anything in exclusive full screen. Launchers don't count. If something is taken
-for a game by mistake, say so on the status page.
+windows, and anything in exclusive full screen. Launchers don't count. On the status page you
+can leave one out, or add any other program that should be treated like a game.
 
-While a program or a game comes first, all builds together stay on the last few cores, get
+While you play, all builds together stay on the last few cores, get
 the lowest priority, and no Docker job starts. Give it 0 cores to start no new
 builds at all. Builds that were already running keep their RAM. The normal budget
-returns 30 seconds after the program closes. buildq only reads the list of running
-programs. It never opens or changes the program itself.
+returns 30 seconds after the game closes. buildq only reads the list of running
+programs. It never opens or changes the game itself.
 
 `buildq budget` and the sliders change whichever budget applies at that moment.
 
@@ -190,8 +188,8 @@ may also be shown again while nothing changed.
 | `away`, `away_minutes` | all cores but one, 75% of RAM, 10 | the budget while nobody uses the PC, and when that starts; 0 minutes turns it off |
 | `manual` | as `cpu`, `ram_gb` and `min_free_ram_gb` | the budget in manual mode |
 | `gaming` | a sixth of the cores, 20% of RAM | the budget during games; 0 cores starts no new builds |
-| `programs` | none | other programs that come first, each with its own budget |
-| `detect_games`, `not_games` | true, none | recognize games, and the ones to leave out |
+| `detect_games` | true | recognize games |
+| `games`, `not_games` | none | more programs to treat as games, and ones to leave out |
 | `reuse_minutes` | 120 | how long a pass counts, 0 to always run |
 | `max_jobs` | 0 | most jobs at once, 0 for no limit |
 | `hard_ram_limit` | false | builds that go over the RAM budget fail |

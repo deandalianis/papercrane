@@ -52,7 +52,6 @@ type State struct {
 	VMGB     float64       `json:"vm_gb"`
 	VMCores  float64       `json:"vm_cores"`
 	Saved    savings       `json:"saved"`
-	Seen     []string      `json:"seen"` // listed programs that run now
 	Flaky    []Flaky       `json:"flaky"`
 }
 
@@ -192,12 +191,7 @@ func (s *Server) State() State {
 	st := State{Version: Version, Config: s.cfg, Error: s.cfgError, Cores: runtime.NumCPU(),
 		TotalGB: float64(s.sys.TotalRAM) / proc.GB, FreeGB: float64(s.sys.FreeRAM) / proc.GB, CPUBusy: s.busy,
 		Active: []Job{}, History: []Job{}, CapWorks: runtime.GOOS == "windows" && s.warning == "",
-		Budget: s.budget, VMGB: float64(s.vm.RAM) / proc.GB, VMCores: s.vmRate, Saved: s.saved, Seen: []string{}, Flaky: s.current()}
-	for _, p := range s.cfg.Programs {
-		if s.seen[strings.TrimSuffix(strings.ToLower(p.Name), ".exe")] {
-			st.Seen = append(st.Seen, p.Name)
-		}
-	}
+		Budget: s.budget, VMGB: float64(s.vm.RAM) / proc.GB, VMCores: s.vmRate, Saved: s.saved, Flaky: s.current()}
 	if st.Error == "" {
 		st.Error = s.warning
 	}
@@ -212,24 +206,22 @@ func (s *Server) State() State {
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	var q struct {
-		CPU          *float64        `json:"cpu"`
-		RAMGB        *float64        `json:"ram_gb"`
-		MinFreeRAMGB *float64        `json:"min_free_ram_gb"`
-		Paused       *bool           `json:"paused"`
-		AllProjects  *bool           `json:"all_projects"`
-		Mode         *string         `json:"mode"`
-		Away         *config.Amount  `json:"away"`
-		AwayMinutes  *int            `json:"away_minutes"`
-		Program      *config.Program `json:"program"`
-		DropProgram  string          `json:"drop_program"`
-		DetectGames  *bool           `json:"detect_games"`
-		NotGame      string          `json:"not_game"`
-		IsGame       string          `json:"is_game"`
-		Normal       *config.Amount  `json:"normal"`
-		Gaming       *config.Amount  `json:"gaming"`
-		ReuseMinutes *int            `json:"reuse_minutes"`
-		Enable       string          `json:"enable"`
-		Disable      string          `json:"disable"`
+		CPU          *float64       `json:"cpu"`
+		RAMGB        *float64       `json:"ram_gb"`
+		MinFreeRAMGB *float64       `json:"min_free_ram_gb"`
+		Paused       *bool          `json:"paused"`
+		AllProjects  *bool          `json:"all_projects"`
+		Mode         *string        `json:"mode"`
+		Away         *config.Amount `json:"away"`
+		AwayMinutes  *int           `json:"away_minutes"`
+		DetectGames  *bool          `json:"detect_games"`
+		NotGame      string         `json:"not_game"`
+		IsGame       string         `json:"is_game"`
+		Normal       *config.Amount `json:"normal"`
+		Gaming       *config.Amount `json:"gaming"`
+		ReuseMinutes *int           `json:"reuse_minutes"`
+		Enable       string         `json:"enable"`
+		Disable      string         `json:"disable"`
 	}
 	if err := body(r, &q); err != nil {
 		reply(w, nil, err)
@@ -242,7 +234,6 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	old := s.cfg
-	s.cfg.Programs = append([]config.Program{}, old.Programs...)
 	// CPU and RAM change whichever budget is in force right now.
 	cpu, ram, free := &s.cfg.CPU, &s.cfg.RAMGB, &s.cfg.MinFreeRAMGB
 	switch s.budget.Kind {
@@ -252,12 +243,6 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		cpu, ram, free = &s.cfg.Away.CPU, &s.cfg.Away.RAMGB, &s.cfg.Away.MinFreeRAMGB
 	case "manual":
 		cpu, ram, free = &s.cfg.Manual.CPU, &s.cfg.Manual.RAMGB, &s.cfg.Manual.MinFreeRAMGB
-	case "program":
-		for i := range s.cfg.Programs {
-			if config.SameProgram(s.cfg.Programs[i].Name, s.budget.Name) {
-				cpu, ram = &s.cfg.Programs[i].CPU, &s.cfg.Programs[i].RAMGB
-			}
-		}
 	}
 	if q.CPU != nil {
 		*cpu = min(*q.CPU, float64(runtime.NumCPU()))
@@ -279,11 +264,18 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	if q.Normal != nil {
 		s.cfg.CPU, s.cfg.RAMGB, s.cfg.MinFreeRAMGB = min(q.Normal.CPU, float64(runtime.NumCPU())), q.Normal.RAMGB, q.Normal.MinFreeRAMGB
 	}
+	same := func(n string) func(string) bool { return func(g string) bool { return config.SameProgram(g, n) } }
 	if n := strings.TrimSpace(q.NotGame); n != "" {
-		s.cfg.NotGames = append(slices.Clone(s.cfg.NotGames), n)
+		s.cfg.Games = slices.DeleteFunc(slices.Clone(old.Games), same(n))
+		if _, ok := s.games[strings.TrimSuffix(strings.ToLower(n), ".exe")]; ok && !slices.ContainsFunc(old.NotGames, same(n)) {
+			s.cfg.NotGames = append(slices.Clone(old.NotGames), n)
+		}
 	}
 	if n := strings.TrimSpace(q.IsGame); n != "" {
-		s.cfg.NotGames = slices.DeleteFunc(slices.Clone(s.cfg.NotGames), func(g string) bool { return config.SameProgram(g, n) })
+		s.cfg.NotGames = slices.DeleteFunc(slices.Clone(old.NotGames), same(n))
+		if _, ok := s.games[strings.TrimSuffix(strings.ToLower(n), ".exe")]; !ok && !slices.ContainsFunc(old.Games, same(n)) {
+			s.cfg.Games = append(slices.Clone(old.Games), n)
+		}
 	}
 	if q.AwayMinutes != nil {
 		s.cfg.AwayMinutes = *q.AwayMinutes
@@ -293,35 +285,6 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	if q.ReuseMinutes != nil {
 		s.cfg.ReuseMinutes = *q.ReuseMinutes
-	}
-	if q.Program != nil || q.DropProgram != "" {
-		name := q.DropProgram
-		if q.Program != nil {
-			name = strings.TrimSpace(q.Program.Name)
-		}
-		keep, at := []config.Program{}, -1
-		for _, p := range s.cfg.Programs {
-			if config.SameProgram(p.Name, name) {
-				at = len(keep)
-				continue
-			}
-			keep = append(keep, p)
-		}
-		if q.Program != nil {
-			p := *q.Program
-			p.Name = name
-			if p.RAMGB == 0 {
-				p.RAMGB = s.cfg.Gaming.RAMGB
-			}
-			if at < 0 {
-				at = len(keep)
-			}
-			keep = slices.Insert(keep, at, p)
-		} else if at < 0 {
-			reply(w, nil, fmt.Errorf("%s isn't on the list", name))
-			return
-		}
-		s.cfg.Programs = keep
 	}
 	if q.MinFreeRAMGB != nil {
 		*free = *q.MinFreeRAMGB

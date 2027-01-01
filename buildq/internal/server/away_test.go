@@ -19,7 +19,6 @@ func TestBudgetFollowsWhetherSomebodyIsHere(t *testing.T) {
 	var here proc.Presence
 	s.present = func() proc.Presence { return here }
 	s.playing = nil // somebody may be playing on this PC
-	s.cfg.Programs = nil
 	want := func(kind string) {
 		t.Helper()
 		if s.applyCaps(); s.budget.Kind != kind {
@@ -54,6 +53,7 @@ func TestGamesAreNoticed(t *testing.T) {
 	}
 	here := proc.Presence{Idle: time.Minute}
 	s.present = func() proc.Presence { return here }
+	s.games = map[string]string{"valheim": "valheim", "wow": "Wow"}
 	s.playing = map[int]string{7: "valheim", 9: "Wow"}
 	want := func(kind, name string) {
 		t.Helper()
@@ -91,6 +91,15 @@ func TestGamesAreNoticed(t *testing.T) {
 	want("gaming", "valheim")
 	set(`{"detect_games": false}`)
 	want("normal", "Normal")
+	// Something Windows doesn't know.
+	set(`{"is_game": "render.exe"}`)
+	s.playing[11] = "render"
+	want("gaming", "render")
+	set(`{"not_game": "render"}`)
+	want("normal", "Normal")
+	if c := s.cfg; len(c.Games) != 0 || len(c.NotGames) != 1 {
+		t.Errorf("got %v and %v", c.Games, c.NotGames)
+	}
 	set(`{"normal": {"cpu": 1, "ram_gb": 3, "min_free_ram_gb": 2}, "gaming": {"cpu": 0, "ram_gb": 4, "min_free_ram_gb": 5}}`)
 	if c := s.cfg; c.CPU != 1 || c.RAMGB != 3 || c.MinFreeRAMGB != 2 || c.Gaming != (config.Amount{RAMGB: 4, MinFreeRAMGB: 5}) {
 		t.Errorf("got %+v", c)
