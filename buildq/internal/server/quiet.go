@@ -58,7 +58,7 @@ func others(a, b point) float64 {
 func (s *Server) quietLimits(lim *sched.Limits, now time.Time) {
 	lim.Settled = !s.quiet.calm.IsZero() && now.Sub(s.quiet.calm) >= settleTime
 	if runtime.GOOS == "windows" && s.cfg.AwayMinutes > 0 && !s.away {
-		lim.Quiet = "measures performance, so it waits until you are away. To run it now, bump it"
+		lim.Quiet = "measures performance, so it waits until you are away. \"Run next\" on the page or `buildq bump` starts it sooner"
 		return
 	}
 	if now.Before(s.quiet.rest) {
