@@ -1396,7 +1396,9 @@ func TestPauseForAWhile(t *testing.T) {
 	}
 	c := e.build("", "1", "1", "0", "1", "0")
 	c.Start()
-	e.until("the reason", func(s server.State) bool { return len(s.Active) == 1 && strings.Contains(s.Active[0].Why, "paused until") })
+	e.until("the reason", func(s server.State) bool {
+		return len(s.Active) == 1 && strings.Contains(s.Active[0].Why, "paused until")
+	})
 	// Its end comes while nobody looks.
 	cfg, _ := config.Load(config.Default(16))
 	cfg.PausedUntil = time.Now().Add(-time.Second)
