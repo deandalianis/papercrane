@@ -27,12 +27,12 @@
 
 ## Tasks
 
-- [ ] **1. State.** `begin(chats, parts, driver) -> run`, `stopped(chat, where, item)`,
+- [x] **1. State.** `begin(chats, parts, driver) -> run`, `stopped(chat, where, item)`,
   `resume_projects()`, `next_chats(count)`, `mark(chat, state)`, `finish()`.
   Tests: `tests/test_update_flow.py`, with two real repositories.
-- [ ] **2. Versions and notice.** `check(force)`, `answer(choice)`, `offer_text(cwd)`.
+- [x] **2. Versions and notice.** `check(force)`, `answer(choice)`, `offer_text(cwd)`.
   Tests: a local Git repository as the marketplace.
-- [ ] **3. Install.** `install_buildq(source)`, `install_plugin()`, each with a check and a way
+- [x] **3. Install.** `install_buildq(source)`, `install_plugin()`, each with a check and a way
   back. Tests: fake programs.
-- [ ] **4. Restart check.** `app_instance()`, `restarted()`.
-- [ ] **5. Skill, `pause-work`, rules, README, version 0.8.0.** `tests/test_skills.py` passes.
+- [x] **4. Restart check.** `app_instance()`, `restarted()`.
+- [x] **5. Skill, `pause-work`, rules, README, version 0.8.0.** `tests/test_skills.py` passes.

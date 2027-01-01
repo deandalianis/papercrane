@@ -23,7 +23,8 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `finish-item` skill | Moves the item to Done, removes the worktree, hands over the session. |
 | `archive-session` skill | Checks a finished session, archives it and removes what it left. |
 | `coordinate-items` skill | Runs several items at once, each in its own session; reads their statuses, archives finished ones at once, sweeps for leftovers and, when told to keep going, keeps starting ready items. |
-| `pause-work` skill | Pauses the whole project or one item at a safe point and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/dean-agent-workflow/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
+| `pause-work` skill | Pauses the whole project or one item at a safe point, or lets running items finish and starts nothing new, and resumes it later, in an item's session or a coordinator's chat. The pause is kept in `.git/dean-agent-workflow/pause.json` (shared by all worktrees, never committed) by `hooks/pause_state.py`. |
+| `update-workflow` skill | Asks before a new version of the plugin or buildq is installed, pauses the running chats in all projects, installs it, and resumes them, also after a restart of the Claude app. Its state is kept by `hooks/update_flow.py`. |
 | `plan-in-plane` skill | Writes work items, headings, epics and cycles in one style, each item rated easy, medium or hard. |
 | `delegate-to-strata` skill | When the project turns it on, sends coding pieces of an item to the local Strata model through `hooks/strata_run.py`; Claude keeps the item, checks the result and reviews it. |
 | `strata-skills/` | Not part of the plugin: skills and rules for everyday chatting with Strata in its own app (explain, rewrite, web search, deep research and more). See its README. |
@@ -31,7 +32,7 @@ A Claude Code plugin for working on a project with several AI agents at once:
 | `model-and-effort.md` | Maps an item's difficulty to the model and effort its session, reviewer and helpers run on. |
 | `adopt-workflow` skill | Sets up a project for the workflow. |
 | SessionStart hook | Shows the core rules at the start of every session in a project that uses the workflow. |
-| UserPromptSubmit hooks | When a newer version is installed while a session runs, tell that session once to re-read the skills from the new folder; while work is paused, remind every session in the project with each message. |
+| UserPromptSubmit hooks | When a newer version is installed while a session runs, tell that session once to re-read the skills from the new folder; while work is paused, remind every session in the project with each message; when a new version can be installed, have one chat ask about it. |
 | PreToolUse hook | Refuses `git stash`, forced or mirror pushes, deleting or overwriting `main` or the integration branch, any push to `main` when the integration branch is another, force-deleting any branch but an item branch, `git worktree add` for paused work, discarding changes in the repository folder (`reset --hard`, `clean -f`, `checkout`/`restore` of paths), git aliases set on the command line, and commits whose subject lacks `[KEY-<number>]`. It also looks inside `bash -c`, `cmd /c` and `powershell -Command`, and guards the Bash, PowerShell and terminal tools. |
 
 The hooks do nothing in a project that has not switched the workflow on.
@@ -58,11 +59,16 @@ Or add this to `~/.claude/settings.json`:
 "extraKnownMarketplaces": {
   "dean-agent-workflow": {
     "source": { "source": "github", "repo": "deandalianis/dean-agent-workflow" },
-    "autoUpdate": true
+    "autoUpdate": false
   }
 },
 "enabledPlugins": { "dean-agent-workflow@dean-agent-workflow": true }
 ```
+
+Keep `autoUpdate` off: otherwise the app installs new versions while chats are working. The
+plugin looks for new versions of itself and of buildq on `main` every six hours and asks
+what to do ([design](docs/superpowers/specs/2027-01-01-update-flow-design.md)). Building
+buildq needs Go.
 
 Edit the plugin in a clone of its own, not in the installed copy, and push to `main`.
 

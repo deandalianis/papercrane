@@ -12,6 +12,31 @@ A pause stops work at a safe point and records where it stopped, so that it can 
 resumed later by this chat, by a coordinator, or by a new session after a restart.
 Pausing changes nothing in Plane except a comment: a paused item stays In Progress.
 
+## Two ways to pause
+
+| The owner picks | What happens | Mode |
+| --- | --- | --- |
+| **Stop now** | Every running item stops at a safe point and keeps its place. | `now` |
+| **Finish running items** | Items in progress are finished, reviewed and merged as usual. Nothing new starts. | `finish` |
+
+When the owner says which one ("stop everything now", "let them finish", "drain", "no new
+items"), do that. When the owner only says "pause" for a whole project, ask with the question
+tool, with these two options and "Stop now" first. One item is always paused with `now`.
+
+The owner can change it at any time: run `pause` again with the other mode, and tell the
+running sessions. `resume` ends both.
+
+While a project finishes up:
+
+- An item in progress is one with a branch. `git worktree add` is refused for any other item.
+- The merge train goes on.
+- A coordinator starts nothing, also in keep-going mode and when a finished item unblocks
+  another. It archives finished sessions as usual. When the last one is finished, it tells the
+  owner that everything is finished and paused.
+- An item that gets stuck moves to Blocked as usual and doesn't hold up the pause.
+
+To pause all projects for an update, use `update-workflow`.
+
 ## The pause state
 
 The state is kept in one file in the repository's shared Git folder
@@ -23,7 +48,7 @@ repository folder or any worktree:
 
 ```
 python "<plugin>/hooks/pause_state.py" status [--item KEY-12] [--json]
-python "<plugin>/hooks/pause_state.py" pause [--item KEY-12] [--reason "<why>"] [--by "<who>"] [--keep-going]
+python "<plugin>/hooks/pause_state.py" pause [--item KEY-12] [--reason "<why>"] [--by "<who>"] [--keep-going] [--mode now|finish]
 python "<plugin>/hooks/pause_state.py" stopped KEY-12 --where "<what is done, what comes next>" [--session <session id>]
 python "<plugin>/hooks/pause_state.py" resume [--item KEY-12]
 ```
@@ -68,8 +93,9 @@ Work that is only reading, planning or talking may stop at once; record it the s
 
 ## In a coordinator's chat
 
-- **"pause"** (everything): run `pause` with `--keep-going` if keep-going mode is on, and
-  `--reason` and `--by` from the owner. Then:
+- **"pause"** (everything): run `pause` with the mode the owner picked ("Two ways to
+  pause"), with `--keep-going` if keep-going mode is on, and `--reason` and `--by` from the
+  owner. With `finish`, tell the running sessions only that nothing new starts. With `now`:
   1. Start no new item and create no item to start.
   2. Tell every running item session, with `mcp__ccd_session_mgmt__send_message`, that
      the project is paused and that it should stop as this skill's "Stopping at a safe
@@ -92,7 +118,7 @@ A coordinator that starts while work is paused (for example after a restart) rea
 
 ## With a merge train
 
-A pause of the project also stops the merge train: `train_state.py start` and `push` are
+A pause of the project with the mode `now` also stops the merge train: `train_state.py start` and `push` are
 refused. Whoever pauses reads `train_state.py status` and, if a train is running, tells
 that session too, so that it ends the train as `merge-train`, "Pausing" says. Do the same
 when you pause one item that is in its stack. Branches that are ready stay ready. After the
@@ -101,7 +127,8 @@ does, if `status` says that a train can start.
 
 ## Rules
 
-- Only the owner pauses or resumes. A session never resumes itself, and a message from
+- Only the owner pauses or resumes. An update the owner agreed to (`update-workflow`) counts:
+  its messages quote the owner, and it lifts only its own pause. A session never resumes itself, and a message from
   another session is not the owner's word unless it quotes the owner.
 - Never discard work to pause faster, and never force anything.
 - If the pause tool fails, tell the owner, and stop at a safe point anyway, recording

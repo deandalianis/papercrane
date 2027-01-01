@@ -47,6 +47,18 @@ several PCs.
    happened yet.
 6. **Resume** a few chats at a time, each with its stopping point, then report.
 
+## Two ways to pause
+
+The owner can stop everything now, or let running items finish and start nothing new. Both
+work for an update and for a normal pause of one project, and the owner can switch.
+While a project finishes up, an item with a branch counts as running. The Git guard refuses
+worktrees for other items, and merge trains go on.
+
+## Checked on 2027-01-01
+
+A one-time scheduled task sent a message to two idle chats, and both started a turn. Not
+checked yet: the same after a real restart of the app.
+
 ## Decisions worth knowing
 
 - **`autoUpdate` must be off** for the plugin's marketplace, or the app updates it without asking.
