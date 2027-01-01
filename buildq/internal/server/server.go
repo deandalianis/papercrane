@@ -52,6 +52,7 @@ type Submit struct {
 	Quiet     bool              `json:"quiet,omitempty"` // it measures performance
 	Session   string            `json:"session,omitempty"`
 	Agent     string            `json:"agent,omitempty"`
+	Chat      string            `json:"chat,omitempty"` // the transcript of the chat
 	ShareKey  string            `json:"share_key,omitempty"`
 	ReuseKey  string            `json:"reuse_key,omitempty"` // everything but the code; empty if a pass can't be reused
 	CheckKey  string            `json:"check_key,omitempty"` // names a check to watch for flakiness, without the code
@@ -74,6 +75,7 @@ type Job struct {
 	Cwd       string    `json:"cwd"`
 	Session   string    `json:"session,omitempty"`
 	Agent     string    `json:"agent,omitempty"`
+	Chat      string    `json:"chat,omitempty"` // the title of the chat that started it
 	State     string    `json:"state"`
 	Exit      int       `json:"exit"`
 	Note      string    `json:"note,omitempty"`
@@ -94,6 +96,7 @@ type Job struct {
 	StartsIn  int       `json:"starts_in,omitempty"` // rough seconds, 0 if nobody can tell
 	EndsIn    int       `json:"ends_in,omitempty"`   // the same for a running job
 	Waiters   int       `json:"waiters"`
+	Hint      string    `json:"hint,omitempty"` // what is odd about it while it runs
 	Docker    bool      `json:"docker,omitempty"`
 	Quiet     bool      `json:"quiet,omitempty"`     // it measures performance and runs alone
 	Noise     string    `json:"noise,omitempty"`     // how quiet the PC was during it
@@ -114,6 +117,8 @@ type Job struct {
 	heard      hearing
 	cpuTime    time.Duration
 	sampled    time.Time
+	busyAt     time.Time // when it last used CPU or printed something
+	logged     int64
 	recent     recent
 	squeezed   time.Duration // time in which it may have got less CPU than it asked for
 	slow       time.Duration // time spent in quiet mode
@@ -476,6 +481,7 @@ func (s *Server) Add(r Submit) (id int, joined bool, err error) {
 		return 0, false, errors.New("a job needs a command and a full folder path")
 	}
 	p := config.FindProject(r.Cwd)
+	chat := chatTitle(r.Chat)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.Command == "" {
@@ -505,7 +511,7 @@ func (s *Server) Add(r Submit) (id int, joined bool, err error) {
 		r.RAMGB = 2
 	}
 	j := &Job{ID: s.nextID, Command: r.Command, Title: r.Title, Item: config.Item(p), Rule: r.Rule, Project: p.Name, Main: p.Main, Dir: p.Worktree, Cwd: r.Cwd,
-		Session: r.Session, Agent: r.Agent, State: Queued, Shell: r.Shell, Quiet: r.Quiet, CPU: r.CPU, RAMGB: r.RAMGB,
+		Session: r.Session, Agent: r.Agent, Chat: chat, State: Queued, Shell: r.Shell, Quiet: r.Quiet, CPU: r.CPU, RAMGB: r.RAMGB,
 		Queued: time.Now(), lastSeen: time.Now(), req: r}
 	if r.First {
 		j.Priority = 1
@@ -556,6 +562,7 @@ func (s *Server) sample() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reload(false)
+	s.unpause(time.Now())
 	if d := sys.Total - s.sys.Total; sys.Total > s.sys.Total {
 		s.busy = float64(sys.Busy-s.sys.Busy) / float64(d)
 	}
@@ -596,6 +603,10 @@ func (s *Server) sample() {
 			j.vmCPU += time.Duration(j.vmCores * float64(gap))
 		}
 		s.measure(j, now)
+		size := logSize(j.ID)
+		if j.NowCPU >= idleCores || size != j.logged || j.busyAt.IsZero() {
+			j.busyAt, j.logged = now, size
+		}
 		if j.Quiet {
 			s.listen(j, now, false)
 		}
@@ -605,7 +616,7 @@ func (s *Server) sample() {
 		}
 		if l := time.Duration(limit) * time.Minute; l > 0 && now.Sub(j.Started)-j.slow > l {
 			s.cancel(j, fmt.Sprintf("it ran longer than the %d minute limit", limit))
-		} else if logSize(j.ID) > s.cfg.MaxLogMB<<20 {
+		} else if size > s.cfg.MaxLogMB<<20 {
 			s.cancel(j, fmt.Sprintf("its log grew past %d MB", s.cfg.MaxLogMB))
 		}
 	}
@@ -647,6 +658,9 @@ func (s *Server) view() (lim sched.Limits, running, queued []sched.Job) {
 	}
 	if s.cfg.Paused {
 		lim.Paused = "queue is paused"
+		if t := s.cfg.PausedUntil; !t.IsZero() {
+			lim.Paused += " until " + t.Local().Format("15:04")
+		}
 	}
 	s.quietLimits(&lim, time.Now())
 	return lim, running, queued

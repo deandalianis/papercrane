@@ -48,7 +48,9 @@ shortcut in the Startup folder, so Task Manager lists it too, under Startup apps
 | See the queue | `buildq ui` or `buildq status` |
 | Set the overall limit | `buildq budget --cpu 10 --ram 32 --free 6` |
 | Fix the budget yourself | `buildq mode manual`, then `buildq mode auto` |
-| Stop new builds for now | `buildq pause`, then `buildq resume` |
+| Stop new builds for an hour | `buildq pause 1h` |
+| Stop them until you say so | `buildq pause`, then `buildq resume` |
+| Find out what is wrong | `buildq doctor` |
 | Run a job next, or stop it | `buildq bump 12`, `buildq cancel 12` |
 | Queue something yourself | `buildq run -- gradlew build` |
 | See how a command is treated | `buildq check "npm run build"` |
@@ -77,13 +79,18 @@ with a rough estimate of when a job starts if past runs allow one.
 - Waiting jobs are listed in the order buildq considers them, with a rough estimate when
   there is one. A small job may pass one that doesn't fit yet. You can group
   waiting and running jobs by project. A reason that most of them share is shown once, on top.
-- Finished jobs can be searched by project, item, title and command, and filtered by result
+- Every job names the chat that started it. One that used no CPU and printed nothing for 5
+  minutes, or runs much longer than it used to, gets a hint. Nothing is stopped for that.
+- **Pause** stops new builds for a while or until you resume. Running ones carry on.
+- The log of a failed job opens at its first error, with its failed tests on top. Next and
+  Previous go through the errors, or through what you search for.
+- Finished jobs can be searched by project, item, title, chat and command, and filtered by result
   and project. "Failed" also finds failures that a pipe hid and passes that name failed
   tests. All of this covers only the
   latest 100 finished jobs.
 - The chart and sliders at the top change the budget that applies right now, and
   Undo takes that back. Point at a block in the chart to see which job it is. The budgets for
-  auto mode, games, projects, starting with Windows and repeated checks are under Settings.
+  auto mode, games, projects, starting with Windows, notifications and repeated checks are under Settings.
 - If the service stops, the page turns grey and says when it last had news.
 
 ## Auto and manual mode

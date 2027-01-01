@@ -53,6 +53,21 @@ func UserSettings() string {
 	return filepath.Join(h, ".claude", "settings.json")
 }
 
+// Chat returns the session this command runs in and its transcript, if Claude Code
+// started it.
+func Chat() (session, transcript string) {
+	session = os.Getenv("CLAUDE_CODE_SESSION_ID")
+	if !sessionID.MatchString(session) {
+		return "", ""
+	}
+	if found, _ := filepath.Glob(filepath.Join(filepath.Dir(UserSettings()), "projects", "*", session+".jsonl")); len(found) > 0 {
+		transcript = found[0]
+	}
+	return session, transcript
+}
+
+var sessionID = regexp.MustCompile(`^[\w-]+$`)
+
 func gather(dirs, extra []string) permissions {
 	var all permissions
 	managedOnly := false

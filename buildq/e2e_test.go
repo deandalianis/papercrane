@@ -1352,3 +1352,93 @@ func TestQuietRunHasThePCToItself(t *testing.T) {
 		t.Errorf("no word on how quiet it was:\n%s", out.String())
 	}
 }
+
+func TestDoctorSaysWhatIsMissing(t *testing.T) {
+	e := setup(t, nil)
+	out, err := e.cmd("", "doctor").CombinedOutput()
+	if err == nil || strings.Count(string(out), "FIX") != 3 || !strings.Contains(string(out), "3 to fix") {
+		t.Fatalf("not installed, no hook and no project should be found: %v\n%s", err, out)
+	}
+	e.must("install")
+	e.must("enable", "--all")
+	e.must("pause", "90")
+	if out := e.must("doctor"); strings.Contains(out, "FIX") || !strings.Contains(out, "paused until") {
+		t.Fatalf("got %s", out)
+	}
+	p := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "settings.json")
+	b, _ := os.ReadFile(p)
+	os.WriteFile(p, []byte(strings.Replace(string(b), "{", `{"disableAllHooks": true,`, 1)), 0o600)
+	if out, err := e.cmd("", "doctor").CombinedOutput(); err == nil || !strings.Contains(string(out), "all hooks turned off") {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+}
+
+func TestPauseForAWhile(t *testing.T) {
+	e := setup(t, nil)
+	for _, bad := range []string{"soon", "0", "-5", "25h"} {
+		if e.cmd("", "pause", bad).Run() == nil {
+			t.Error("accepted", bad)
+		}
+	}
+	if e.state().Config.Paused {
+		t.Fatal("a wrong time paused the queue")
+	}
+	if out := e.must("pause", "1h30m"); !strings.Contains(out, "Paused until ") {
+		t.Fatal(out)
+	}
+	if left := time.Until(e.state().Config.PausedUntil); left < 89*time.Minute || left > 90*time.Minute {
+		t.Fatal("paused for", left)
+	}
+	// An update keeps the time.
+	e.must("install")
+	if c := e.state().Config; !c.Paused || time.Until(c.PausedUntil) < 85*time.Minute || time.Until(c.PausedUntil) > 91*time.Minute {
+		t.Fatalf("after an update: %v %v", c.Paused, c.PausedUntil)
+	}
+	c := e.build("", "1", "1", "0", "1", "0")
+	c.Start()
+	e.until("the reason", func(s server.State) bool { return len(s.Active) == 1 && strings.Contains(s.Active[0].Why, "paused until") })
+	// Its end comes while nobody looks.
+	cfg, _ := config.Load(config.Default(16))
+	cfg.PausedUntil = time.Now().Add(-time.Second)
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	e.must("pause", "1h")
+	e.must("pause")
+	if c := e.state().Config; !c.Paused || !c.PausedUntil.IsZero() {
+		t.Fatal("a pause without a time still ends by itself")
+	}
+}
+
+func TestJobsNameTheirChat(t *testing.T) {
+	s := newShell(t)
+	chat := filepath.Join(t.TempDir(), "s1.jsonl")
+	os.WriteFile(chat, []byte(`{"type":"custom-title","customTitle":"Coupons","sessionId":"s1"}`+"\n"), 0o600)
+	s.write("log.txt", "fine\n")
+	h := hook1(t, s.env, map[string]any{"tool_name": "Bash", "cwd": s.dir, "session_id": "s1", "transcript_path": chat,
+		"tool_input": map[string]any{"command": tool + "make log.txt 0"}})
+	if h == nil {
+		t.Fatal("not queued")
+	}
+	s.raw(h["updatedInput"].(map[string]any)["command"].(string))
+	if h := s.state().History; len(h) == 0 || h[0].Chat != "Coupons" {
+		t.Fatalf("got %+v", h)
+	}
+	// A chat can also queue something itself.
+	dir := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "x")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "s2.jsonl"), []byte(`{"type":"ai-title","aiTitle":"Prices"}`+"\n"), 0o600)
+	for id, want := range map[string]string{"s2": "Prices", "": ""} {
+		c := s.build("", "1", "1", "0", "1", "0")
+		c.Env = append(c.Env, "CLAUDE_CODE_SESSION_ID="+id)
+		if o, err := c.CombinedOutput(); err != nil {
+			t.Fatal(err, string(o))
+		}
+		if h := s.state().History[0]; h.Chat != want || h.Session != id {
+			t.Fatalf("got %q from session %q, want %q", h.Chat, h.Session, want)
+		}
+	}
+}

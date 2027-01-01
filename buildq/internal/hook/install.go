@@ -98,6 +98,35 @@ func ours(entry json.RawMessage) bool {
 	return strings.Contains(strings.ToLower(h.Command), "buildq") && len(h.Args) == 1 && h.Args[0] == "hook"
 }
 
+// Installed returns the program that the hook in a settings file starts, or "",
+// and whether all hooks are turned off there.
+func Installed(path string) (exe string, off bool, err error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	var s struct {
+		Off   bool `json:"disableAllHooks"`
+		Hooks struct {
+			PreToolUse []json.RawMessage
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(string(b), "\ufeff")), &s); err != nil {
+		return "", false, err
+	}
+	for _, e := range s.Hooks.PreToolUse {
+		if ours(e) {
+			var h struct{ Hooks []struct{ Command string } }
+			json.Unmarshal(e, &h)
+			exe = h.Hooks[0].Command
+		}
+	}
+	return exe, s.Off, nil
+}
+
 // Edit adds the hook to a Claude Code settings file, or removes it when exe is
 // empty. It keeps a backup next to the file and returns its path.
 func Edit(path, exe string) (backup string, err error) {

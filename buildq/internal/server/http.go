@@ -28,7 +28,7 @@ import (
 var page []byte
 
 // Version is shown by the command line and the status page.
-const Version = "1.5.1"
+const Version = "1.6.0"
 
 // Event is one line of a job's output stream.
 type Event struct {
@@ -155,6 +155,14 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/programs", s.guard(false, func(w http.ResponseWriter, r *http.Request) { reply(w, openPrograms(), nil) }))
 	m.HandleFunc("GET /api/jobs/{id}/stream", s.guard(true, s.stream))
 	m.HandleFunc("GET /api/jobs/{id}/log", s.guard(false, s.log))
+	m.HandleFunc("GET /api/jobs/{id}/tests", s.guard(false, func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		names, sure := failedTests(id, false)
+		if !sure || names == nil {
+			names = []string{}
+		}
+		reply(w, names, nil)
+	}))
 	m.HandleFunc("POST /api/jobs/{id}/{action}", s.guard(false, s.action))
 	m.HandleFunc("GET /api/state", s.guard(false, func(w http.ResponseWriter, r *http.Request) { reply(w, s.State(), nil) }))
 	m.HandleFunc("POST /api/settings", s.guard(false, s.settings))
@@ -204,7 +212,7 @@ func (s *Server) State() State {
 	in := s.startsIn()
 	for _, j := range s.sorted() {
 		v := *j
-		v.StartsIn, v.EndsIn = in[j.ID], s.endsIn(j)
+		v.StartsIn, v.EndsIn, v.Hint = in[j.ID], s.endsIn(j), s.hint(j, time.Now())
 		st.Active = append(st.Active, v)
 	}
 	for i := len(s.history) - 1; i >= 0 && len(st.History) < 100; i-- {
@@ -219,6 +227,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		RAMGB        *float64       `json:"ram_gb"`
 		MinFreeRAMGB *float64       `json:"min_free_ram_gb"`
 		Paused       *bool          `json:"paused"`
+		PauseMinutes int            `json:"pause_minutes"` // 0 pauses until somebody resumes
 		AllProjects  *bool          `json:"all_projects"`
 		Mode         *string        `json:"mode"`
 		Away         *config.Amount `json:"away"`
@@ -302,7 +311,15 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		*free = *q.MinFreeRAMGB
 	}
 	if q.Paused != nil {
-		s.cfg.Paused = *q.Paused
+		s.cfg.Paused, s.cfg.PausedUntil = *q.Paused, time.Time{}
+		if q.PauseMinutes < 0 || q.PauseMinutes > 24*60 {
+			s.cfg = old
+			reply(w, nil, errors.New("a pause takes at most 24 hours; without a time it lasts until you resume"))
+			return
+		}
+		if *q.Paused && q.PauseMinutes > 0 {
+			s.cfg.PausedUntil = time.Now().Add(time.Duration(q.PauseMinutes) * time.Minute).Truncate(time.Second)
+		}
 	}
 	if q.AllProjects != nil {
 		s.cfg.AllProjects = *q.AllProjects
@@ -383,12 +400,16 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) log(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.Atoi(r.PathValue("id"))
-	b, err := Everything(id, 512<<10)
+	const most = 512 << 10
+	b, err := Everything(id, most)
 	if err != nil {
 		http.Error(w, "This job has no log.", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if logSize(id) > most {
+		w.Header().Set("X-Log-Cut", "1") // the page says that the start is missing
+	}
 	w.Write(b)
 }
 

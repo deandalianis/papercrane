@@ -27,6 +27,7 @@ type input struct {
 	Cwd     string         `json:"cwd"`
 	Session string         `json:"session_id"`
 	Agent   string         `json:"agent_type"`
+	Chat    string         `json:"transcript_path"`
 }
 
 type output struct {
@@ -124,7 +125,7 @@ func Handle(in io.Reader, out io.Writer, connect func() error) {
 	t := client.Ticket{Command: r.Rest, Shell: shell, Rule: r.Rule, CPU: r.CPU, RAMGB: r.RAMGB, Env: r.Env, Share: r.Share,
 		Limit: r.Limit, First: first, Quiet: r.Quiet,
 		Reuse:      r.Reuse && !fresh && cfg.ReuseMinutes > 0,
-		HoldSecond: holdSeconds, Session: ev.Session, Agent: ev.Agent, Title: r.Title, Check: r.Check, Taps: r.Taps, Piped: r.Piped, Early: r.Early}
+		HoldSecond: holdSeconds, Session: ev.Session, Agent: ev.Agent, Chat: ev.Chat, Title: r.Title, Check: r.Check, Taps: r.Taps, Piped: r.Piped, Early: r.Early}
 	if bg, _ := ev.Input["run_in_background"].(bool); bg {
 		t.HoldSecond = 0
 	} else {

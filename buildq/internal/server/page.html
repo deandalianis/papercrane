@@ -23,6 +23,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 v
 main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 64px; }
 nav { display: flex; gap: 4px; } nav a { color: var(--ink); padding: 3px 12px; text-decoration: none; border-bottom: 3px solid transparent; } nav a:hover { border-color: var(--line); } nav a[aria-current] { border-color: var(--frame); font-weight: 600; }
 header { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
+@media (min-width: 801px) and (min-height: 600px) { header { position: sticky; top: 0; z-index: 7; margin: -12px 0 4px; padding: 12px 0; background: var(--ground); } }
+.menu { position: relative; } .menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 8; display: grid; min-width: 170px; padding: 6px; background: var(--sheet); border: 1px solid var(--soft); border-radius: 3px; } .menu > div[hidden] { display: none; } .menu > div button { border: 0; padding: 7px 10px; text-align: left; }
 h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
 h1 { font-size: 30px; }
 h2 { font-size: 20px; margin: 36px 0 8px; }
@@ -56,7 +58,7 @@ h3 { font: 600 17px/1.3 var(--head); margin: 16px 0 6px; } h3 small { color: var
 .job > i { align-self: stretch; margin: -9px 0; }
 .job .id { font: 600 18px var(--head); font-variant-numeric: tabular-nums; text-align: right; }
 .job .cmd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.job small { color: var(--soft); font-size: 13.5px; display: block; }
+.job small { color: var(--soft); font-size: 13.5px; display: block; } .job small.hint { color: var(--bad); }
 .acts { display: flex; gap: 6px; grid-column: 5; } .acts [data-key=hold] { min-width: 82px; }
 .lead { color: var(--soft); margin: 0 0 10px; max-width: 70ch; }
 .line { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; margin: 10px 0; }
@@ -101,15 +103,27 @@ dialog::backdrop { background: rgb(10 25 32 / .6); }
 dialog form { display: flex; justify-content: space-between; gap: 16px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
 dialog[open] { display: flex; flex-direction: column; } dialog details { border-bottom: 1px solid var(--line); padding: 6px 18px; color: var(--soft); } dialog summary { cursor: pointer; }
 dialog#ask { width: min(460px, 94vw); height: fit-content; } #ask p, #ask .line { margin: 14px 18px; } #stop { border-color: var(--bad); color: var(--bad); } #stop:hover { background: var(--bad); color: var(--sheet); } #more { margin-top: 10px; }
-#logText { flex: 1; min-height: 0; } #logCommand { max-height: 30vh; color: var(--ink); padding: 8px 0; }
+#logAbout { padding: 10px 18px 4px; } #logAbout p { margin: 0 0 4px; overflow-wrap: anywhere; } #logAbout small { color: var(--soft); font-size: 14px; }
+#log .line { align-items: center; margin: 8px 18px; gap: 8px; } #find { width: min(260px, 60vw); } #findAt { color: var(--soft); font-size: 14px; margin-right: auto; } #log hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); }
+::highlight(hit) { background: color-mix(in srgb, var(--frame) 22%, transparent); } ::highlight(here) { background: var(--frame); color: var(--sheet); }
+#logText { flex: 1; min-height: 120px; } #logCommand { max-height: 30vh; color: var(--ink); padding: 8px 0; }
 pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 800px) { .yard { grid-template-columns: 1fr; } main { padding: 14px 12px 48px; } .totals { grid-template-columns: 1fr; padding: 14px 12px; } td.cmd { max-width: 150px; }
   .job { grid-template-columns: 8px 40px minmax(0, 1fr); } .job > i { grid-row: 1 / 4; } .load, .turn { grid-column: 3; margin-top: 4px; } .load { grid-template-columns: minmax(0, 90px) auto; justify-content: start; } .turn { width: auto; } .turn b { display: inline; margin-right: 8px; } .acts { grid-column: 3; margin-top: 6px; flex-wrap: wrap; } }
+/* On a phone every finished job is a card. */
+@media (max-width: 600px) {
+  .menu > div { right: auto; left: 0; }
+  #finished thead { display: none; } #finished table, #finished tbody { display: block; }
+  #finished tr { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: center; background: var(--sheet); margin-bottom: 3px; padding: 10px 12px; }
+  #finished td { border: 0; padding: 0; height: auto; max-width: none; } #finished td:empty { display: none; }
+  #finished td:nth-child(1) { font: 600 17px var(--head); } #finished td:nth-child(2) { color: var(--soft); flex: 1; } #finished td:nth-child(3) { order: 1; flex: 0 0 100%; }
+  #finished td.num, #finished td:nth-child(8) { order: 2; color: var(--soft); font-size: 13.5px; } #finished td.num::before { content: attr(data-head) " "; } #finished td:nth-child(8) { margin-left: auto; }
+}
 </style>
 </head>
 <body>
 <main>
-  <header><h1>buildq</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span></div><button id="pause">Pause</button></header>
+  <header><h1>buildq</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><div class="set"><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span></div><div class="menu"><button id="pause" type="button" aria-haspopup="true">Pause</button><div id="pauseMenu" hidden><button type="button" data-minutes="30">For 30 minutes</button><button type="button" data-minutes="60">For 1 hour</button><button type="button" data-minutes="120">For 2 hours</button><button type="button" data-minutes="0">Until I resume</button></div></div></header>
   <div id="problem" hidden></div>
   <div id="jobsPage">
   <section id="totals" class="totals" aria-label="Reserved and used by running jobs">
@@ -133,7 +147,7 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <div class="head"><h2>Waiting</h2><span class="help" id="orderHelp" data-about="the order">.</span><label class="tick"><input id="groupWaiting" type="checkbox"> Group by project</label></div><p id="common" class="lead" hidden></p><div id="waiting"></div>
   <div class="head"><h2>Finished</h2><span class="help" id="finishedHelp" data-about="finished jobs">.</span></div>
   <div class="line" role="search">
-    <label>Search finished jobs <input id="search" type="search" placeholder="Project, item, title or command" autocomplete="off" spellcheck="false"></label>
+    <label>Search finished jobs <input id="search" type="search" placeholder="Project, item, chat or command" aria-keyshortcuts="/" autocomplete="off" spellcheck="false"></label>
     <label>Result <select id="result"><option value="">All</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="stopped">Cancelled or lost</option></select></label>
     <label>Project <select id="project"><option value="">All</option></select></label>
   </div>
@@ -155,13 +169,16 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <div id="projects" class="wide"></div>
   <div id="startupBox" hidden><h2>Windows</h2>
   <div class="set"><label class="tick"><input id="startup" type="checkbox"> Start buildq when I sign in to Windows</label><span class="help" data-about="starting with Windows">Without this, buildq starts with the first build. With it, this page works right after you sign in.</span></div></div>
+  <div id="notifyBox" hidden><h2>Notifications</h2>
+  <div class="set"><label class="pick">Tell me about <select id="notify"><option value="">nothing</option><option value="mine">failed builds I start myself</option><option value="all">all failed builds</option></select></label><span class="help" data-about="notifications">Your browser shows them while this page is open, also in a tab in the background. Builds you start yourself are the ones that don't come from a chat. This choice counts for this browser only.</span></div></div>
   <h2>Repeated checks</h2>
   <div class="set"><label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label><span id="saved"></span></div>
   </div>
   <footer id="version"></footer>
 </main>
 <dialog id="ask" aria-labelledby="askTitle" aria-describedby="askText"><form method="dialog"><strong id="askTitle"></strong></form><p id="askText"></p><div class="line"><button id="keep" type="button">Keep it running</button><button id="stop" type="button">Cancel the job</button></div></dialog>
-<dialog id="log"><form method="dialog"><strong id="logTitle"></strong><button>Close</button></form><details><summary>Command</summary><pre id="logCommand" tabindex="0"></pre></details><pre id="logText" tabindex="0"></pre></dialog>
+<dialog id="log"><form method="dialog"><strong id="logTitle"></strong><button>Close</button></form><div id="logAbout"></div><details><summary>Command</summary><pre id="logCommand" tabindex="0"></pre></details>
+<div class="line" role="search"><input id="find" type="search" placeholder="Search this log" aria-label="Search this log" autocomplete="off" spellcheck="false"><button id="findBack" type="button">Previous</button><button id="findNext" type="button">Next</button><span id="findAt" role="status"></span><button id="copyLog" type="button">Copy log</button><button id="copyCommand" type="button">Copy command</button></div><hr><pre id="logText" tabindex="0"></pre></dialog>
 <script>
 'use strict';
 const $ = (id) => document.getElementById(id);
@@ -180,6 +197,8 @@ function sv(tag, attrs, text) {
   if (text !== undefined) e.textContent = text;
   return e;
 }
+// A chat is often named after its work item, which the job shows already.
+const chatName = (j) => !j.chat ? '' : j.item && j.chat.toLowerCase().startsWith(j.item.toLowerCase()) ? j.chat.slice(j.item.length).replace(/^[\s:–-]+/, '') || j.chat : j.chat;
 const jobName = (j) => (j.item ? j.item + ': ' : '') + (j.title || j.command);
 const n1 = (x) => (Math.round(x * 10) / 10).toString();
 function span(ms) {
@@ -409,7 +428,7 @@ function jobRow(j, shared, grouped) {
   }
   if (run) { const b = el('button', { textContent: 'Cancel' }); b.dataset.key = 'cancel'; b.onclick = () => askCancel(j); acts.append(b); } else add('Cancel', 'cancel');
   const row = el('div', { className: 'job' }, el('i', { style: { background: color(j.main) } }), el('div', { className: 'id', textContent: j.id }),
-    el('div', {}, el('div', { className: 'cmd', textContent: jobName(j), title: j.command + '\n' + j.cwd }), el('small', { textContent: detail })), run ? loadOf(j) : turn(j, (shared || '').startsWith(`job ${j.id} `)), acts);
+    el('div', {}, el('div', { className: 'cmd', textContent: jobName(j), title: j.command + '\n' + j.cwd }), el('small', { textContent: detail }), ...(j.chat ? [el('small', { textContent: 'Chat: ' + chatName(j) })] : []), ...(j.hint ? [el('small', { className: 'hint', textContent: j.hint })] : [])), run ? loadOf(j) : turn(j, (shared || '').startsWith(`job ${j.id} `)), acts);
   row.dataset.id = j.id;
   return row;
 }
@@ -490,6 +509,7 @@ for (const [id, draw] of [['groupRunning', drawRunning], ['groupWaiting', drawWa
   $(id).onchange = () => { localStorage.setItem(id, $(id).checked ? '1' : '0'); if (state) draw(); };
 }
 function table(heads, rows) {
+  for (const r of rows) [...r.cells].forEach((c, i) => { c.dataset.head = heads[i]; });
   return el('table', {}, el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', { textContent: h })))), el('tbody', {}, ...rows));
 }
 const cell = (t, c, full) => el('td', { textContent: t, className: c || '', title: full || (c === 'cmd' ? t : '') });
@@ -545,14 +565,14 @@ function drawFinished() {
   if (key === finishedKey || pressed('finished')) return;
   finishedKey = key;
   const jobs = state.history.filter((j) => {
-    const text = [j.project, jobName(j), j.command].join('\n').toLowerCase();
+    const text = [j.project, jobName(j), j.chat || '', j.command].join('\n').toLowerCase();
     return (!result || resultOf(j) === result) && (!project || j.main === project) && words.every((w) => text.includes(w));
   });
   const filtering = Boolean(result || project) || words.length > 0, shown = filtering || showAll ? jobs : jobs.slice(0, few);
   $('more').hidden = filtering || jobs.length <= few;
   $('more').textContent = showAll ? `Show only the latest ${few}` : `Show all ${jobs.length}`;
   const latest = all === 1 ? 'the only finished job' : `the latest ${all} finished jobs`;
-  explain('finishedHelp', `This list, its search and its filters cover ${all ? latest : 'the latest 100 finished jobs'}.`);
+  explain('finishedHelp', `This list, its search and its filters cover ${all ? latest : 'the latest 100 finished jobs'}. Press / to search.`);
   $('found').textContent = all && filtering ? `Showing ${jobs.length} of ${latest}. Older jobs aren't searched.` : '';
   $('found').hidden = !(all && filtering);
   // Keeps the search box in place while the list under it gets shorter.
@@ -563,7 +583,7 @@ function drawFinished() {
     const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
     const r = j.flaky_job ? cell('Passed, may be flaky', 'flaky') : j.suspect ? cell('Passed, but names failed tests', 'flaky') : j.hidden ? cell(`Failed (${j.hidden}), hidden by a pipe`, 'failed') : j.disturbed ? cell(result + ', PC was busy', j.state === 'passed' ? 'flaky' : j.state) : cell(result, j.state); r.title = [j.note, j.noise, j.flaky_job ? `Failed as job ${j.flaky_job} on the same code` : '', ...(j.tests || [])].filter(Boolean).join('\n');
     const ran = j.started && j.ended;
-    return line(j.id, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : '', 'num'),
+    return line(j.id, cell(String(j.id)), cell(j.project), cell(jobName(j), 'cmd', j.command + (j.chat ? '\n\nChat: ' + j.chat : '')), r, cell(ran ? span(new Date(j.ended) - new Date(j.started)) : '', 'num'),
       cell(span(new Date(j.started || j.ended) - new Date(j.queued)), 'num'), cell(ran ? n1(j.peak_gb) + ' GB' : '', 'num'), el('td', {}, ...(ran ? [b] : [])));
   })) : none(all ? 'No finished job matches.' : 'Finished builds show up here.')]);
 }
@@ -623,16 +643,124 @@ $('games').onchange = () => act('/api/settings', { detect_games: $('games').chec
 $('allProjects').onchange = () => act('/api/settings', { all_projects: $('allProjects').checked });
 $('reuse').onchange = () => act('/api/settings', { reuse_minutes: $('reuse').checked ? 120 : 0 });
 
-let logFrom = null;
-async function openLog(j) { const f = document.activeElement, at = f.dataset.key && f.closest('[data-id]'); logFrom = at && [at.parentNode.closest('[id]').id, at.dataset.id, f.dataset.key]; logJob = j.id; $('logTitle').textContent = `Job ${j.id}, ${j.project}` + (j.title ? ', ' + jobName(j) : ''); $('logCommand').textContent = j.command; $('logText').textContent = ''; $('log').showModal(); await loadLog(true); }
+let logFrom = null, logShown = null;
+async function openLog(j) {
+  j = [...state.active, ...state.history].find((o) => o.id === j.id) || j; // a flaky check only has the number
+  const f = document.activeElement, at = f.dataset.key && f.closest('[data-id]');
+  if (!$('log').open) logFrom = at && [at.parentNode.closest('[id]').id, at.dataset.id, f.dataset.key];
+  logJob = j.id; logShown = j;
+  $('logTitle').textContent = `Job ${j.id}, ${j.project}` + (j.title ? ', ' + jobName(j) : '');
+  $('logCommand').textContent = j.command; $('logText').textContent = ''; $('find').value = '';
+  aboutLog(j, []); look(-1);
+  if (!$('log').open) $('log').showModal();
+  await loadLog(true);
+  if (j.state && failed(j) && logJob === j.id) {
+    const r = await fetch(`/api/jobs/${j.id}/tests`);
+    if (r.ok && logJob === j.id) aboutLog(j, await r.json());
+  }
+}
+function aboutLog(j, tests) {
+  const out = [], result = { passed: 'Passed', failed: `Failed with exit code ${j.exit}`, cancelled: 'Cancelled', lost: 'Lost', running: 'Running' }[j.state];
+  if (result) {
+    const took = j.started ? span((j.ended ? new Date(j.ended) : Date.now()) - new Date(j.started)) : '';
+    out.push(el('p', {}, el('b', { className: failed(j) ? 'failed' : j.state, textContent: j.hidden ? `Failed with exit code ${j.hidden}, hidden by a pipe` : result }), took && (j.state === 'running' ? ' for ' : ' after ') + took, j.note ? `. ${j.note[0].toUpperCase()}${j.note.slice(1)}` : ''));
+  }
+  if (tests.length) out.push(el('p', {}, tests.length === 1 ? 'Failed test: ' : `${tests.length} failed tests: `, tests.slice(0, 5).join(', ') + (tests.length > 5 ? ` and ${tests.length - 5} more` : '')));
+  if (j.state) out.push(el('small', { textContent: `${j.chat ? `Started by the chat "${j.chat}"` : j.session ? 'Started by a chat' : 'Started by hand'}${j.cwd ? ' in ' + j.cwd : ''}` }));
+  $('logAbout').replaceChildren(...out); $('logAbout').hidden = !out.length;
+}
+let logCut = false;
 async function loadLog(first) {
-  const r = await fetch(`/api/jobs/${logJob}/log`), p = $('logText'), end = first || p.scrollTop + p.clientHeight > p.scrollHeight - 30;
-  const t = (await r.text()).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '') || 'No output yet.';
-  if (t !== p.textContent) { p.textContent = t; if (end) p.scrollTop = p.scrollHeight; }
+  const job = logJob, r = await fetch(`/api/jobs/${job}/log`), t = (await r.text()).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r\n/g, '\n') || 'No output yet.', p = $('logText');
+  if (job !== logJob) return; // another log was opened meanwhile
+  const end = first || p.scrollTop + p.clientHeight > p.scrollHeight - 30;
+  logCut = r.headers.get('X-Log-Cut') === '1';
+  if (t === p.textContent) return;
+  const top = p.scrollTop, was = here;
+  p.textContent = t; look(was);
+  if (first && logShown.state && failed(logShown) && hits.length) go(0); else p.scrollTop = end ? p.scrollHeight : top;
+}
+// Without a search, Next and Previous go through the lines that look like errors.
+let hits = [], here = -1;
+function look(at) {
+  const text = $('logText').textContent, q = $('find').value;
+  hits = [];
+  if (q) {
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    for (let m; hits.length < 5000 && (m = re.exec(text));) hits.push([m.index, m.index + m[0].length]);
+  } else {
+    let from = 0, last = false;
+    for (const l of text.split('\n')) {
+      const bad = l.length < 2000 && /(?:error|exception)s?\b|\b(?:fail(?:ed|ures?)?|panic|fatal|traceback)\b|[✗✘✖]/i.test(l.replace(/\b(?:0|no) (?:\w+ )?(?:errors?|fail(?:ed|ures?)?)\b|\b(?:errors?|fail(?:ed|ures?)?)\s*[:=]\s*0\b/gi, ''));
+      if (bad && !last && hits.length < 5000) hits.push([from, from + l.length]); // lines in a row are one stop
+      last = bad; from += l.length + 1;
+    }
+  }
+  here = at < hits.length ? at : -1;
+  mark();
+}
+function rangeOf([a, b]) { const r = document.createRange(), n = $('logText').firstChild; r.setStart(n, a); r.setEnd(n, b); return r; }
+function mark() {
+  if (window.Highlight && CSS.highlights) {
+    CSS.highlights.set('hit', new Highlight(...($('find').value ? hits.map(rangeOf) : [])));
+    CSS.highlights.set('here', new Highlight(...(here >= 0 ? [rangeOf(hits[here])] : [])));
+  }
+  const what = $('find').value ? 'Match' : 'Error', n = hits.length >= 5000 ? 'over 5000' : hits.length;
+  const text = (!hits.length ? ($('find').value ? 'Not found' : '') : here >= 0 ? `${what} ${here + 1} of ${n}` : `${n} ${what.toLowerCase()}${hits.length === 1 ? '' : what === 'Match' ? 'es' : 's'}`) + (logCut ? `${hits.length || $('find').value ? '. ' : ''}Only the end is shown. All of it: buildq log ${logJob}` : '');
+  if ($('findAt').textContent !== text) $('findAt').textContent = text;
+  $('findBack').disabled = $('findNext').disabled = !hits.length;
+}
+function go(i) {
+  if (!hits.length) return;
+  here = (i + hits.length) % hits.length; mark();
+  const p = $('logText'), r = rangeOf(hits[here]).getBoundingClientRect();
+  p.scrollTop += r.top - p.getBoundingClientRect().top - p.clientHeight / 3;
+}
+$('find').oninput = () => { look(-1); go(0); };
+$('find').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(here + (e.shiftKey ? -1 : 1)); } };
+$('findNext').onclick = () => go(here + 1);
+$('findBack').onclick = () => go(here < 0 ? -1 : here - 1);
+for (const [id, from] of [['copyLog', 'logText'], ['copyCommand', 'logCommand']]) {
+  const label = $(id).textContent;
+  $(id).onclick = async () => {
+    try { await navigator.clipboard.writeText($(from).textContent); $(id).textContent = 'Copied'; } catch { $(id).textContent = 'Not allowed'; }
+    setTimeout(() => { $(id).textContent = label; }, 1500);
+  };
 }
 $('log').addEventListener('close', () => { logJob = 0; if (logFrom) refocus(...logFrom); });
 $('startup').onchange = async () => { startupBusy = true; await act('/api/startup', { on: $('startup').checked }); startupBusy = false; };
-$('pause').onclick = () => act('/api/settings', { paused: !state.config.paused });
+function pauseMenu(open) { $('pauseMenu').hidden = !open; $('pause').ariaExpanded = String(open); }
+$('pause').onclick = () => { if (state.config.paused) act('/api/settings', { paused: false }); else { pauseMenu($('pauseMenu').hidden); if (!$('pauseMenu').hidden) $('pauseMenu').firstElementChild.focus(); } };
+for (const b of $('pauseMenu').children) b.onclick = () => { pauseMenu(false); $('pause').focus(); act('/api/settings', { paused: true, pause_minutes: Number(b.dataset.minutes) }); };
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.menu')) pauseMenu(false); });
+$('pauseMenu').parentNode.addEventListener('focusout', (e) => { if (e.relatedTarget && !e.relatedTarget.closest('.menu')) pauseMenu(false); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('pauseMenu').hidden) { pauseMenu(false); $('pause').focus(); }
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input:not([type=range], [type=checkbox]), select, textarea') || $('ask').open || document.body.classList.contains('offline')) return;
+  e.preventDefault();
+  if ($('log').open) { $('find').focus(); return; }
+  if (location.hash === '#settings') { history.pushState(null, '', '#jobs'); openPage(); }
+  $('search').focus(); $('search').scrollIntoView({ block: 'center' });
+});
+
+// Failed builds can show up as notifications of the browser.
+let known = null;
+$('notifyBox').hidden = !('Notification' in window);
+$('notify').value = 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem('notify') || '';
+$('notify').onchange = async () => {
+  if ($('notify').value && await Notification.requestPermission() !== 'granted') {
+    $('notify').value = ''; notice = 'The browser doesn\'t allow notifications from this page. You can change that in the site settings, next to the address.'; problem(notice); setTimeout(() => { notice = ''; }, 8000);
+  }
+  localStorage.setItem('notify', $('notify').value);
+};
+function tell() {
+  const fresh = known ? state.history.filter((j) => !known.has(j.id) && failed(j) && ($('notify').value === 'all' || !j.session)) : [];
+  known = new Set(state.history.map((j) => j.id));
+  if (!$('notify').value || !fresh.length) return;
+  const n = fresh.length > 3 ? new Notification(`${fresh.length} builds failed`, { body: fresh.map((j) => j.project + ', ' + jobName(j)).join('\n').slice(0, 200), tag: 'buildq' }) : null;
+  if (n) n.onclick = () => { focus(); n.close(); };
+  else for (const j of fresh) { const one = new Notification(`Failed: ${jobName(j)}`.slice(0, 120), { body: `Job ${j.id}, ${j.project}`, tag: 'buildq' + j.id }); one.onclick = () => { focus(); one.close(); openLog(j); }; }
+}
 
 function openPage() {
   const on = location.hash === '#settings';
@@ -647,7 +775,7 @@ async function load() {
   if (r.status === 401) throw new Error('This page has expired. In a terminal, run: buildq ui');
   state = await r.json();
   const run = running(), wait = state.active.filter((j) => j.state === 'queued');
-  $('counts').textContent = `${run.length} running, ${wait.length} waiting` + (state.config.paused ? '. Paused, so nothing new starts' : '');
+  $('counts').textContent = `${run.length} running, ${wait.length} waiting` + (state.config.paused ? `. Paused${state.config.paused_until ? ' until ' + new Date(state.config.paused_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}, so nothing new starts` : '');
   document.title = run.length + wait.length ? `${run.length} running, ${wait.length} waiting` : 'buildq';
   $('pause').textContent = state.config.paused ? 'Resume' : 'Pause';
   problem(notice || state.error);
@@ -664,6 +792,7 @@ async function load() {
   drawTables();
   drawProjects();
   drawFinished();
+  tell();
   if (logJob && run.some((j) => j.id === logJob)) loadLog(false);
 }
 // Without the service, what is on the page is old: grey it out and let nobody use it.
@@ -673,7 +802,7 @@ function connected(on) {
   for (const id of ['jobsPage', 'settingsPage']) $(id).inert = !on;
   for (const id of ['mode', 'pause']) $(id).disabled = !on;
   if (on) lastSeen = new Date();
-  else { endUndo(); over = 0; $('mapTip').hidden = true; if ($('ask').open) $('ask').close(); }
+  else { endUndo(); pauseMenu(false); over = 0; $('mapTip').hidden = true; if ($('ask').open) $('ask').close(); }
 }
 async function loop() {
   try { await load(); connected(true); } catch (e) {

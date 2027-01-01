@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/deandalianis/buildq/internal/rules"
 )
@@ -41,6 +42,7 @@ type Config struct {
 	NotGames        []string     `json:"not_games,omitempty"` // found by mistake
 	ReuseMinutes    int          `json:"reuse_minutes"`       // 0 always runs checks again
 	Paused          bool         `json:"paused"`
+	PausedUntil     time.Time    `json:"paused_until,omitzero"` // without it, until somebody resumes
 	AllProjects     bool         `json:"all_projects"`
 	Projects        []string     `json:"projects"`
 	ExtraSettings   []string     `json:"extra_settings,omitempty"`

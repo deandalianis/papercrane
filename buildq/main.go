@@ -46,7 +46,7 @@ Use
                           show or change the overall CPU cores, RAM in GB, and
                           RAM to always leave free
   mode [auto|manual]      auto gives builds less during games and more while you are away
-  pause | resume          stop or continue starting jobs
+  pause [1h] | resume     stop starting jobs, for a while or until you resume
   bump N                  run job N next
   hold N | release N      keep a waiting job from starting, or let it go
   cancel N                stop job N and everything it started
@@ -55,6 +55,7 @@ Use
   run [--quiet] -- command args
                           queue a command yourself; --quiet is for one that measures
                           performance: it runs alone, while you are away
+  doctor                  check the setup and say how to fix it
   selftest                check that limits and measuring work on this PC
   check "command"         show what buildq would do with a command
 
@@ -92,6 +93,8 @@ func run(args []string) int {
 		return spin()
 	case "selftest":
 		return selftest()
+	case "doctor":
+		return doctor()
 	case "serve":
 		if err := server.Serve(client.Exe()); err != nil {
 			return fail(err)
@@ -193,6 +196,7 @@ func queue(args []string) int {
 		return fail(fmt.Errorf("nothing to run. For example: buildq run -- gradlew build"))
 	}
 	t := client.Ticket{Command: strings.Join(f.Args(), " "), Argv: f.Args(), Shell: "argv", Rule: "manual", CPU: *cpu, RAMGB: *ram, Quiet: *quiet}
+	t.Session, t.Chat = hook.Chat()
 	cwd, _ := os.Getwd()
 	cfg, _ := config.Load(config.Default(16))
 	if r, _, err := client.Classify(cfg, cwd, t.Command, "bash", *quiet); err == nil && r.Heavy {
@@ -305,12 +309,17 @@ func drain(c *client.Client) (func(), error) {
 		return nil, err
 	}
 	resume := func() {}
-	if !s.Config.Paused {
+	if ends := s.Config.PausedUntil; !s.Config.Paused || !ends.IsZero() {
+		// A pause that ends by itself must not end in the middle of this.
 		if err := c.Call("POST", "/api/settings", map[string]any{"paused": true}, nil); err != nil {
 			return nil, err
 		}
 		resume = func() {
-			if n, err := client.Connect(true); err != nil || n.Call("POST", "/api/settings", map[string]any{"paused": false}, nil) != nil {
+			back := map[string]any{"paused": false}
+			if left := time.Until(ends); left > 0 {
+				back = map[string]any{"paused": true, "pause_minutes": int(math.Ceil(left.Minutes()))}
+			}
+			if n, err := client.Connect(true); err != nil || n.Call("POST", "/api/settings", back, nil) != nil {
 				fmt.Println("The queue is still paused. Start it with: buildq resume")
 			}
 		}
@@ -441,10 +450,23 @@ func control(name string, args []string) int {
 		}
 		fmt.Printf("  manual  %g cores and %g GB, always\n", g.Manual.CPU, g.Manual.RAMGB)
 	case "pause", "resume":
-		if err := set(map[string]any{"paused": name == "pause"}); err != nil {
+		v := map[string]any{"paused": name == "pause"}
+		if name == "pause" && len(args) > 0 {
+			d, err := pauseTime(args[0])
+			if err != nil {
+				return fail(err)
+			}
+			v["pause_minutes"] = d
+		}
+		var cfg config.Config
+		if err := c.Call("POST", "/api/settings", v, &cfg); err != nil {
 			return fail(err)
 		}
-		fmt.Println(map[string]string{"pause": "Paused. Running jobs carry on, new ones wait.", "resume": "Resumed."}[name])
+		if name == "resume" {
+			fmt.Println("Resumed.")
+		} else {
+			fmt.Printf("Paused%s. Running jobs carry on, new ones wait.\n", until(cfg))
+		}
 	case "enable", "disable":
 		if len(args) > 0 && args[0] == "--all" {
 			if err := set(map[string]any{"all_projects": name == "enable"}); err != nil {
@@ -491,10 +513,22 @@ func control(name string, args []string) int {
 	return 0
 }
 
+// pauseTime reads how many minutes to pause: 45, 45m or 1h30m.
+func pauseTime(s string) (int, error) {
+	if n, err := strconv.Atoi(s); err == nil {
+		s = fmt.Sprintf("%dm", n)
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d < time.Minute || d > 24*time.Hour {
+		return 0, fmt.Errorf("%q isn't a time from 1 minute to 24 hours; for example: buildq pause 1h", s)
+	}
+	return int(d.Minutes()), nil
+}
+
 func status(s server.State, full bool) {
 	fmt.Printf("Budget: %g of %d cores, %g of %.0f GB RAM. %.1f GB free now.", s.Budget.CPU, s.Cores, s.Budget.RAMGB, s.TotalGB, s.FreeGB)
 	if s.Config.Paused {
-		fmt.Print(" PAUSED.")
+		fmt.Print(" PAUSED" + until(s.Config) + ".")
 	}
 	fmt.Println()
 	fmt.Println(describe(s))
@@ -534,6 +568,9 @@ func status(s server.State, full bool) {
 		}
 		if j.State == server.Running {
 			fmt.Printf("%5d  running %-7s %-18s %.1f cores %.1f GB  %s\n", j.ID, time.Since(j.Started).Round(time.Second), j.Project, j.NowCPU, j.NowRAMGB, name)
+			if j.Hint != "" {
+				fmt.Println("         " + j.Hint)
+			}
 		} else {
 			fmt.Printf("%5d  waiting %-7s %-18s %s\n         %s\n", j.ID, time.Since(j.Queued).Round(time.Second), j.Project, name, waiting(j))
 		}

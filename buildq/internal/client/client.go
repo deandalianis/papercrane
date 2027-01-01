@@ -148,6 +148,7 @@ type Ticket struct {
 	HoldSecond int               `json:"hold_seconds"` // 0 waits until the end
 	Session    string            `json:"session,omitempty"`
 	Agent      string            `json:"agent,omitempty"`
+	Chat       string            `json:"chat,omitempty"` // the transcript of the chat
 	Title      string            `json:"title,omitempty"`
 	Check      string            `json:"check,omitempty"`
 	Taps       []int             `json:"taps,omitempty"`
@@ -264,7 +265,7 @@ func Run(t Ticket) int {
 		return direct(t, path)
 	}
 	q := server.Submit{Command: t.Command, Shell: t.Shell, ShellPath: path, Argv: t.Argv, Cwd: cwd, Env: os.Environ(),
-		RuleEnv: t.Env, Rule: t.Rule, CPU: t.CPU, RAMGB: t.RAMGB, Limit: t.Limit, First: t.First, Quiet: t.Quiet, Session: t.Session, Agent: t.Agent,
+		RuleEnv: t.Env, Rule: t.Rule, CPU: t.CPU, RAMGB: t.RAMGB, Limit: t.Limit, First: t.First, Quiet: t.Quiet, Session: t.Session, Agent: t.Agent, Chat: t.Chat,
 		Title: t.Title, Taps: t.Taps, Piped: t.Piped, Early: t.Early}
 	if t.Share {
 		q.ShareKey = shareKey(cwd)
