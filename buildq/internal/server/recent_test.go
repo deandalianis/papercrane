@@ -241,3 +241,17 @@ func TestALostJobHasNoPlace(t *testing.T) {
 		t.Fatalf("got %+v", s.history)
 	}
 }
+
+func TestTimeLeft(t *testing.T) {
+	s := full() // the running job has gone on for one of its usual three minutes
+	if got := s.State().Active[0].EndsIn; got < 118 || got > 122 {
+		t.Errorf("got %d s", got)
+	}
+	if got := s.State().Active[1].EndsIn; got != 0 {
+		t.Errorf("a waiting job ends in %d s", got)
+	}
+	s.jobs[1].Started = time.Now().Add(-time.Hour) // longer than ever
+	if got := s.State().Active[0].EndsIn; got != 0 {
+		t.Errorf("nobody can tell, but got %d s", got)
+	}
+}

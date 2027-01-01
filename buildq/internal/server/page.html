@@ -19,11 +19,12 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--text); }
 main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 64px; }
+nav { display: flex; gap: 4px; } nav a { color: var(--ink); padding: 3px 12px; text-decoration: none; border-bottom: 3px solid transparent; } nav a:hover { border-color: var(--line); } nav a[aria-current] { border-color: var(--frame); font-weight: 600; }
 header { display: flex; align-items: baseline; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
 h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
 h1 { font-size: 30px; }
 h2 { font-size: 20px; margin: 36px 0 8px; }
-#summary { font-size: 17px; flex: 1 1 190px; }
+#summary { font-size: 17px; flex: 1 1 190px; } #summary small { color: var(--soft); font-size: 14px; margin-left: 10px; }
 button { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--soft); border-radius: 3px; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
 button:hover { background: var(--ink); color: var(--sheet); }
 button.plain { border-color: transparent; text-decoration: underline; padding: 3px 6px; }
@@ -83,6 +84,7 @@ dialog { width: min(1000px, 94vw); height: 84vh; border: 0; padding: 0; backgrou
 dialog::backdrop { background: rgb(10 25 32 / .6); }
 dialog form { display: flex; justify-content: space-between; gap: 16px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
 dialog[open] { display: flex; flex-direction: column; } dialog details { border-bottom: 1px solid var(--line); padding: 6px 18px; color: var(--soft); } dialog summary { cursor: pointer; }
+dialog#ask { width: min(460px, 94vw); height: fit-content; } #ask p, #ask .line { margin: 14px 18px; } #stop { border-color: var(--bad); color: var(--bad); } #stop:hover { background: var(--bad); color: var(--sheet); } #more { margin-top: 10px; }
 #logText { flex: 1; min-height: 0; } #logCommand { max-height: 30vh; color: var(--ink); padding: 8px 0; }
 pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 800px) { .yard { grid-template-columns: 1fr; } main { padding: 14px 12px 48px; } .totals { grid-template-columns: 1fr; padding: 14px 12px; } td.cmd { max-width: 150px; }
@@ -91,12 +93,23 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
 </head>
 <body>
 <main>
-  <header><h1>buildq</h1><div id="summary" role="status">Connecting</div><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span><button id="pause">Pause</button></header>
+  <header><h1>buildq</h1><nav aria-label="Pages"><a href="#jobs">Jobs</a><a href="#settings">Settings</a></nav><div id="summary"><span id="counts" role="status">Connecting</span> <small id="state"></small></div><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><span class="help" data-about="mode">Auto picks a budget by what you do: using the PC, playing a game, or away. Manual keeps to one budget that you set.</span><button id="pause">Pause</button></header>
   <div id="problem" hidden></div>
+  <div id="jobsPage">
   <section id="totals" class="totals" aria-label="Reserved and used by running jobs">
     <div><strong>CPU cores</strong> <span class="help" data-about="CPU cores">Reserved is what buildq sets aside for running jobs. Used is what they take right now. After its first minute, a job counts for about what it uses. So more jobs can start, and reserved can pass the budget.</span><div id="cpuTotal"></div></div>
-    <div><strong>RAM in GB</strong> <span class="help" data-about="RAM">Reserved is the most RAM buildq expects running jobs to need. Used is what they take right now. A job keeps its whole reservation until it ends, because its RAM use can still grow.</span><div id="ramTotal"></div></div>
+    <div><strong>RAM in GB</strong> <span class="help" data-about="RAM">Reserved is the most RAM buildq expects running jobs to need. Used is what they take right now. Running jobs rarely all need the most at once, so buildq counts four fifths of what they haven't used yet. Reserved can therefore pass the budget a little.</span><div id="ramTotal"></div></div>
   </section>
+  <div class="head"><h2>Running</h2><label class="tick"><input id="groupRunning" type="checkbox"> Group by project</label></div><div id="running"></div>
+  <div class="head"><h2>Waiting</h2><span class="help" id="orderHelp" data-about="the order">.</span><label class="tick"><input id="groupWaiting" type="checkbox"> Group by project</label></div><p id="common" class="lead" hidden></p><div id="waiting"></div>
+  <div class="head"><h2>Finished</h2><span class="help" id="finishedHelp" data-about="finished jobs">.</span></div>
+  <div class="line" role="search">
+    <label>Search finished jobs <input id="search" type="search" placeholder="Project, item, title or command" autocomplete="off" spellcheck="false"></label>
+    <label class="tick"><input id="failedOnly" type="checkbox"> Failed only</label>
+  </div>
+  <p id="found" class="lead" role="status"></p><div id="finished" class="wide"></div>
+  <button id="more" type="button" hidden></button>
+  <div class="head"><h2>Budget</h2></div>
   <section class="yard" aria-label="Overall budget">
     <svg id="map" viewBox="0 0 800 430" role="img" aria-label="Running builds inside the CPU and RAM budget"></svg>
     <div class="controls">
@@ -107,8 +120,9 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
       <p id="note"></p>
     </div>
   </section>
-  <div class="head"><h2>Running</h2><label class="tick"><input id="groupRunning" type="checkbox"> Group by project</label></div><div id="running"></div>
-  <div class="head"><h2>Waiting</h2><span class="help" id="orderHelp" data-about="the order">.</span><label class="tick"><input id="groupWaiting" type="checkbox"> Group by project</label></div><div id="waiting"></div>
+  <section id="flakySection" hidden><div class="head"><h2>Flaky checks</h2><span class="help" data-about="flaky checks">These failed and then passed on the same code. A failure still counts and always runs again.</span></div><div id="flaky" class="wide"></div></section>
+  </div>
+  <div id="settingsPage" hidden>
   <div class="head"><h2>Budgets in auto mode</h2><span class="help" data-about="being away">You're away once the PC is locked or nobody has touched it for a while. A full-screen film or a game in front counts as you being here. The first key press or mouse movement ends being away.</span></div>
   <form id="budgets">
     <div class="wide"><table><thead><tr><th scope="col">When</th><th scope="col">Cores</th><th scope="col">RAM in GB</th><th scope="col">Always leave free, in GB</th></tr></thead><tbody id="budgetRows"></tbody></table></div>
@@ -118,15 +132,11 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
   <div id="gameList"></div>
   <form id="addGame" class="line"><label>Something else counts as a game too <input id="gameName" list="open" placeholder="game.exe" autocomplete="off" required></label><datalist id="open"></datalist><button>Add</button></form>
   <h2>Projects</h2><div id="projects" class="wide"></div>
-  <section id="flakySection" hidden><div class="head"><h2>Flaky checks</h2><span class="help" data-about="flaky checks">These failed and then passed on the same code. A failure still counts and always runs again.</span></div><div id="flaky" class="wide"></div></section>
-  <div class="head"><h2>Finished</h2><span class="help" id="finishedHelp" data-about="finished jobs">.</span></div>
+  <h2>Repeated checks</h2>
   <label class="tick"><input id="reuse" type="checkbox"> Skip tests and lint that already passed on the same code</label> <span id="saved"></span>
-  <div class="line" role="search">
-    <label>Search finished jobs <input id="search" type="search" placeholder="Project, item, title or command" autocomplete="off" spellcheck="false"></label>
-    <label class="tick"><input id="failedOnly" type="checkbox"> Failed only</label>
   </div>
-  <p id="found" class="lead" role="status"></p><div id="finished" class="wide"></div>
 </main>
+<dialog id="ask" aria-labelledby="askTitle"><form method="dialog"><strong id="askTitle"></strong></form><p id="askText"></p><div class="line"><button id="keep" type="button">Keep it running</button><button id="stop" type="button">Cancel the job</button></div></dialog>
 <dialog id="log"><form method="dialog"><strong id="logTitle"></strong><button>Close</button></form><details><summary>Command</summary><pre id="logCommand" tabindex="0"></pre></details><pre id="logText" tabindex="0"></pre></dialog>
 <script>
 'use strict';
@@ -264,13 +274,14 @@ function drawControls() {
     if (Number($(id).value) !== v) $(id).value = v;
     $(id + 'Text').textContent = text;
   }
-  const f = state.budget, auto = ' The sliders below change this budget. The others are under "Budgets in auto mode".';
+  const f = state.budget, auto = ' The sliders below change this budget. The others are under Settings.';
   const [title, about] = {
     normal: [state.config.mode === 'auto' && state.config.away_minutes ? "You're here: normal budget" : 'Normal budget', 'This budget applies while you use the PC and no game runs.' + auto],
     away: ["You're away: away budget", "Builds may use this much until you're back." + auto],
     manual: ['Manual budget', 'This budget stays as it is until you go back to auto.'],
   }[f.kind] || [`Stepping aside for ${f.name}`, `This budget applies while the game runs${f.hold ? ', and nothing new starts' : ''}.` + auto];
   $('why').textContent = title + (f.hold ? ', nothing new starts' : '');
+  $('state').textContent = $('why').textContent;
   explain('whyHelp', about);
   $('notGame').hidden = f.kind !== 'gaming' || f.name === 'a full-screen game';
   explain('cpuHelp', 'All running builds together stay within this.' + (state.cap_works ? ' A change applies at once, also to builds that already run.' : ''));
@@ -327,19 +338,20 @@ function turn(j) {
   return e;
 }
 
-function jobRow(j) {
+function jobRow(j, shared, grouped) {
   const now = Date.now(), run = j.state === 'running', acts = el('div', { className: 'acts' });
   const add = (text, path, key) => { const b = el('button', { textContent: text }); b.dataset.key = key || path; b.onclick = () => act(`/api/jobs/${j.id}/${path}`); acts.append(b); };
+  const where = grouped ? '' : j.project + ', ';
   let detail;
   if (run) {
     const b = el('button', { textContent: 'Log' }); b.dataset.key = 'log'; b.onclick = () => openLog(j); acts.append(b);
-    detail = `${j.project}, ${j.quiet ? 'measures performance, so it runs alone, ' : ''}running for ${span(now - new Date(j.started))}`;
+    detail = `${where}${j.quiet ? 'measures performance, so it runs alone, ' : ''}running for ${span(now - new Date(j.started))}${j.ends_in ? `, about ${about(j.ends_in)} left` : ''}`;
   } else {
     add('Run next', 'bump');
     add(j.held ? 'Release' : 'Hold', j.held ? 'release' : 'hold', 'hold');
-    detail = `${j.project}, waiting ${span(now - new Date(j.queued))}: ${j.why || 'starting'}`;
+    detail = `${where}waiting ${span(now - new Date(j.queued))}${j.why && j.why === shared ? '' : ': ' + (j.why || 'starting')}`;
   }
-  add('Cancel', 'cancel');
+  if (run) { const b = el('button', { textContent: 'Cancel' }); b.dataset.key = 'cancel'; b.onclick = () => askCancel(j); acts.append(b); } else add('Cancel', 'cancel');
   const row = el('div', { className: 'job' }, el('i', { style: { background: color(j.main) } }), el('div', { className: 'id', textContent: j.id }),
     el('div', {}, el('div', { className: 'cmd', textContent: jobName(j), title: j.command + '\n' + j.cwd }), el('small', { textContent: detail })), run ? loadOf(j) : turn(j), acts);
   row.dataset.id = j.id;
@@ -362,21 +374,42 @@ function refocus(id, row, key) {
 const none = (text) => el('p', { className: 'empty', textContent: text });
 // A button that is being pressed must not be replaced, or the click is lost.
 const pressed = (id) => $(id).matches(':active') || $(id).querySelector(':active') !== null;
-function rowsOf(jobs, box, word) {
-  if (!$(box).checked) return jobs.map(jobRow);
+function rowsOf(jobs, box, word, shared) {
+  if (!$(box).checked) return jobs.map((j) => jobRow(j, shared));
   const by = new Map();
   for (const j of jobs) by.set(j.main, [...(by.get(j.main) || []), j]);
-  return [...by.values()].flatMap((g) => [el('h3', {}, g[0].project, el('small', { textContent: `${g.length} ${word}` })), ...g.map(jobRow)]);
+  return [...by.values()].flatMap((g) => [el('h3', {}, g[0].project, el('small', { textContent: `${g.length} ${word}` })), ...g.map((j) => jobRow(j, shared, true))]);
 }
+// The reason that most waiting jobs share is shown once, above the list.
+function commonReason(wait) {
+  const n = new Map();
+  for (const j of wait) if (j.why && !j.held) n.set(j.why, (n.get(j.why) || 0) + 1);
+  const [why, times] = [...n].sort((a, b) => b[1] - a[1])[0] || ['', 0];
+  return times > 1 ? why : '';
+}
+// Cancelling a running job throws its work away, so ask first.
+let asked = null;
+function askCancel(j) {
+  asked = j;
+  $('askTitle').textContent = `Cancel job ${j.id}?`;
+  $('askText').textContent = `${jobName(j)} has run for ${span(Date.now() - new Date(j.started))}. That work is lost.`;
+  $('ask').showModal(); $('keep').focus();
+}
+$('keep').onclick = () => $('ask').close();
+$('stop').onclick = () => { const j = asked; $('ask').close(); act(`/api/jobs/${j.id}/cancel`); };
+$('ask').addEventListener('close', () => { if (asked) refocus('running', String(asked.id), 'cancel'); asked = null; });
 function drawRunning() { if (!pressed('running')) { const run = running(); redraw('running', run.length ? rowsOf(run, 'groupRunning', 'running') : [none('Nothing is running.')]); } }
 function drawWaiting() {
   if (pressed('waiting')) return;
   const wait = state.active.filter((j) => j.state === 'queued'), known = wait.some((j) => j.place);
   // Jobs on hold have no place and go last. An older service sends no places at all.
   wait.sort((a, b) => (known ? (a.place || Infinity) - (b.place || Infinity) || 0 : 0) || b.priority - a.priority || a.id - b.id);
-  explain('orderHelp', known || !wait.length ? 'Jobs are listed in the order buildq considers them. Projects take turns, and a small job may pass one that doesn\'t fit yet. Once a job has waited 5 minutes, only jobs sent ahead with "Run next" may pass it. Start times are rough.'
+  explain('orderHelp', known || !wait.length ? 'Jobs are listed in the order buildq considers them. Projects take turns, and a small job may pass one that doesn\'t fit yet. Once a job has waited 10 minutes, only jobs sent ahead with "Run next" may pass it. Start times are rough.'
     : 'Sorted by priority, then by job number. Projects take turns, so jobs may start in another order.');
-  redraw('waiting', wait.length ? rowsOf(wait, 'groupWaiting', 'waiting') : [none('Nothing is waiting.')]);
+  const shared = commonReason(wait), first = shared && wait.find((j) => shared.startsWith(`job ${j.id} `));
+  $('common').hidden = !shared;
+  $('common').textContent = shared ? `${wait.filter((j) => j.why === shared).length} of ${wait.length} jobs wait for the same reason: ${shared}.` + (first ? ` What job ${first.id} waits for: ${first.why}.` : '') : '';
+  redraw('waiting', wait.length ? rowsOf(wait, 'groupWaiting', 'waiting', shared) : [none('Nothing is waiting.')]);
 }
 // The browser remembers both choices.
 for (const [id, draw] of [['groupRunning', drawRunning], ['groupWaiting', drawWaiting]]) {
@@ -421,23 +454,27 @@ function drawTables() {
 
 // Also finds failures that a pipe hid and passes that name failed tests.
 const failed = (j) => j.state === 'failed' || Boolean(j.hidden) || Boolean(j.suspect);
-let finishedKey = '';
+let finishedKey = '', showAll = false;
+const few = 10;
 function drawFinished() {
   const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean), only = $('failedOnly').checked, all = state.history.length;
-  const key = JSON.stringify([historyKey(), words, only]);
+  const key = JSON.stringify([historyKey(), words, only, showAll]);
   if (key === finishedKey || pressed('finished')) return;
   finishedKey = key;
   const jobs = state.history.filter((j) => {
     const text = [j.project, jobName(j), j.command].join('\n').toLowerCase();
     return (!only || failed(j)) && words.every((w) => text.includes(w));
   });
-  const filtering = only || words.length > 0, latest = all === 1 ? 'the only finished job' : `the latest ${all} finished jobs`;
+  const filtering = only || words.length > 0, shown = filtering || showAll ? jobs : jobs.slice(0, few);
+  $('more').hidden = filtering || jobs.length <= few;
+  $('more').textContent = showAll ? `Show only the latest ${few}` : `Show all ${jobs.length}`;
+  const latest = all === 1 ? 'the only finished job' : `the latest ${all} finished jobs`;
   explain('finishedHelp', `This list and its search cover ${all ? latest : 'the latest 100 finished jobs'}.`);
   $('found').textContent = all && filtering ? `Showing ${jobs.length} of ${latest}. Older jobs aren't searched.` : '';
   $('found').hidden = !(all && filtering);
   // Keeps the search box in place while the list under it gets shorter.
   $('finished').style.minHeight = filtering ? '80vh' : '';
-  redraw('finished', [jobs.length ? table(['Job', 'Project', 'Command', 'Result', 'Took', 'Waited', 'Peak RAM', ''], jobs.map((j) => {
+  redraw('finished', [jobs.length ? table(['Job', 'Project', 'Command', 'Result', 'Took', 'Waited', 'Peak RAM', ''], shown.map((j) => {
     const b = el('button', { className: 'plain', textContent: 'Log' });
     b.dataset.key = 'log'; b.onclick = () => openLog(j);
     const result = { passed: 'Passed', failed: `Failed (${j.exit})`, cancelled: 'Cancelled', lost: 'Lost' }[j.state];
@@ -447,6 +484,7 @@ function drawFinished() {
       cell(span(new Date(j.started || j.ended) - new Date(j.queued))), cell(ran ? n1(j.peak_gb) + ' GB' : ''), el('td', {}, ...(ran ? [b] : [])));
   })) : none(all ? 'No finished job matches.' : 'Finished builds show up here.')]);
 }
+$('more').onclick = () => { showAll = !showAll; drawFinished(); };
 $('search').oninput = $('failedOnly').onchange = () => { if (state) drawFinished(); };
 
 let settingsKey = '';
@@ -507,12 +545,20 @@ async function loadLog(first) {
 $('log').addEventListener('close', () => { logJob = 0; if (logFrom) refocus(...logFrom); });
 $('pause').onclick = () => act('/api/settings', { paused: !state.config.paused });
 
+function openPage() {
+  const on = location.hash === '#settings';
+  $('settingsPage').hidden = !on; $('jobsPage').hidden = on;
+  for (const a of document.querySelectorAll('nav a')) a.ariaCurrent = (a.hash === '#settings') === on ? 'page' : null;
+}
+addEventListener('hashchange', () => { openPage(); scrollTo(0, 0); });
+openPage();
+
 async function load() {
   const r = await fetch('/api/state');
   if (r.status === 401) throw new Error('This page has expired. In a terminal, run: buildq ui');
   state = await r.json();
   const run = running(), wait = state.active.filter((j) => j.state === 'queued');
-  $('summary').textContent = `${run.length} running, ${wait.length} waiting` + (state.config.paused ? '. Paused, so nothing new starts' : '');
+  $('counts').textContent = `${run.length} running, ${wait.length} waiting` + (state.config.paused ? '. Paused, so nothing new starts' : '');
   document.title = run.length + wait.length ? `${run.length} running, ${wait.length} waiting` : 'buildq';
   $('pause').textContent = state.config.paused ? 'Resume' : 'Pause';
   problem(notice || state.error);
@@ -527,7 +573,7 @@ async function load() {
 async function loop() {
   try { await load(); } catch (e) {
     problem(e instanceof TypeError ? 'The buildq service isn\'t running. It starts again with the next build, or run: buildq start' : e.message);
-    $('summary').textContent = 'Not connected';
+    $('counts').textContent = 'Not connected'; $('state').textContent = '';
   }
   setTimeout(loop, document.hidden ? 5000 : 1000);
 }

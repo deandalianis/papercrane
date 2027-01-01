@@ -48,9 +48,10 @@ running builds. The RAM limit holds back new builds.
 
 After its first minute, a build counts for the cores it really uses, not for all it
 reserved, so more builds can run at once. If several get busy together, they share the
-budget and each gets slower.
+budget and each gets slower. Of the RAM that running builds reserved but don't use yet,
+four fifths count, because they rarely all need the most at once.
 
-Projects take turns. Once a job has waited 5 minutes, only jobs that were bumped or
+Projects take turns. Once a job has waited 10 minutes, only jobs that were bumped or
 sent with `BUILDQ_FIRST=1` may pass it, unless it is on hold or can't run yet
 because its folder is busy or Docker is held back. `buildq status` lists the queue in order,
 with a rough estimate of when a job starts if past runs allow one.
@@ -60,14 +61,16 @@ with a rough estimate of when a job starts if past runs allow one.
 `buildq ui` opens it. A question mark next to a title explains it when you point at it.
 
 - The top shows how many cores and how much RAM the running jobs reserve, how much they
-  really use, and the budget. Each running job shows its own share. Reserved cores can pass
-  the budget, because after its first minute a job counts for about what it uses.
+  really use, and the budget. Reserved can pass the budget, because not all of it counts.
+- Each running job shows its own share, and about how long it still takes if past runs tell.
 - Waiting jobs are listed in the order buildq considers them, with a rough estimate when
   there is one. A small job may pass one that doesn't fit yet. You can group
-  waiting and running jobs by project.
+  waiting and running jobs by project. A reason that most of them share is shown once, on top.
 - Finished jobs can be searched by project, item, title and command. "Failed only" also
   finds failures that a pipe hid and passes that name failed tests. Both cover only the
   latest 100 finished jobs.
+- The chart and sliders under Budget change the budget that applies right now. The budgets for
+  auto mode, games, projects and repeated checks are under Settings.
 
 ## Auto and manual mode
 

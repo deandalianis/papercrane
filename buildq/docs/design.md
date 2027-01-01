@@ -49,16 +49,15 @@ Claude Code --command--> buildq hook --rewritten--> buildq run --> service
 
 ## Scheduling
 
-Order: bumped jobs, then jobs that waited over 5 minutes, longest first. The rest
+Order: bumped jobs, then jobs that waited over 10 minutes, longest first. The rest
 take turns: the project with the fewest reserved cores, then the project that
 started a job longest ago, then arrival. A job starts when all of these hold:
 
 - its CPU and RAM fit in what is left of the budget
-- enough RAM stays free on the PC, counting RAM that running jobs asked for but
-  don't use yet
+- enough RAM stays free on the PC, counting RAM that running jobs may still take
 - the same tool isn't already running in the same folder
 
-Smaller jobs may overtake one that doesn't fit, for at most 5 minutes. After that,
+Smaller jobs may overtake one that doesn't fit, for at most 10 minutes. After that,
 only bumped jobs pass the one that has waited longest. A job that can't run anyway
 blocks nobody: one that is on hold, whose folder is busy, or that needs Docker while
 Docker is held back. A job larger than the budget starts only when nothing else
@@ -86,7 +85,25 @@ plus half a core.
   that was held down for over a tenth of its time never lowers what its command
   reserves next time.
 - **Docker jobs** always keep their whole reservation. The cap can't slow them down.
-- **RAM** isn't treated this way. It can't be shared by going slower.
+- **RAM** isn't treated this way. It can't be shared by going slower, and a job may
+  need the most at its very end.
+
+### RAM that is reserved but not used
+
+Running jobs rarely all need the most RAM at the same moment. So of what they
+reserved but don't use yet, buildq counts four fifths, and always at least what the
+one with the most left may still take. This holds for the budget and for the RAM that
+must stay free. With `hard_ram_limit`, a build over the budget fails, so there every
+reservation counts in full.
+
+The four fifths come from replaying 176 recorded jobs on a PC with 64 GB, of which other
+programs used 37. History only has each job's peak, so this was tried with jobs that reach
+it early, late and in between. The average wait fell from about 11 to between 5 and 7
+minutes, together with letting small jobs pass for 10 minutes instead of 5. With 8 GB to
+stay free, the lowest was 2.5 GB, and 4.7 GB before.
+Counting less saves more time, but the real peaks of jobs that ran together add up to
+most of what they reserved. Reserving by what a tool usually took in a project, as for
+cores, was tried too. It saved little and was too low more often.
 
 The price is that tests with tight time limits may slow down when several jobs get
 busy together.

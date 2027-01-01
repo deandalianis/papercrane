@@ -287,8 +287,9 @@ func TestStartsLeavesItsInputAlone(t *testing.T) {
 	}
 }
 
-// Random workloads whose use goes up and down: jobs start only into cores that
-// are free by the rules, nobody passes the longest wait, and every job finishes.
+// Random workloads whose use goes up and down: jobs start only into cores and
+// RAM that are free by the rules, nobody passes the longest wait, and every job
+// finishes.
 func TestSimulation(t *testing.T) {
 	over := 0
 	for seed := int64(0); seed < 200; seed++ {
@@ -321,16 +322,18 @@ func TestSimulation(t *testing.T) {
 				if id == 0 {
 					break
 				}
-				var cpu, ram float64
+				var cpu, ram, left, most float64
 				busy := map[string]bool{}
 				for _, j := range running {
 					c := j.CPU
 					if !j.Docker && now.Sub(j.Started) >= time.Minute {
 						c = min(c, j.UsedCPU+0.5)
 					}
-					cpu, ram = cpu+c, ram+j.RAM
+					cpu, ram = cpu+c, ram+j.UsedRAM
+					left, most = left+max(0, j.RAM-j.UsedRAM), max(most, j.RAM-j.UsedRAM)
 					busy[j.Dir+j.Rule] = true
 				}
+				ram += max(most, 0.8*left)
 				i := slices.IndexFunc(queued, func(j Job) bool { return j.ID == id })
 				j := queued[i]
 				if len(running) > 0 && (cpu+min(j.CPU, l.CPU) > l.CPU+1e-6 || ram+min(j.RAM, l.RAM) > l.RAM+1e-6) {
@@ -350,6 +353,7 @@ func TestSimulation(t *testing.T) {
 			for i := range running {
 				cpu += running[i].CPU
 				running[i].UsedCPU = r.Float64() * running[i].CPU
+				running[i].UsedRAM = 1.2 * r.Float64() * running[i].RAM
 			}
 			if len(running) > 1 && cpu > l.CPU {
 				over++
@@ -360,5 +364,39 @@ func TestSimulation(t *testing.T) {
 	}
 	if over == 0 {
 		t.Fatal("unused cores never let another job start")
+	}
+}
+
+func TestRunningJobsRarelyAllNeedTheirRAMAtOnce(t *testing.T) {
+	l := lim() // 16 GB, 4 stay free
+	ram := func(id int, reserved, used float64) Job {
+		j := job(id, "p"+string(rune('a'+id)), 1, reserved)
+		j.Started, j.UsedRAM = t0, used
+		return j
+	}
+	three := []Job{ram(1, 4, 0), ram(2, 4, 0), ram(3, 5, 1)}
+	for _, c := range []struct {
+		name    string
+		hard    bool
+		free    float64
+		running []Job
+		need    float64
+		starts  bool
+	}{
+		// 1 in use and 0.8 * 12 to come leave 5.4 of the budget.
+		{"four fifths count", false, 40, three, 5, true},
+		{"but no less", false, 40, three, 6, false},
+		{"all of it with a strict limit", true, 40, three, 5, false},
+		{"one job counts in full", false, 40, []Job{ram(1, 10, 0)}, 7, false},
+		{"the one with the most left counts in full", false, 40, []Job{ram(1, 10, 0), ram(2, 1, 0)}, 7, false},
+		{"more than reserved counts as well", false, 40, []Job{ram(1, 4, 12)}, 5, false},
+		{"the free RAM follows the same rule", false, 18.7, three, 5, true},
+		{"and keeps its reserve", false, 18.5, three, 5, false},
+	} {
+		l.HardRAM, l.FreeRAM = c.hard, c.free
+		id, why := Next(t0, l, c.running, []Job{job(9, "z", 1, c.need)}, nil)
+		if (id == 9) != c.starts {
+			t.Errorf("%s: started %d, %q", c.name, id, why[9])
+		}
 	}
 }

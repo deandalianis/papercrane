@@ -91,6 +91,7 @@ type Job struct {
 	Priority  int       `json:"priority"`
 	Why       string    `json:"why,omitempty"`
 	Place     int       `json:"place,omitempty"`     // in the order jobs are considered, from 1
+	EndsIn    int       `json:"ends_in,omitempty"`   // the same for a running job
 	StartsIn  int       `json:"starts_in,omitempty"` // rough seconds, 0 if nobody can tell
 	Waiters   int       `json:"waiters"`
 	Docker    bool      `json:"docker,omitempty"`
@@ -632,7 +633,7 @@ func (s *Server) view() (lim sched.Limits, running, queued []sched.Job) {
 	}
 	lim = sched.Limits{CPU: s.budget.CPU, RAM: s.budget.RAMGB, MinFree: s.budget.MinFreeRAMGB,
 		FreeRAM: float64(s.sys.FreeRAM) / proc.GB, MaxJobs: s.cfg.MaxJobs,
-		RAMWait: time.Duration(s.cfg.RAMWaitMinutes) * time.Minute, StarveWait: 5 * time.Minute}
+		RAMWait: time.Duration(s.cfg.RAMWaitMinutes) * time.Minute, StarveWait: 10 * time.Minute, HardRAM: s.cfg.HardRAMLimit}
 	if s.budget.Focus {
 		lim.NoDocker = "Docker can't be slowed down, so it waits for " + s.budget.Name + " to end"
 	}

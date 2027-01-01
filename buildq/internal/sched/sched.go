@@ -32,6 +32,7 @@ type Limits struct {
 	CPU, RAM   float64
 	MinFree    float64
 	FreeRAM    float64
+	HardRAM    bool // builds over the RAM budget fail, so count all they reserved
 	MaxJobs    int
 	Paused     string        // why nothing may start, or empty
 	Quiet      string        // why quiet runs may not start unless bumped, or empty
@@ -46,6 +47,9 @@ const (
 	Settle = time.Minute
 	// margin is added to the cores a job was seen to use.
 	margin = 0.5
+	// together is how much of the RAM that running jobs reserved but don't use
+	// counts. They rarely all need the most at the same moment.
+	together = 0.8
 )
 
 // counted is how many cores a running job takes from the budget. It is never
@@ -56,6 +60,20 @@ func (j Job) counted(now time.Time) float64 {
 		return j.CPU
 	}
 	return min(j.CPU, j.UsedCPU+margin)
+}
+
+// growth is how much more RAM the running jobs may still take together. The
+// largest single one always counts in full.
+func growth(l Limits, running []Job) float64 {
+	most, sum := 0.0, 0.0
+	for _, r := range running {
+		u := max(0, r.RAM-r.UsedRAM)
+		most, sum = max(most, u), sum+u
+	}
+	if l.HardRAM {
+		return sum
+	}
+	return max(most, together*sum)
 }
 
 func (l Limits) long(now time.Time, j Job) bool { return now.Sub(j.Queued) > l.StarveWait }
@@ -111,12 +129,12 @@ func Next(now time.Time, lim Limits, running, queued []Job, last map[string]time
 	if done {
 		return id, why
 	}
-	var cpu, ram, unused float64
+	unused := growth(lim, running)
+	cpu, ram := 0.0, unused
 	folder := map[string]int{}
 	for _, r := range running {
 		cpu += r.counted(now)
-		ram += max(r.RAM, r.UsedRAM)
-		unused += max(0, r.RAM-r.UsedRAM)
+		ram += r.UsedRAM
 		folder[r.Dir+"\x00"+r.Rule] = r.ID
 	}
 	var blocker *Job

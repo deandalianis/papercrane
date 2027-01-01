@@ -27,7 +27,7 @@ import (
 var page []byte
 
 // Version is shown by the command line and the status page.
-const Version = "1.5.0"
+const Version = "1.5.1"
 
 // Event is one line of a job's output stream.
 type Event struct {
@@ -198,7 +198,7 @@ func (s *Server) State() State {
 	in := s.startsIn()
 	for _, j := range s.sorted() {
 		v := *j
-		v.StartsIn = in[j.ID]
+		v.StartsIn, v.EndsIn = in[j.ID], s.endsIn(j)
 		st.Active = append(st.Active, v)
 	}
 	for i := len(s.history) - 1; i >= 0 && len(st.History) < 100; i-- {

@@ -112,6 +112,19 @@ func usualTime(history []*Job, j *Job, elapsed time.Duration) (time.Duration, bo
 	return past[len(past)/2], true
 }
 
+// endsIn estimates in how many seconds a running job ends, or returns 0 if
+// nobody can tell. The lock must be held.
+func (s *Server) endsIn(j *Job) int {
+	if j.State != Running || s.budget.Focus {
+		return 0
+	}
+	elapsed := time.Since(j.Started)
+	if d, ok := usualTime(s.history, j, elapsed); ok {
+		return max(1, int((d-elapsed).Seconds()+0.5))
+	}
+	return 0
+}
+
 // startsIn estimates in how many seconds each waiting job starts. It leaves out
 // the jobs for which nobody can tell. The lock must be held.
 func (s *Server) startsIn() map[int]int {
