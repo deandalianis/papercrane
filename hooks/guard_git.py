@@ -648,6 +648,8 @@ def run():
     try:
         return main()
     except Exception as error:  # noqa: BLE001 - a guard bug must not stop all work
+        if os.environ.get("DEAN_WORKFLOW_STRICT_HOOK"):
+            raise  # run_hook.py then asks the chat's own copy
         text = "dean-agent-workflow: guard failed: %s: %s" % (type(error).__name__, error)
         sys.stderr.write(text + "\n")
         sys.stdout.write(json.dumps({"systemMessage": text}) + "\n")

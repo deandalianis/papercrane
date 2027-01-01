@@ -77,7 +77,7 @@ class PauseAndResumeTest(Case):
         self.addCleanup(patch.stop)
 
     def begin(self, chats=None, mode="now", **more):
-        return flow.begin(self.chats if chats is None else chats, mode, "me", "Pause now", **more)
+        return flow.begin(self.chats if chats is None else chats, mode, "me", "Pause now", **(more or {"buildq": True}))
 
     def states(self):
         return {c["id"]: c["state"] for c in flow.load()["run"]["chats"]}
@@ -126,6 +126,15 @@ class PauseAndResumeTest(Case):
         run = flow.add(self.chats)
         self.assertEqual([c["id"] for c in run["chats"]], ["a", "boss", "b", "c"])
         self.assertTrue(pause_state.load(self.wet)["all"])
+        flow.stopped("b", "done", finished=True)
+        flow.add([self.chats[1], self.chats[3], {"id": "boss", "title": "runs DRY", "cwd": self.dry}])
+        self.assertEqual(self.states(), {"a": "asked", "b": "asked", "c": "asked", "boss": "asked"})
+
+    def test_a_coordinator_that_works_is_stopped_and_comes_last(self):
+        self.begin([{"id": "boss", "title": "runs DRY", "cwd": self.dry}, self.chats[0],
+                    dict(self.chats[1], startedBy="me")])
+        self.assertEqual(self.states(), {"boss": "asked", "a": "asked", "b": "asked"})
+        self.assertEqual(self.ids(), ["a", "b", "boss"])
 
     def test_what_the_owner_paused_stays_paused(self):
         pause_state.pause(self.wet, reason="holiday")
@@ -186,15 +195,29 @@ class PauseAndResumeTest(Case):
             run = self.begin()
         self.assertIn("in use", run["problems"][0])
         self.assertTrue(pause_state.load(self.dry)["all"])
+        self.assertEqual(flow.set_mode("now")["problems"], [])  # tried again
+        self.assertTrue(pause_state.load(self.wet)["all"])
         flow.end(anyway=True)
         self.assertIsNone(pause_state.load(self.dry)["all"])
 
     def test_a_pause_that_cant_be_lifted_keeps_the_update(self):
         self.begin()
         with mock.patch.object(pause_state, "resume_after_update", side_effect=RuntimeError("in use")):
+            self.assertEqual(self.ids(), ["c"])
+            self.assertEqual(self.states()["a"], "asked")
+            for chat in ("a", "b", "c", "boss"):
+                flow.mark(chat, "resumed")
             with self.assertRaises(flow.Refused):
-                flow.end(anyway=True)
-        self.assertTrue(flow.load()["run"])
+                flow.end()
+        flow.end()
+        self.assertIsNone(pause_state.load(self.dry)["all"])
+
+    def test_a_project_that_is_gone_doesnt_block_the_end(self):
+        self.begin()
+        shutil.rmtree(self.wet)
+        self.assertEqual(self.ids(), ["a", "b", "c", "boss"])
+        flow.end(anyway=True)
+        self.assertIsNone(flow.load()["run"])
 
     def test_a_forgotten_update_is_told(self):
         self.begin()
@@ -211,13 +234,17 @@ class PauseAndResumeTest(Case):
         with mock.patch.object(flow, "check", return_value=None):
             with self.assertRaises(flow.Refused):
                 self.begin()
-            self.assertEqual(self.begin(restart=True)["why"], "a restart")
-            self.assertEqual(flow.install(), "")
-            with self.assertRaises(flow.Refused):
-                self.begin(restart=True)
+        with self.assertRaises(flow.Refused):
+            self.begin(restart=False)
+        # A new buildq that the owner wasn't asked about is left alone.
+        self.assertEqual(self.begin(restart=True)["why"], "a restart")
+        self.assertEqual(flow.restarted(), "early")
+        self.assertEqual(flow.install(), "")
+        with self.assertRaises(flow.Refused):
+            self.begin(restart=True)
 
     def test_command_line(self):
-        code, out, _err = self.run_tool("begin", "--chats", "-", "--said", "yes", stdin=json.dumps(
+        code, out, _err = self.run_tool("begin", "--chats", "-", "--said", "yes", "--buildq", stdin=json.dumps(
             [{"sessionId": "me", "cwd": self.dry}, {"sessionId": "a", "cwd": self.dry, "title": "DRY-12"}]))
         self.assertEqual(code, 0)
         self.assertIn('Send this to each chat that is "asked"', out)
@@ -229,7 +256,7 @@ class PauseAndResumeTest(Case):
         self.assertEqual(self.run_tool("end")[0], 1)
         self.assertEqual(self.run_tool("end", "--anyway")[0], 0)
         self.assertEqual(self.run_tool("status")[1], "No update is going on.\n")
-        self.assertEqual(self.run_tool("begin", "--chats", "-", "--said", "yes", stdin="{oops")[0], 1)
+        self.assertEqual(self.run_tool("begin", "--chats", "-", "--said", "yes", "--buildq", stdin="{oops")[0], 1)
 
     def test_a_broken_state_file_is_an_empty_one(self):
         self.write("[oops", "config", "dean-agent-workflow", "update.json")
@@ -237,11 +264,12 @@ class PauseAndResumeTest(Case):
 
     def test_restart(self):
         self.begin()
-        for before, here, told in (("1 x", "1 x", False), ("1 x", "2 y", True), ("", "2 y", None), ("1 x", "", None)):
+        for before, here, told in (("1 x", "1 x", "no"), ("1 x", "2 y", "yes"), ("", "2 y", "unknown"),
+                                   ("1 x", "", "unknown")):
             with mock.patch.object(flow, "app_instance", return_value=before):
                 flow.before_restart()
             with mock.patch.object(flow, "app_instance", return_value=here):
-                self.assertIs(flow.restarted(), told)
+                self.assertEqual(flow.restarted(), told)
 
 
 class BuildqTest(Case):
@@ -291,7 +319,7 @@ class BuildqTest(Case):
         shutil.copy(exe, self.exe)
 
     def begin(self):
-        flow.begin([], said="yes")
+        flow.begin([], said="yes", buildq=True)
 
     def test_offers_until_someone_asks(self):
         text = flow.offer(self.repo)
@@ -300,6 +328,9 @@ class BuildqTest(Case):
         self.assertTrue(flow.answer("asked"))
         self.assertFalse(flow.answer("asked"))
         self.assertEqual(flow.offer(self.repo), "")
+        flow.answer("later")
+        self.assertEqual(flow.offer(self.repo), "")
+        self.assertTrue(flow.answer("asked"))  # the owner brought it up after all
         flow.answer("skip")
         self.assertEqual(flow.offer(self.repo), "")
         self.source("1.6.0")
@@ -321,6 +352,25 @@ class BuildqTest(Case):
         self.assertEqual(flow._read(self.exe), "1.5.0")
         self.assertEqual(self.ran, ["build", "install 1.5.0", "status"])
         self.assertTrue(flow.load()["run"]["installed"])
+
+    def test_a_newer_source_since_the_question(self):
+        self.begin()
+        self.source("1.6.0")
+        self.assertIn("The new buildq says it is 1.5.0, not 1.6.0", flow.install())  # the stand-in builds 1.5.0
+        self.assertEqual(flow.load()["run"]["buildq"], {"from": "1.4.0", "to": "1.6.0"})
+
+    def test_no_end_while_it_installs(self):
+        self.begin()
+
+        def end_too_early(_exe):
+            with self.assertRaises(flow.Refused):
+                flow.end(anyway=True)
+            with self.assertRaises(flow.Refused):
+                flow.install()
+            shutil.copy(_exe, self.exe)
+        with mock.patch.object(flow, "install_program", side_effect=end_too_early):
+            self.assertEqual(flow.install(), "")
+        flow.end()
 
     def test_the_old_one_is_put_back_and_the_queue_goes_on(self):
         self.begin()
@@ -381,14 +431,20 @@ class RunHookTest(Case):
         self.assertIn("DRY-<number>", self.hook("session_start")[1])
 
     def test_the_newer_copy_decides(self):
-        self.write("import sys\nprint(len(sys.stdin.read()) > 9)\nsys.stderr.write('new rule')\nsys.exit(2)\n",
+        self.write("import sys\nprint(len(sys.stdin.read()) > 9)\nsys.stderr.write('dean-agent-workflow: new rule')\nsys.exit(2)\n",
                    "newer", "hooks", "guard_git.py")
-        self.assertEqual(self.hook(command="git status"), (2, "True\n", "new rule"))
+        self.assertEqual(self.hook(command="git status"), (2, "True\n", "dean-agent-workflow: new rule"))
 
     def test_a_broken_newer_copy_is_passed_over(self):
-        self.write("this is no Python", "newer", "hooks", "guard_git.py")
-        self.assertEqual(self.hook()[0], 2)
-        self.assertEqual(self.hook(command="git status")[0], 0)
+        # No Python, other arguments, and a bug that the guard would otherwise swallow.
+        with open(os.path.join(HOOKS, "guard_git.py"), encoding="utf-8") as f:
+            bug = f.read().replace("def main():", "def main():\n    return missing", 1)
+        for broken in ("this is no Python", "import argparse\np = argparse.ArgumentParser()\np.add_argument('x')\n"
+                       "p.parse_args()\n", bug):
+            shutil.copytree(HOOKS, os.path.join(self.newer, "hooks"), dirs_exist_ok=True)
+            self.write(broken, "newer", "hooks", "guard_git.py")
+            self.assertEqual(self.hook()[0], 2)
+            self.assertEqual(self.hook(command="git status")[0], 0)
 
 
 if __name__ == "__main__":

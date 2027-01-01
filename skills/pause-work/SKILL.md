@@ -31,8 +31,8 @@ While a project finishes up:
 - An item in progress is one with a branch. `git worktree add` is refused for any other item,
   except one that repairs the integration branch.
 - The merge train goes on.
-- A coordinator starts nothing, also in keep-going mode and when a finished item unblocks
-  another. It archives finished sessions as usual. When the last one is finished, it tells the
+- A coordinator starts nothing else than such a repair, also in keep-going mode and when a
+  finished item unblocks another. It archives finished sessions as usual. When the last one is finished, it tells the
   owner that everything is finished and paused.
 - An item that gets stuck moves to Blocked as usual and doesn't hold up the pause.
 

@@ -22,7 +22,8 @@ owner.
    Blocked, see "Resume an item" below. If the project or the item is paused (the
    rules at session start say so, or `pause_state.py status --item KEY-12`), do not
    start it: say so and wait (`pause-work`). The same holds for an item that is not in
-   progress yet while the project is finishing up. If any other check fails, stop and ask.
+   progress yet while the project is finishing up, unless it repairs the integration branch.
+   If any other check fails, stop and ask.
 3. Read its **Difficulty** line, or rate it as
    [model-and-effort.md](../coordinate-items/model-and-effort.md) says if it has none.
    If you know the model and effort you run on and the "Item session" row asks for

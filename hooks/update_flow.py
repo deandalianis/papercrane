@@ -8,9 +8,9 @@ Claude app or the PC. What must outlast the restart is kept in one file,
     {
       "answer": {"buildq": "1.5.0", "choice": "asked" | "later" | "skip", "until": <seconds>},
       "run":    null, or {"id", "since", "touched", "driver", "mode", "why", "said", "restart",
-                 "buildq": {"from", "to"} or null, "projects": [folder, ...], "problems": [...],
+                 "buildq": {"from", "to"} or null, "projects": [folder, ...], "handled": [...], "problems": [...],
                  "chats": [{"id", "title", "root", "role", "state", "item", "where"}, ...],
-                 "installed": bool, "failed": text, "queue_paused": bool or null, "app": text}
+                 "installed": bool, "failed": text, "queue_paused": bool or null, "installing": <seconds>, "app": text}
     }
 
 A chat's state is asked, stopped, finished, resumed, left (still paused by the owner) or
@@ -18,7 +18,7 @@ gone. Chats are given as a JSON list: [{"id", "title", "cwd", "startedBy"}, ...]
 
     python update_flow.py check [--fetch]
     python update_flow.py answer asked | later | skip
-    python update_flow.py begin --chats FILE|- [--mode now|finish] --said TEXT [--restart] [--why TEXT]
+    python update_flow.py begin --chats FILE|- [--mode now|finish] --said TEXT [--buildq] [--restart]
     python update_flow.py add --chats FILE|-
     python update_flow.py mode now | finish
     python update_flow.py stopped --where TEXT [--item KEY-12] [--finished] [--chat ID]
@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -155,6 +156,12 @@ def buildq_version(exe):
     return None
 
 
+def source_version():
+    match = re.search(r'const Version = "([^"]+)"',
+                      _read(os.path.join(source(), "internal", "server", "http.go")) or "")
+    return match.group(1) if match else None
+
+
 def check(fetch=False):
     """Return {"from", "to"} when the source has a newer buildq than the installed one."""
     exe = buildq_exe()
@@ -163,9 +170,7 @@ def check(fetch=False):
     if fetch:
         call(["git", "-C", os.path.dirname(source()), "pull", "--quiet", "--ff-only"], timeout=60,
              env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
-    match = re.search(r'const Version = "([^"]+)"',
-                      _read(os.path.join(source(), "internal", "server", "http.go")) or "")
-    new, old = match.group(1) if match else None, buildq_version(exe)
+    new, old = source_version(), buildq_version(exe)
     if version_tuple(new) and version_tuple(new) > (version_tuple(old) or ()):
         return {"from": old or "missing", "to": new}
     return None
@@ -178,7 +183,7 @@ def answer(choice):
     new = (check() or {}).get("to")
     with editing() as state:
         before = state["answer"]
-        if choice == "asked" and before.get("buildq") == new and before.get("until", 0) > time.time():
+        if choice == "asked" == before.get("choice") and before.get("buildq") == new and before.get("until", 0) > time.time():
             return False
         quiet = QUIET[choice]
         state["answer"] = {"buildq": new, "choice": choice, "until": time.time() + quiet if quiet else 0}
@@ -237,16 +242,18 @@ def item_in(text, root):
 
 def entries(chats, known, driver):
     """Turn the given chats, and the chats that started them, into entries of the run."""
-    made, seen = [], set(known)
+    made, seen = [], set(known) | {driver}
+    bosses = {chat.get("startedBy") for chat in chats}
     for chat in chats:
-        if chat["id"] in seen or chat["id"] == driver:
+        if chat["id"] in seen:
             continue
         seen.add(chat["id"])
         root, item = None, None
         with contextlib.suppress(RuntimeError, OSError):
             root = main_folder(chat.get("cwd"))
             item = item_in(chat.get("title"), root)
-        made.append({"id": chat["id"], "title": chat.get("title") or "", "root": root, "role": "work",
+        made.append({"id": chat["id"], "title": chat.get("title") or "", "root": root,
+                     "role": "coordinator" if chat["id"] in bosses else "work",
                      "state": "asked", "item": item, "where": ""})
     for chat in chats:
         boss = chat.get("startedBy")
@@ -258,45 +265,55 @@ def entries(chats, known, driver):
     return made
 
 
-def begin(chats, mode="now", driver="", said="", restart=False, why=""):
+def begin(chats, mode="now", driver="", said="", restart=False, buildq=False):
     """Pause the projects of these chats and remember the chats. Return the run."""
-    new = check()
-    if not new and not restart:
-        raise Refused("There is no new buildq. To pause everything for a restart, add --restart.")
+    new = check() if buildq else None
+    if buildq and not new:
+        raise Refused("There is no new buildq.")
+    if not buildq and not restart:
+        raise Refused("Say what this is for: --buildq, --restart or both.")
     with editing() as state:
         if state["run"]:
             raise Refused("An update is already going on, since %s. See: status" % state["run"]["since"])
         state["run"] = {
             "id": "update-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), "since": pause_state.now(),
             "driver": driver, "mode": mode, "said": said, "restart": restart, "buildq": new,
-            "why": why or " and ".join((["buildq " + new["to"]] if new else []) + (["a restart"] if restart else [])),
-            "projects": [], "problems": [], "chats": [], "installed": False, "failed": "", "queue_paused": None,
-            "app": ""}
+            "why": " and ".join((["buildq " + new["to"]] if new else []) + (["a restart"] if restart else [])),
+            "projects": [], "handled": [], "problems": [], "chats": [], "installed": False, "failed": "", "queue_paused": None,
+            "installing": 0, "app": ""}
     return add(chats)
 
 
 def add(chats):
-    """Pause more chats. Everything is written down before anything is paused."""
+    """Pause more chats, also ones that began to work again. All is written down before it is paused."""
     with editing() as state:
         run = active(state)
+        working = {c["id"] for c in chats} - {run["driver"]}
+        for chat in run["chats"]:
+            if chat["id"] in working:
+                chat["state"] = "asked"
         made = entries(chats, [c["id"] for c in run["chats"]], run["driver"])
         run["chats"] += made
-        fresh = sorted({c["root"] for c in made if c["root"]} - set(run["projects"]))
-        run["projects"] += fresh
-    return pause_projects(fresh)
+        run["projects"] += sorted({c["root"] for c in made if c["root"]} - set(run["projects"]))
+    return pause_projects()
 
 
-def pause_projects(projects, again=False):
+def pause_projects():
+    """Pause each project, or change the mode of its pause. One that failed is tried again."""
     run = active(load())
-    problems = []
-    for project in projects:
+    handled, problems = list(run["handled"]), []
+    for project in run["projects"]:
         try:
-            pause_state.pause_for_update(project, run["id"], "update-workflow, for %s" % run["why"], run["mode"], again)
+            # Once handled, a project that is not paused any more was resumed by the owner.
+            pause_state.pause_for_update(project, run["id"], "update-workflow, for %s" % run["why"], run["mode"],
+                                         project in handled)
+            if project not in handled:
+                handled.append(project)
         except (RuntimeError, OSError) as error:
             problems.append("%s could not be paused: %s" % (project, error))
     with editing() as state:
         run = active(state)
-        run["problems"] = problems
+        run["handled"], run["problems"] = handled, problems
     return run
 
 
@@ -305,7 +322,7 @@ def set_mode(mode):
     with editing() as state:
         run = active(state)
         run["mode"] = mode
-    return pause_projects(run["projects"], again=True)
+    return pause_projects()
 
 
 STOP_NOW = """\
@@ -375,20 +392,7 @@ def free_queue(run):
 
 def install_program(exe):
     """Let a copy of buildq install itself. It waits for running builds, so it may take long."""
-    stop = time.time() + 4 * 3600
-    with tempfile.TemporaryFile() as out:
-        with subprocess.Popen([exe, "install"], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT) as work:
-            while True:
-                try:
-                    code = work.wait(timeout=60)
-                    break
-                except subprocess.TimeoutExpired:
-                    touch()
-                    if time.time() > stop:
-                        work.kill()
-        out.seek(0)
-        if code:
-            raise Refused("buildq's install failed (%d): %s" % (code, out.read().decode("utf-8", "replace")[-600:]))
+    call([exe, "install"], timeout=4 * 3600)
 
 
 def install_buildq(run):
@@ -421,17 +425,46 @@ def install_buildq(run):
             raise Refused("%s\nThe old buildq was put back." % error)
 
 
+def installing(run):
+    return time.time() - (run["installing"] or 0) < 180
+
+
+@contextlib.contextmanager
+def heartbeat():
+    """Show every minute that the install still runs."""
+    done = threading.Event()
+
+    def beat():
+        while not done.wait(60):
+            with contextlib.suppress(Exception):
+                with editing() as state:
+                    active(state)["installing"] = time.time()
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+
+
 def install():
     """Install the new buildq. Return what went wrong, or ""."""
     with editing() as state:
         run = active(state)
         if not run["buildq"] or run["installed"]:
             return ""
+        if installing(run):
+            raise Refused("An install is running already. If it was cut off, try again in three minutes.")
+        run["installing"] = time.time()
+        # The app may have brought an even newer one since the owner was asked.
+        run["buildq"]["to"] = source_version() or run["buildq"]["to"]
         if run["queue_paused"] is None:
             run["queue_paused"] = queue_paused()
     problem = ""
     try:
-        install_buildq(run)
+        with heartbeat():
+            install_buildq(run)
     except (Refused, OSError) as error:
         problem = str(error)
     try:
@@ -439,7 +472,7 @@ def install():
     except Refused as error:
         problem = (problem + "\nThe build queue is still paused. Run: buildq resume (%s)" % error).strip()
     with editing() as state:
-        active(state).update(installed=not problem, failed=problem)
+        active(state).update(installed=not problem, failed=problem, installing=0)
     return problem
 
 
@@ -462,14 +495,19 @@ def app_instance():
 def before_restart():
     app = app_instance()
     with editing() as state:
-        active(state)["app"] = app
+        active(state)["app"] = app or "unknown"
     return app
 
 
 def restarted():
-    """True or False, or None when it can't be told."""
-    before, here = active(load())["app"], app_instance()
-    return before != here if before and here else None
+    """Return yes, no, unknown, or early when the owner was not asked to restart yet."""
+    before = active(load())["app"]
+    if not before:
+        return "early"
+    here = app_instance()
+    if before == "unknown" or not here:
+        return "unknown"
+    return "no" if before == here else "yes"
 
 
 # --- Resuming -------------------------------------------------------------------------
@@ -487,24 +525,29 @@ The chats that were stopped are told to carry on. Go through your wake steps
 
 
 def resume_projects():
-    """Lift the pauses this update made. Return what is still paused, and why."""
-    run, still = active(load()), []
+    """Lift the pauses this update made. Return what the owner paused, and what could not be lifted."""
+    run, still, stuck = active(load()), [], []
     for project in run["projects"]:
         try:
             if not pause_state.resume_after_update(project, run["id"]) and pause_state.load(project).get("all"):
                 still.append("%s stays paused: the owner paused it" % project)
         except (RuntimeError, OSError) as error:
-            still.append("%s could not be resumed: %s" % (project, error))
-    return still
+            if os.path.isdir(project):  # a project that is gone needs no resuming
+                stuck.append("%s could not be resumed: %s" % (project, error))
+    return still, stuck
 
 
-def still_paused(chat):
+def paused_by(chat, run):
+    """Who keeps this chat's work paused: "owner", "update", or ""."""
     if not chat["root"]:
-        return False
+        return ""
     try:
-        return bool(pause_state.paused_entry(pause_state.load(chat["root"]), chat["item"])[0])
+        scope, entry = pause_state.paused_entry(pause_state.load(chat["root"]), chat["item"])
     except (RuntimeError, OSError):
-        return False
+        return ""
+    if not scope:
+        return ""
+    return "update" if (entry or {}).get("update") == run["id"] else "owner"
 
 
 def next_chats(count, me=""):
@@ -521,9 +564,11 @@ def next_chats(count, me=""):
                 break
             if chat["state"] not in ("asked", "stopped"):
                 continue
-            if still_paused(chat):
+            by = paused_by(chat, run)
+            if by == "owner":
                 chat["state"] = "left"
-                continue
+            if by:
+                continue  # one whose pause could not be lifted comes with the next call
             out.append((chat, (COORDINATE if chat["role"] == "coordinator" else CARRY_ON).format(
                 why=run["why"], said=run["said"], where=": " + chat["where"] if chat["where"] else "")))
     return out
@@ -537,17 +582,19 @@ def mark(chat, what):
 def end(anyway=False):
     """Close the update. Return what the owner should hear."""
     run = active(load())
+    if installing(run):
+        raise Refused("buildq is being installed. Wait for that first; it goes back by itself if it fails.")
     left = [c for c in run["chats"] if c["state"] in ("asked", "stopped")]
     if left and not anyway:
         raise Refused("Not all chats go on yet. Message them (next) and mark them:\n%s" % "\n".join(
             "- %s  %s  %s" % (c["id"], c["state"], c["title"]) for c in left))
-    still = resume_projects()
-    if any("could not be resumed" in s for s in still):
-        raise Refused("\n".join(still + ["Try again in a minute."]))
+    still, stuck = resume_projects()
+    if stuck and not anyway:
+        raise Refused("\n".join(stuck + ["Try again in a minute."]))
     free_queue(run)
     with editing() as state:
         state["run"] = None
-    return report(run) + still
+    return report(run) + still + stuck
 
 
 def report(run):
@@ -585,8 +632,8 @@ def main(argv=None):
     p.add_argument("--chats", required=True, help="a JSON file, or - for the standard input")
     p.add_argument("--mode", choices=("now", "finish"), default="now")
     p.add_argument("--said", required=True, help="the owner's answer, word for word")
+    p.add_argument("--buildq", action="store_true", help="the owner agreed to install the new buildq")
     p.add_argument("--restart", action="store_true", help="the Claude app or the PC will be restarted")
-    p.add_argument("--why", default="")
     p.add_argument("--driver", default=me)
     sub.add_parser("add").add_argument("--chats", required=True)
     sub.add_parser("mode").add_argument("mode", choices=("now", "finish"))
@@ -624,7 +671,7 @@ def run_command(args):
             raise Refused("Another chat is asking the owner already.")
     elif args.command in ("begin", "add", "mode"):
         if args.command == "begin":
-            run = begin(read_chats(args.chats), args.mode, args.driver, args.said, args.restart, args.why)
+            run = begin(read_chats(args.chats), args.mode, args.driver, args.said, args.restart, args.buildq)
         else:
             run = add(read_chats(args.chats)) if args.command == "add" else set_mode(args.mode)
         print("\n".join(report(run)))
@@ -646,15 +693,17 @@ def run_command(args):
         print("Noted." if before_restart() else "This app can't be told apart from a restarted one.")
     elif args.command == "restarted":
         told = restarted()
-        print({True: "The app was restarted.", False: "The app was not restarted yet.",
-               None: "It can't be told whether the app was restarted."}[told])
-        return {True: 0, False: 3, None: 2}[told]
+        print({"yes": "The app was restarted.", "no": "The app was not restarted yet.",
+               "unknown": "It can't be told whether the app was restarted.",
+               "early": "The owner was not asked to restart yet."}[told])
+        return {"yes": 0, "no": 3, "unknown": 2, "early": 4}[told]
     elif args.command == "next":
         chats = next_chats(args.count, args.me)
         for chat, text in chats:
             print("=== %s  %s\n%s\n" % (chat["id"], chat["title"], text))
         left = [c for c in active(load())["chats"] if c["state"] in ("asked", "stopped")]
         print("%d more after these." % (len(left) - len(chats)))
+        print("\n".join(resume_projects()[1]))
     elif args.command == "mark":
         mark(args.chat, args.state)
     elif args.command == "end":

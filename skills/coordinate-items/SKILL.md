@@ -32,7 +32,8 @@ as cards and say so).
 When the owner says to pause or resume, everything or one item, use the `pause-work`
 skill. It keeps the pause in a state file that every session in the project sees, so
 a pause outlasts your chat. When you start, and on every wake, read its `status` first:
-while the project is paused or finishing up, start nothing.
+while the project is paused or finishing up, start nothing. One exception: while it finishes
+up, start an item that repairs the integration branch, because merge trains wait for it.
 
 ## Starting items
 

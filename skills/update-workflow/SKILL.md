@@ -16,7 +16,7 @@ restart.
 ```
 python "<plugin>/hooks/update_flow.py" check [--fetch]
 python "<plugin>/hooks/update_flow.py" answer asked | later | skip
-python "<plugin>/hooks/update_flow.py" begin --chats - --said "<the owner's answer>" [--mode now|finish] [--restart]
+python "<plugin>/hooks/update_flow.py" begin --chats - --said "<the owner's answer>" [--mode now|finish] [--buildq] [--restart]
 python "<plugin>/hooks/update_flow.py" add --chats -
 python "<plugin>/hooks/update_flow.py" mode now | finish
 python "<plugin>/hooks/update_flow.py" wait [--minutes 15]
@@ -34,7 +34,8 @@ Otherwise another chat drives it: leave it alone.
 ## Ask the owner
 
 1. Run `check --fetch`. If nothing is newer and no restart is wanted, say so and stop.
-2. Run `answer asked`. If it fails, another chat is asking: stop.
+2. If the owner brought it up in this chat, skip this step. Otherwise run `answer asked`. If it
+   fails, another chat is asking: stop.
 3. Ask with the question tool. For a new buildq, say that running builds are finished first
    and waiting ones stay in line. The options:
    - **Install now (Recommended):** nothing is paused. Chats only wait longer for a build.
@@ -43,28 +44,29 @@ Otherwise another chat drives it: leave it alone.
    - **Later:** the question comes back tomorrow.
 
    For a restart, ask only "Stop now" or "Finish running items first", unless the owner
-   already said which.
+   already said which. If a new buildq is ready too, ask whether to install it on the way.
 4. "Later": run `answer later`. If the owner never wants this version: `answer skip`.
 
-"Install now" is `begin` with an empty list (`[]`), then "Install".
+"Install now" is `begin --buildq` with an empty list (`[]`), then "Install".
 
 ## Pause
 
 1. List the chats with `mcp__ccd_session_mgmt__list_sessions`, with a limit of 200. Take those whose
    `state` is "working". The others do nothing until someone writes to them. Leave out yourself.
-2. Give them to the tool on its standard input. Add `--restart` if the app or the PC will be
-   restarted:
+2. Give them to the tool on its standard input. Add `--buildq` if the owner agreed to
+   install it, and `--restart` if the app or the PC will be restarted:
 
    ```
-   python "<plugin>/hooks/update_flow.py" begin --mode now --said "<answer>" --chats - <<'END'
+   python "<plugin>/hooks/update_flow.py" begin --buildq --mode now --said "<answer>" --chats - <<'END'
    [{"id": "local_...", "title": "...", "cwd": "...", "startedBy": "local_..."}]
    END
    ```
 
    Write folders with forward slashes. Keep `startedBy`: coordinators are told to go on too.
-3. For a restart, make the scheduled task now ("Restart", step 1), due in two hours. Should
-   this chat die, the work is still resumed.
+3. For a restart, make the scheduled task now ("Restart", step 1), due in two hours. It is the
+   safety net in case this chat dies.
 4. Send the text that `begin` prints to each chat it shows as "asked" (`SendMessage`).
+   If it shows that a project could not be paused, run `mode` with the same mode to try again.
 5. Run `wait` in the background. It ends when every chat has stopped, or after its time.
    - **Mode now:** 15 minutes. Then look at the chats that are left. One that is no longer
      "working" has stopped. For the others ask the owner: wait longer, or go on anyway.
@@ -77,7 +79,7 @@ If the owner cancels, do "Resume".
 
 Run `install` in the background: it waits for running builds. It builds buildq, installs it,
 checks it, and puts the old one back if it doesn't work. If it fails, tell the owner why in
-one line. You may run it again.
+one line. You may run it again. Don't end the update while it runs.
 
 Then go to "Restart" if the owner wanted one, otherwise to "Resume".
 
@@ -94,7 +96,8 @@ Only the owner restarts the Claude app or the PC. Never do it yourself.
    > that drives this is <chat id>.
 
    If the task is due while the app is closed, it runs when the app starts.
-2. List the chats again. If one started working since, give it to `add` and have it stop too.
+2. List the chats again. Give every one that is "working" to `add`, also if it had stopped
+   before, and have it stop too.
 3. Run `before-restart`, and make the task due in 4 minutes (`update_scheduled_task`).
 4. Ask the owner to quit the app completely, also from the system tray, and to open it
    again. Say that the work then goes on by itself, and that "resume" in this chat does the
@@ -110,6 +113,9 @@ You are the scheduled task, or the owner said "resume".
    - **Not yet (3):** resume nothing. Send the driving chat "The app was not restarted yet" and
      end. The driving chat makes the task due again in 15 minutes. After four times it asks
      the owner whether to resume without a restart.
+   - **Too early (4):** the owner was not asked to restart yet. If the driving chat has a process
+     (`live` is true), send it "Make the safety task due in two hours again" and end. It does
+     that and asks the owner nothing. If it has none, go to "Resume".
    - **Can't tell (2):** look at `list_sessions`. If the driving chat has no process (`live` is
      false), the app was restarted. Otherwise do as for "not yet".
 
