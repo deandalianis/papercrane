@@ -52,9 +52,10 @@ running builds. The RAM limit holds back new builds.
 `buildq ui` opens it.
 
 - The top shows how many cores and how much RAM the running jobs reserve, how much they
-  really use, and the budget. Each running job shows its own share.
-- Waiting jobs are listed in the order they should start, with a rough estimate when
-  there is one. Both change as jobs finish or arrive. You can group them by project.
+  really use, and the budget. Each running job shows its own share. Reserved cores can pass
+  the budget, because after its first minute a job counts for about what it uses.
+- Waiting jobs are listed in the order buildq considers them, with a rough estimate when
+  there is one. A small job may pass one that doesn't fit yet. You can group them by project.
 - Finished jobs can be searched by project, item, title and command. "Failed only" also
   finds failures that a pipe hid and passes that name failed tests. Both cover only the
   latest 100 finished jobs.

@@ -180,8 +180,10 @@ async function saveBudget() {
 const budget = () => draft || { cpu: Math.min(state.budget.cpu, state.cores), ram_gb: state.budget.ram_gb, min_free_ram_gb: state.config.min_free_ram_gb };
 
 const L = 46, T = 14, W = 736, H = 372;
+// Running jobs may reserve more cores than the PC has, so the map widens to fit them.
+const mapCores = () => Math.max(state.cores, Math.ceil(running().reduce((a, j) => a + j.cpu, 0)));
 function drawMap() {
-  const svg = $('map'), b = budget(), cores = state.cores, gb = Math.max(1, state.total_gb);
+  const svg = $('map'), b = budget(), cores = mapCores(), gb = Math.max(1, state.total_gb);
   const x = (c) => L + Math.min(c, cores) / cores * W, y = (g) => T + H - Math.min(g, gb) / gb * H;
   const out = [];
   const defs = sv('defs', {});
@@ -231,7 +233,7 @@ $('map').addEventListener('pointerdown', (e) => {
 $('map').addEventListener('pointermove', (e) => {
   if (!dragging) return;
   const r = $('map').getBoundingClientRect(), k = 800 / r.width;
-  const c = ((e.clientX - r.left) * k - L) / W * state.cores, g = (T + H - (e.clientY - r.top) * k) / H * state.total_gb;
+  const c = ((e.clientX - r.left) * k - L) / W * mapCores(), g = (T + H - (e.clientY - r.top) * k) / H * state.total_gb;
   draft = { ...draft, cpu: Math.min(state.cores, Math.max(1, Math.round(c))), ram_gb: Math.min(Math.floor(state.total_gb), Math.max(1, Math.round(g))) };
   drawMap(); drawTotals(); drawControls();
 });
@@ -268,14 +270,15 @@ function bar(reserved, used, max, limit) {
 const running = () => state.active.filter((j) => j.state === 'running');
 function drawTotals() {
   const run = running(), b = budget(), sum = (k) => run.reduce((a, j) => a + j[k], 0);
-  const part = (name, unit, reserved, used, limit, pc, total) => {
+  const part = (name, unit, reserved, used, limit, pc, total, more = '') => {
     const figure = (kind, label, v) => el('div', {}, el('b', { textContent: n1(v) }), el('i', { className: kind }), label);
     const share = !run.length ? 'Nothing is running.' : reserved > 0 ? `Running jobs use ${Math.round(used / reserved * 100)}% of what they reserve.` : '';
     return el('div', {}, el('strong', { textContent: name }),
       el('div', { className: 'figures' }, figure('reserved', 'reserved', reserved), figure('used', 'used', used), figure('budget', 'budget', limit)),
-      bar(reserved, used, Math.max(total, reserved, used, limit, 1), limit), el('small', { textContent: `${share} The whole PC uses ${n1(pc)} of ${n1(total)} ${unit}.` }));
+      bar(reserved, used, Math.max(total, reserved, used, limit, 1), limit), el('small', { textContent: `${share} The whole PC uses ${n1(pc)} of ${n1(total)} ${unit}.${more}` }));
   };
-  $('totals').replaceChildren(part('CPU cores', 'cores', sum('cpu'), sum('now_cpu'), b.cpu, state.cpu_busy * state.cores, state.cores),
+  $('totals').replaceChildren(part('CPU cores', 'cores', sum('cpu'), sum('now_cpu'), b.cpu, state.cpu_busy * state.cores, state.cores,
+    sum('cpu') > b.cpu ? ' Reserved can pass the budget: after its first minute, a job counts for about what it uses.' : ''),
     part('RAM in GB', 'GB', sum('ram_gb'), sum('now_ram_gb'), b.ram_gb, state.total_gb - state.free_gb, Math.round(state.total_gb)));
 }
 function loadOf(j) {
