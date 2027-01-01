@@ -3,8 +3,8 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
-	"time"
 )
 
 func TestWorktreesShareAProject(t *testing.T) {
@@ -54,53 +54,78 @@ func TestBrokenConfigKeepsDefaults(t *testing.T) {
 	}
 }
 
-func TestBudgetAt(t *testing.T) {
+func TestBudgetNow(t *testing.T) {
 	c := Default(64)
-	c.CPU, c.RAMGB = 12, 32
-	c.Modes = []Mode{{"Night", "23:00", "08:00", 22, 44}, {"Lunch", "13:00", "14:00", 20, 40}}
+	c.CPU, c.RAMGB, c.MinFreeRAMGB = 12, 32, 10
+	c.Away, c.Manual, c.Gaming = Amount{22, 44, 4}, Amount{6, 20, 8}, Amount{5, 10, 12}
 	c.Programs = []Program{{"League of Legends.exe", 4, 12}, {"render.exe", 0, 8}}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	at := func(clock string, full bool, programs ...string) Budget {
-		now, _ := time.Parse("15:04", clock)
-		return c.BudgetAt(now, func(n string) bool {
-			for _, p := range programs {
-				if SameProgram(p, n) {
-					return true
-				}
-			}
-			return false
-		}, full)
+	now := func(game string, away bool, programs ...string) Budget {
+		return c.BudgetNow(func(n string) bool {
+			return slices.ContainsFunc(programs, func(p string) bool { return SameProgram(p, n) })
+		}, game, away)
 	}
 	for _, x := range []struct {
-		b    Budget
-		name string
-		cpu  float64
+		b         Budget
+		name      string
+		cpu, free float64
 	}{
-		{at("12:00", false), "Normal", 12}, {at("23:00", false), "Night", 22}, {at("07:59", false), "Night", 22},
-		{at("08:00", false), "Normal", 12}, {at("13:30", false), "Lunch", 20},
-		{at("02:00", false, "league of legends"), "League of Legends", 4},
-		{at("12:00", true), "a full-screen game", c.Quiet.CPU},
+		{now("", false), "Normal", 12, 10}, {now("", true), "Away", 22, 4},
+		{now("", true, "league of legends"), "League of Legends", 4, 12},
+		{now("valheim", false), "valheim", 5, 12}, {now("valheim", true), "Away", 22, 4},
+		{now("valheim", false, "league of legends"), "League of Legends", 4, 12},
 	} {
-		if x.b.Name != x.name || x.b.CPU != x.cpu {
-			t.Errorf("got %+v, want %s %v", x.b, x.name, x.cpu)
+		if x.b.Name != x.name || x.b.CPU != x.cpu || x.b.MinFreeRAMGB != x.free {
+			t.Errorf("got %+v, want %s %v %v", x.b, x.name, x.cpu, x.free)
 		}
 	}
-	if b := at("12:00", false, "League of Legends.exe", "render.exe"); !b.Hold || b.CPU != 1 || !b.Focus {
+	if b := now("", false, "League of Legends.exe", "render.exe"); !b.Hold || b.CPU != 1 || !b.Focus {
 		t.Errorf("the strictest program must win, got %+v", b)
 	}
-	c.Mode = "night"
-	if b := at("12:00", false, "render.exe"); b.CPU != 22 {
-		t.Errorf("a mode set by hand must win, got %+v", b)
+	c.Mode = "manual"
+	if b := now("valheim", false, "render.exe"); b.Amount != c.Manual || b.Focus || b.Hold {
+		t.Errorf("manual must win, got %+v", b)
 	}
-	c.Mode = "nope"
+	c.Mode = "night"
 	if c.Validate() == nil {
 		t.Error("an unknown mode was accepted")
 	}
-	c.Mode, c.Modes[0].From = "", "25:00"
+	c.Mode, c.Away.CPU = "auto", 0
 	if c.Validate() == nil {
-		t.Error("a wrong time was accepted")
+		t.Error("no cores while away were accepted")
+	}
+}
+
+func TestOldModesBecomeTheBudgetForBeingAway(t *testing.T) {
+	t.Setenv("BUILDQ_HOME", t.TempDir())
+	load := func(text string) Config {
+		t.Helper()
+		if err := os.WriteFile(Path("config.json"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(Default(64))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := load(`{"cpu": 18, "ram_gb": 22, "min_free_ram_gb": 10, "mode": "night", "fullscreen_games": false, "quiet": {"name": "", "cpu": 3, "ram_gb": 9}, "modes": [
+		{"name": "Lunch", "from": "", "to": "", "cpu": 20, "ram_gb": 30}, {"name": "Night", "from": "00:00", "to": "08:00", "cpu": 23, "ram_gb": 45}]}`)
+	if c.Mode != "auto" || c.Away != (Amount{23, 45, 4}) || c.Manual != (Amount{18, 22, 10}) || c.Gaming != (Amount{3, 9, 10}) || c.DetectGames || c.AwayMinutes != 10 {
+		t.Errorf("got %+v", c)
+	}
+	// Once saved, it isn't an old file any more.
+	c.Mode, c.Away.CPU = "manual", 9
+	if err := Save(c); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := Load(Default(64)); err != nil || again.Mode != "manual" || again.Away.CPU != 9 {
+		t.Errorf("got %+v %v", again, err)
+	}
+	if c := load(`{"cpu": 5, "modes": []}`); c.Mode != "auto" || c.Away != Default(64).Away || c.Manual.CPU != 5 {
+		t.Errorf("got %+v", c)
 	}
 }
 

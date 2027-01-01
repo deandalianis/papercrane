@@ -38,7 +38,7 @@ Use
   budget [--cpu N] [--ram N] [--free N]
                           show or change the overall CPU cores, RAM in GB, and
                           RAM to always leave free
-  mode [NAME]             show or pick a mode: auto, normal, quiet or your own
+  mode [auto|manual]      auto gives builds less during games and more while you are away
   first [PROGRAM] [--cpu N] [--remove]
                           builds step aside while this program runs, using at
                           most N cores (0 starts no new builds)
@@ -393,7 +393,7 @@ func control(name string, args []string) int {
 			return fail(err)
 		}
 		fmt.Printf("All builds together may use %g of %d CPU cores and %g of %.0f GB RAM.\nNew builds wait if less than %g GB RAM would stay free.\n",
-			s.Budget.CPU, s.Cores, s.Budget.RAMGB, s.TotalGB, s.Config.MinFreeRAMGB)
+			s.Budget.CPU, s.Cores, s.Budget.RAMGB, s.TotalGB, s.Budget.MinFreeRAMGB)
 		fmt.Println(describe(s))
 	case "mode":
 		if len(args) > 0 {
@@ -406,13 +406,15 @@ func control(name string, args []string) int {
 			return fail(err)
 		}
 		fmt.Println(describe(s))
-		for _, m := range s.Config.Modes {
-			when := "only when you pick it"
-			if m.From != "" {
-				when = m.From + " to " + m.To
-			}
-			fmt.Printf("  %-10s %g cores, %g GB, %s\n", m.Name, m.CPU, m.RAMGB, when)
+		g := s.Config
+		fmt.Printf("  auto    %g cores and %g GB while you use the PC\n", g.CPU, g.RAMGB)
+		if g.DetectGames {
+			fmt.Printf("          %g cores and %g GB while a game runs\n", g.Gaming.CPU, g.Gaming.RAMGB)
 		}
+		if g.AwayMinutes > 0 {
+			fmt.Printf("          %g cores and %g GB when it is locked or unused for %d minutes\n", g.Away.CPU, g.Away.RAMGB, g.AwayMinutes)
+		}
+		fmt.Printf("  manual  %g cores and %g GB, always\n", g.Manual.CPU, g.Manual.RAMGB)
 	case "first":
 		return first(c, args)
 	case "pause", "resume":
@@ -508,19 +510,15 @@ func status(s server.State, full bool) {
 }
 
 func describe(s server.State) string {
-	b, how := s.Budget, " (picked automatically)"
-	if s.Config.Mode != "" {
-		how = " (picked by you; `buildq mode auto` goes back)"
-	}
-	switch b.Kind {
-	case "program", "fullscreen":
+	switch b := s.Budget; b.Kind {
+	case "program", "gaming":
 		return "Builds are stepping aside for " + b.Name + "."
-	case "mode":
-		if b.Until != "" {
-			how = " until " + b.Until
-		}
+	case "away":
+		return "Mode: auto. You are away, so builds may use more until you are back."
+	case "manual":
+		return "Mode: manual. `buildq mode auto` goes back."
 	}
-	return "Mode: " + b.Name + how
+	return "Mode: auto. You are using the PC, so the normal budget applies."
 }
 
 func first(c *client.Client, args []string) int {
@@ -546,7 +544,7 @@ func first(c *client.Client, args []string) int {
 	}
 	if n := strings.Join(name, " "); n != "" {
 		if cpu < 0 {
-			cpu = s.Config.Quiet.CPU
+			cpu = s.Config.Gaming.CPU
 		}
 		if !strings.Contains(n, ".") && runtime.GOOS == "windows" {
 			n += ".exe"

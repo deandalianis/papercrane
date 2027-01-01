@@ -3,6 +3,7 @@
 package proc
 
 import (
+	"regexp"
 	"strings"
 	"time"
 )
@@ -34,6 +35,50 @@ type Process struct {
 type Window struct {
 	Title string
 	PID   int
+}
+
+// Presence is what shows whether somebody uses the PC.
+type Presence struct {
+	Idle       time.Duration // since the last key press or mouse movement; 0 if unknown
+	Locked     bool          // or showing the screen saver, or another user's desktop
+	Fullscreen bool          // a film, a game or a presentation covers the screen
+	Game       bool          // a game has exclusive use of the screen
+	Front      int           // the process whose window has the keyboard; 0 if unknown
+}
+
+// filmTime is how long something may cover the screen without any input before
+// it counts as left running.
+const filmTime = 3 * time.Hour
+
+// Away reports whether nobody uses the PC, given how long it may take between
+// two inputs.
+func (p Presence) Away(after time.Duration) bool {
+	if after <= 0 {
+		return false
+	}
+	if p.Fullscreen {
+		after = max(after, filmTime)
+	}
+	return p.Locked || p.Idle >= after
+}
+
+// helper matches programs that come with a game but aren't the game.
+var helper = regexp.MustCompile(`(?i)launcher|clientux|setup|install|crash|anticheat`)
+
+// gameNames turns the paths of games into file names without .exe, each under
+// its name in lower case.
+func gameNames(paths []string) map[string]string {
+	out := map[string]string{}
+	for _, p := range paths {
+		n := p[strings.LastIndexAny(p, `\/`)+1:]
+		if strings.HasSuffix(strings.ToLower(n), ".exe") {
+			n = n[:len(n)-4]
+		}
+		if n != "" && !helper.MatchString(n) {
+			out[strings.ToLower(n)] = n
+		}
+	}
+	return out
 }
 
 // IsVM reports whether a process is the virtual machine that Docker and WSL

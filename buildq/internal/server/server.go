@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -161,6 +162,11 @@ type Server struct {
 	stopOnce sync.Once
 	warning  string
 	budget   config.Budget
+	present  func() proc.Presence
+	known    func() map[string]string
+	games    map[string]string // the games Windows knows, by lower-case name
+	gamesAt  time.Time
+	playing  map[int]string // the running ones, by process
 	focusEnd time.Time
 	seen     map[string]bool // programs running now, in lower case
 	vm       proc.Process
@@ -193,7 +199,7 @@ func New(exe, token string) (*Server, error) {
 	s := &Server{
 		def: config.Default(float64(sys.TotalRAM) / proc.GB), exe: exe, token: token, session: randomHex(),
 		codes: map[string]time.Time{}, jobs: map[int]*Job{}, nextID: 1, last: map[string]time.Time{},
-		learned: map[string][]cost{}, sys: sys, wake: make(chan struct{}, 1), stop: make(chan struct{}),
+		learned: map[string][]cost{}, sys: sys, present: proc.Present, known: proc.Games, wake: make(chan struct{}, 1), stop: make(chan struct{}),
 		seen: map[string]bool{}, passes: map[string]pass{}, fails: map[string]failure{},
 	}
 	for _, d := range []string{"logs", "tmp", "tickets"} {
@@ -226,10 +232,17 @@ func (s *Server) look() {
 	if list == nil {
 		return
 	}
-	s.seen = make(map[string]bool, len(list))
+	if now.Sub(s.gamesAt) > time.Minute {
+		s.games, s.gamesAt = s.known(), now
+	}
+	s.seen, s.playing = make(map[string]bool, len(list)), map[int]string{}
 	vm := proc.Process{}
 	for _, p := range list {
-		s.seen[strings.TrimSuffix(strings.ToLower(p.Name), ".exe")] = true
+		name := strings.TrimSuffix(strings.ToLower(p.Name), ".exe")
+		s.seen[name] = true
+		if g, ok := s.games[name]; ok {
+			s.playing[p.PID] = g
+		}
 		if proc.IsVM(p.Name) {
 			vm.PID, vm.RAM, vm.CPU = vm.PID+p.PID, vm.RAM+p.RAM, vm.CPU+p.CPU
 		}
@@ -242,17 +255,42 @@ func (s *Server) look() {
 	s.vm, s.vmAt = vm, now
 }
 
-// choose works out the budget. Quiet starts at once, but ends only after the
+// game names the game that is running, or nothing. One in front of the others
+// counts as covering the screen: a game pad doesn't count as input.
+func (s *Server) game(here *proc.Presence) string {
+	if !s.cfg.DetectGames {
+		return ""
+	}
+	name := ""
+	for pid, g := range s.playing {
+		if slices.ContainsFunc(s.cfg.NotGames, func(n string) bool { return config.SameProgram(n, g) }) {
+			continue
+		}
+		if pid == here.Front {
+			here.Fullscreen = true
+			return g
+		}
+		name = max(name, g) // always the same one of several
+	}
+	if name == "" && here.Game {
+		return "a full-screen game"
+	}
+	return name
+}
+
+// choose works out the budget. Stepping aside starts at once, but ends only after the
 // program has been gone for a while, so a restart doesn't cause a burst.
 func (s *Server) choose() (changed bool) {
 	now := time.Now()
-	b := s.cfg.BudgetAt(now, func(n string) bool {
+	here := s.present()
+	game := s.game(&here)
+	b := s.cfg.BudgetNow(func(n string) bool {
 		return s.seen[strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".exe")]
-	}, proc.FullscreenGame())
-	byProgram := func(k string) bool { return k == "program" || k == "fullscreen" }
+	}, game, here.Away(time.Duration(s.cfg.AwayMinutes)*time.Minute))
+	byProgram := func(k string) bool { return k == "program" || k == "gaming" }
 	if byProgram(b.Kind) {
 		s.focusEnd = now.Add(30 * time.Second)
-	} else if byProgram(s.budget.Kind) && now.Before(s.focusEnd) && (s.cfg.Mode == "" || s.cfg.Mode == "auto") && s.stillListed() {
+	} else if byProgram(s.budget.Kind) && now.Before(s.focusEnd) && s.cfg.Mode == "auto" && s.stillListed() {
 		return false
 	}
 	changed = b != s.budget
@@ -261,8 +299,8 @@ func (s *Server) choose() (changed bool) {
 }
 
 func (s *Server) stillListed() bool {
-	if s.budget.Kind == "fullscreen" {
-		return s.cfg.FullscreenGames
+	if s.budget.Kind == "gaming" {
+		return s.cfg.DetectGames && !slices.ContainsFunc(s.cfg.NotGames, func(n string) bool { return config.SameProgram(n, s.budget.Name) })
 	}
 	for _, p := range s.cfg.Programs {
 		if config.SameProgram(p.Name, s.budget.Name) {
@@ -573,7 +611,7 @@ func (s *Server) schedule() {
 				queued = append(queued, v)
 			}
 		}
-		lim := sched.Limits{CPU: s.budget.CPU, RAM: s.budget.RAMGB, MinFree: s.cfg.MinFreeRAMGB,
+		lim := sched.Limits{CPU: s.budget.CPU, RAM: s.budget.RAMGB, MinFree: s.budget.MinFreeRAMGB,
 			FreeRAM: float64(s.sys.FreeRAM) / proc.GB, MaxJobs: s.cfg.MaxJobs,
 			RAMWait: time.Duration(s.cfg.RAMWaitMinutes) * time.Minute, StarveWait: 5 * time.Minute}
 		if s.budget.Focus {

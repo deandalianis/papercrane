@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/deandalianis/buildq/internal/rules"
 )
@@ -30,12 +29,15 @@ type Config struct {
 	RAMWaitMinutes  int          `json:"ram_wait_minutes"`
 	KeepLogs        int          `json:"keep_logs"`
 	MaxLogMB        int64        `json:"max_log_mb"`
-	Mode            string       `json:"mode"` // "" is automatic; or "normal", "quiet" or a mode's name
-	Modes           []Mode       `json:"modes"`
+	Mode            string       `json:"mode"` // "auto" or "manual"
+	Manual          Amount       `json:"manual"`
+	Away            Amount       `json:"away"`         // while nobody uses the PC
+	AwayMinutes     int          `json:"away_minutes"` // without input; 0 never counts as away
 	Programs        []Program    `json:"programs"`
-	Quiet           Program      `json:"quiet"` // used for "quiet" and full-screen games
-	FullscreenGames bool         `json:"fullscreen_games"`
-	ReuseMinutes    int          `json:"reuse_minutes"` // 0 always runs checks again
+	Gaming          Amount       `json:"gaming"` // 0 cores starts no new builds
+	DetectGames     bool         `json:"detect_games"`
+	NotGames        []string     `json:"not_games,omitempty"` // found by mistake
+	ReuseMinutes    int          `json:"reuse_minutes"`       // 0 always runs checks again
 	Paused          bool         `json:"paused"`
 	AllProjects     bool         `json:"all_projects"`
 	Projects        []string     `json:"projects"`
@@ -44,13 +46,11 @@ type Config struct {
 	Rules           []rules.Rule `json:"rules,omitempty"`
 }
 
-// Mode is a budget that applies between two times of day.
-type Mode struct {
-	Name  string  `json:"name"`
-	From  string  `json:"from"` // 24-hour "HH:MM"; empty means only by hand
-	To    string  `json:"to"`
-	CPU   float64 `json:"cpu"`
-	RAMGB float64 `json:"ram_gb"`
+// Amount is what builds may use, and the RAM they must leave free.
+type Amount struct {
+	CPU          float64 `json:"cpu"`
+	RAMGB        float64 `json:"ram_gb"`
+	MinFreeRAMGB float64 `json:"min_free_ram_gb"`
 }
 
 // Program is something that matters more than builds while it runs.
@@ -60,15 +60,18 @@ type Program struct {
 	RAMGB float64 `json:"ram_gb"`
 }
 
-// Default uses three quarters of the cores and half the RAM.
+// Default uses three quarters of the cores and half the RAM, and nearly
+// everything while nobody uses the PC.
 func Default(ramGB float64) Config {
 	cores := float64(runtime.NumCPU())
+	free := math.Min(4, math.Floor(ramGB*0.1))
+	normal := Amount{math.Max(1, math.Floor(cores*0.75)), math.Max(1, math.Floor(ramGB*0.5)), free}
 	return Config{
-		Modes:    []Mode{{Name: "Night", From: "00:00", To: "08:00", CPU: math.Max(1, cores-2), RAMGB: math.Max(1, math.Floor(ramGB*0.7))}},
-		Programs: []Program{}, Quiet: Program{CPU: math.Max(1, math.Floor(cores/6)), RAMGB: math.Max(1, math.Floor(ramGB*0.2))},
-		FullscreenGames: true, ReuseMinutes: 120,
-		Port: 7717, CPU: math.Max(1, math.Floor(float64(runtime.NumCPU())*0.75)),
-		RAMGB: math.Max(1, math.Floor(ramGB*0.5)), MinFreeRAMGB: math.Min(4, math.Floor(ramGB*0.1)),
+		Mode: "auto", Manual: normal, AwayMinutes: 10,
+		Away:     Amount{math.Max(1, cores-1), math.Max(1, math.Floor(ramGB*0.75)), free},
+		Programs: []Program{}, Gaming: Amount{math.Max(1, math.Floor(cores/6)), math.Max(1, math.Floor(ramGB*0.2)), free},
+		DetectGames: true, ReuseMinutes: 120,
+		Port: 7717, CPU: normal.CPU, RAMGB: normal.RAMGB, MinFreeRAMGB: normal.MinFreeRAMGB,
 		LowPriority: true, RunLimitMinutes: 60, OrphanMinutes: 15, RAMWaitMinutes: 10,
 		KeepLogs: 200, MaxLogMB: 500, Projects: []string{},
 	}
@@ -85,30 +88,21 @@ func (c Config) Validate() error {
 		return errors.New("ram_gb must be at least 1")
 	case !(c.MinFreeRAMGB >= 0) || c.MinFreeRAMGB > 65536:
 		return errors.New("min_free_ram_gb can't be negative")
-	case c.MaxJobs < 0 || c.RunLimitMinutes < 0 || c.OrphanMinutes < 0 || c.RAMWaitMinutes < 0 || c.ReuseMinutes < 0 || c.KeepLogs < 1 || c.MaxLogMB < 1:
+	case c.MaxJobs < 0 || c.RunLimitMinutes < 0 || c.OrphanMinutes < 0 || c.RAMWaitMinutes < 0 || c.AwayMinutes < 0 || c.ReuseMinutes < 0 || c.KeepLogs < 1 || c.MaxLogMB < 1:
 		return errors.New("limits can't be negative, and keep_logs and max_log_mb must be at least 1")
 	}
-	names := map[string]bool{"": true, "auto": true, "normal": true, "quiet": true}
-	for _, m := range c.Modes {
-		k := strings.ToLower(m.Name)
-		if names[k] {
-			return fmt.Errorf("the mode name %q is empty, used twice or reserved", m.Name)
-		}
-		names[k] = true
-		if !(m.CPU >= 1) || !(m.RAMGB >= 1) {
-			return fmt.Errorf("mode %s needs at least 1 core and 1 GB", m.Name)
-		}
-		if _, ok := minutes(m.From); !ok && m.From+m.To != "" {
-			return fmt.Errorf("mode %s: times look like 23:30", m.Name)
-		}
-		if _, ok := minutes(m.To); !ok && m.From+m.To != "" {
-			return fmt.Errorf("mode %s: times look like 23:30", m.Name)
+	if c.Mode != "auto" && c.Mode != "manual" {
+		return fmt.Errorf("the mode is auto or manual, not %q", c.Mode)
+	}
+	if !(c.Gaming.MinFreeRAMGB >= 0) || c.Gaming.MinFreeRAMGB > 65536 {
+		return errors.New("gaming can't leave less than 0 GB free")
+	}
+	for name, a := range map[string]Amount{"manual": c.Manual, "away": c.Away} {
+		if !(a.CPU >= 1) || a.CPU > 4096 || !(a.RAMGB >= 1) || a.RAMGB > 65536 || !(a.MinFreeRAMGB >= 0) || a.MinFreeRAMGB > 65536 {
+			return fmt.Errorf("%s needs at least 1 core and 1 GB, and can't leave less than 0 GB free", name)
 		}
 	}
-	if !names[strings.ToLower(c.Mode)] {
-		return fmt.Errorf("there is no mode called %q", c.Mode)
-	}
-	for _, p := range append([]Program{{"quiet", c.Quiet.CPU, c.Quiet.RAMGB}}, c.Programs...) {
+	for _, p := range append([]Program{{"gaming", c.Gaming.CPU, c.Gaming.RAMGB}}, c.Programs...) {
 		if strings.TrimSpace(p.Name) == "" || strings.ContainsAny(p.Name, `/\\`) {
 			return errors.New("a program needs its file name only, such as game.exe")
 		}
@@ -120,24 +114,17 @@ func (c Config) Validate() error {
 	return err
 }
 
-func minutes(s string) (int, bool) {
-	t, err := time.Parse("15:04", s)
-	return t.Hour()*60 + t.Minute(), err == nil
-}
-
 // Budget is what builds may use right now, and why.
 type Budget struct {
-	Kind  string  `json:"kind"` // normal, mode, quiet, program or fullscreen
-	Name  string  `json:"name"`
-	CPU   float64 `json:"cpu"`
-	RAMGB float64 `json:"ram_gb"`
-	Until string  `json:"until,omitempty"`
-	Focus bool    `json:"focus"` // keep builds away from the other cores
-	Hold  bool    `json:"hold"`  // start nothing new
+	Kind string `json:"kind"` // normal, gaming, away, manual or program
+	Name string `json:"name"`
+	Amount
+	Focus bool `json:"focus"` // keep builds away from the other cores
+	Hold  bool `json:"hold"`  // start nothing new
 }
 
-func (p Program) budget(kind, name string) Budget {
-	return Budget{Kind: kind, Name: name, CPU: max(1, p.CPU), RAMGB: p.RAMGB, Focus: true, Hold: p.CPU < 1}
+func (c Config) stepAside(kind, name string, cpu, ram float64) Budget {
+	return Budget{Kind: kind, Name: name, Amount: Amount{max(1, cpu), ram, c.Gaming.MinFreeRAMGB}, Focus: true, Hold: cpu < 1}
 }
 
 // SameProgram compares program names, with or without .exe.
@@ -146,46 +133,29 @@ func SameProgram(a, b string) bool {
 	return cut(a) == cut(b)
 }
 
-// BudgetAt picks the budget. A mode chosen by hand wins, then programs, then
-// the time of day.
-func (c Config) BudgetAt(now time.Time, running func(string) bool, fullscreen bool) Budget {
-	normal := Budget{Kind: "normal", Name: "Normal", CPU: c.CPU, RAMGB: c.RAMGB}
-	switch strings.ToLower(c.Mode) {
-	case "", "auto":
-	case "normal":
-		return normal
-	case "quiet":
-		return c.Quiet.budget("quiet", "Quiet")
-	default:
-		for _, m := range c.Modes {
-			if strings.EqualFold(m.Name, c.Mode) {
-				return Budget{Kind: "mode", Name: m.Name, CPU: m.CPU, RAMGB: m.RAMGB}
-			}
-		}
+// BudgetNow picks the budget. Manual wins. In auto, programs that come first do,
+// then it matters whether somebody uses the PC, and whether for a game.
+func (c Config) BudgetNow(running func(string) bool, game string, away bool) Budget {
+	if c.Mode == "manual" {
+		return Budget{Kind: "manual", Name: "Manual", Amount: c.Manual}
 	}
 	var best *Budget
 	for _, p := range c.Programs {
 		if running(p.Name) {
-			if b := p.budget("program", strings.TrimSuffix(p.Name, ".exe")); best == nil || b.Hold || b.CPU < best.CPU && !best.Hold {
+			if b := c.stepAside("program", strings.TrimSuffix(p.Name, ".exe"), p.CPU, p.RAMGB); best == nil || b.Hold || b.CPU < best.CPU && !best.Hold {
 				best = &b
 			}
 		}
 	}
-	if best != nil {
+	switch {
+	case best != nil:
 		return *best
+	case away:
+		return Budget{Kind: "away", Name: "Away", Amount: c.Away}
+	case game != "":
+		return c.stepAside("gaming", game, c.Gaming.CPU, c.Gaming.RAMGB)
 	}
-	if fullscreen && c.FullscreenGames {
-		return c.Quiet.budget("fullscreen", "a full-screen game")
-	}
-	at := now.Hour()*60 + now.Minute()
-	for _, m := range c.Modes {
-		from, ok1 := minutes(m.From)
-		to, ok2 := minutes(m.To)
-		if ok1 && ok2 && (from < to && at >= from && at < to || from > to && (at >= from || at < to)) {
-			return Budget{Kind: "mode", Name: m.Name, CPU: m.CPU, RAMGB: m.RAMGB, Until: m.To}
-		}
-	}
-	return normal
+	return Budget{Kind: "normal", Name: "Normal", Amount: Amount{c.CPU, c.RAMGB, c.MinFreeRAMGB}}
 }
 
 // Home is where buildq keeps its settings, logs and history.
@@ -217,10 +187,40 @@ func Load(def Config) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return def, fmt.Errorf("config.json: %w", err)
 	}
+	c.upgrade(b)
 	if err := c.Validate(); err != nil {
 		return def, fmt.Errorf("config.json: %w", err)
 	}
 	return c, nil
+}
+
+// upgrade turns the modes of version 1.4 and older into the budget for being
+// away: the largest of them, which was the one for the night.
+func (c *Config) upgrade(file []byte) {
+	var old struct {
+		Away       *Amount
+		Modes      []Amount
+		Quiet      *Amount
+		Fullscreen *bool `json:"fullscreen_games"`
+	}
+	if json.Unmarshal(file, &old) != nil || old.Away != nil {
+		return
+	}
+	c.Mode = "auto"
+	c.Away.MinFreeRAMGB = min(c.Away.MinFreeRAMGB, c.MinFreeRAMGB)
+	c.Manual = Amount{c.CPU, c.RAMGB, c.MinFreeRAMGB}
+	if old.Quiet != nil {
+		c.Gaming.CPU, c.Gaming.RAMGB = old.Quiet.CPU, old.Quiet.RAMGB
+	}
+	c.Gaming.MinFreeRAMGB = c.MinFreeRAMGB
+	if old.Fullscreen != nil {
+		c.DetectGames = *old.Fullscreen
+	}
+	for i, m := range old.Modes {
+		if i == 0 || m.CPU > c.Away.CPU {
+			c.Away.CPU, c.Away.RAMGB = m.CPU, m.RAMGB
+		}
+	}
 }
 
 // Save validates and writes config.json.

@@ -95,7 +95,8 @@ func setup(t *testing.T, edit func(*config.Config)) *env {
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "claude"))
 	c := config.Default(64)
 	c.Port, c.CPU, c.RAMGB, c.MinFreeRAMGB = port, float64(runtime.NumCPU()), 8, 0
-	c.Modes = nil // the time of day must not change results
+	// What somebody does on this PC must not change results.
+	c.AwayMinutes, c.DetectGames = 0, false
 	if edit != nil {
 		edit(&c)
 	}
@@ -650,8 +651,8 @@ func TestBuildsStepAsideForAProgram(t *testing.T) {
 	c := e.build("", "1", "1", "0.1", "1", "0")
 	c.Start()
 	e.until("a held job", func(s server.State) bool { return len(s.Active) == 1 && strings.Contains(s.Active[0].Why, "biggame") })
-	// Choosing a mode by hand beats the program.
-	e.must("mode", "normal")
+	// Manual beats the program.
+	e.must("mode", "manual")
 	if err := c.Wait(); err != nil {
 		t.Fatal(err)
 	}
@@ -662,19 +663,18 @@ func TestBuildsStepAsideForAProgram(t *testing.T) {
 }
 
 func TestBudgetChangesGoToTheModeInForce(t *testing.T) {
-	e := setup(t, func(c *config.Config) {
-		c.CPU, c.RAMGB = 2, 8
-		c.Modes = []config.Mode{{Name: "Late", From: "00:00", To: "23:59", CPU: 1, RAMGB: 4}}
-	})
-	if b := e.state().Budget; b.Name != "Late" {
-		t.Skip("it is 23:59")
-	}
-	e.must("budget", "--ram", "5")
+	e := setup(t, func(c *config.Config) { c.CPU, c.RAMGB = 2, 8 })
+	e.must("mode", "manual")
+	e.must("budget", "--ram", "5", "--free", "1")
 	c := e.state().Config
-	if c.RAMGB != 8 || c.Modes[0].RAMGB != 5 {
-		t.Fatalf("got normal %v, late %v", c.RAMGB, c.Modes[0].RAMGB)
+	if c.RAMGB != 8 || c.MinFreeRAMGB != 0 || c.Manual.RAMGB != 5 || c.Manual.MinFreeRAMGB != 1 {
+		t.Fatalf("got %+v", c)
 	}
-	if out, err := e.cmd("", "mode", "nonsense").CombinedOutput(); err == nil {
+	e.must("mode", "auto")
+	if b := e.state().Budget; b.Kind != "normal" || b.RAMGB != 8 {
+		t.Fatalf("got %+v", b)
+	}
+	if out, err := e.cmd("", "mode", "night").CombinedOutput(); err == nil {
 		t.Fatalf("an unknown mode was accepted: %s", out)
 	}
 }

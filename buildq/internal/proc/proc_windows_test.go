@@ -3,6 +3,7 @@ package proc
 import (
 	"os"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -32,4 +33,26 @@ func TestProcessesFindsThisOne(t *testing.T) {
 		}
 	}
 	t.Fatal("this process wasn't listed")
+}
+
+func TestPresentReadsTheLastInput(t *testing.T) {
+	a := Present()
+	time.Sleep(300 * time.Millisecond)
+	b := Present()
+	t.Logf("%+v, then %+v", a, b)
+	// Either nobody touched the PC in between, or the clock began again.
+	if d := b.Idle - a.Idle; d < 200*time.Millisecond && b.Idle > 400*time.Millisecond {
+		t.Errorf("idle went from %s to %s in 0.3 s", a.Idle, b.Idle)
+	}
+}
+
+func TestGamesCanBeRead(t *testing.T) {
+	begun := time.Now()
+	g := Games() // empty on a PC without games
+	t.Logf("%d games in %s", len(g), time.Since(begun))
+	for k, n := range g {
+		if k == "" || n == "" {
+			t.Errorf("an empty name: %q %q", k, n)
+		}
+	}
 }

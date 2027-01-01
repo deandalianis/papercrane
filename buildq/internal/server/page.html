@@ -85,13 +85,13 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
 </head>
 <body>
 <main>
-  <header><h1>buildq</h1><div id="summary" role="status">Connecting</div><label class="pick">Mode <select id="mode"></select></label><button id="pause">Pause</button></header>
+  <header><h1>buildq</h1><div id="summary" role="status">Connecting</div><label class="pick">Mode <select id="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label><button id="pause">Pause</button></header>
   <div id="problem" hidden></div>
   <section id="totals" class="totals" aria-label="Reserved and used by running jobs"></section>
   <section class="yard" aria-label="Overall budget">
     <svg id="map" viewBox="0 0 800 430" role="img" aria-label="Running builds inside the CPU and RAM budget"></svg>
     <div class="controls">
-      <p id="why"></p>
+      <p id="why"></p><button id="notGame" type="button" hidden>This is not a game</button>
       <label><span>CPU for all builds</span><br><b id="cpuText"></b><input id="cpu" type="range" min="1" step="1"></label>
       <label><span>RAM for all builds</span><br><b id="ramText"></b><input id="ram" type="range" min="1" step="1"></label>
       <label><span>Always leave free</span><br><b id="freeText"></b><input id="free" type="range" min="0" step="1"></label>
@@ -110,10 +110,14 @@ pre { margin: 0; padding: 14px 18px; overflow: auto; font: 13px/1.5 Consolas, mo
     <label>Cores left for builds <input id="programCpu" type="number" min="0" step="1" required></label>
     <button>Add program</button>
   </form>
-  <label class="tick"><input id="fullscreen" type="checkbox"> Also step aside for any game that takes over the full screen</label>
-  <h2>Modes</h2>
-  <p class="lead">Outside these times, the normal budget applies. Leave the times empty to only pick a mode by hand.</p>
-  <form id="modes"></form>
+  <h2>Budgets in auto mode</h2>
+  <p class="lead">You're away once the PC is locked or nobody has touched it for a while. A full-screen film or a game in front counts as you being here. The first key press or mouse movement ends being away.</p>
+  <form id="budgets">
+    <div class="wide"><table><thead><tr><th scope="col">When</th><th scope="col">Cores</th><th scope="col">RAM in GB</th><th scope="col">Always leave free, in GB</th></tr></thead><tbody id="budgetRows"></tbody></table></div>
+    <div class="line"><label>Minutes without input until you're away, 0 for never <input name="away_minutes" type="number" min="0" step="1" required></label><button>Save budgets</button></div>
+  </form>
+  <label class="tick"><input id="games" type="checkbox"> Recognise games by themselves, from the list Windows keeps</label>
+  <p id="notGames" class="lead"></p>
   <h2>Projects</h2><div id="projects" class="wide"></div>
   <section id="flakySection" hidden><h2>Flaky checks</h2>
   <p class="lead">These failed and then passed on the same code. A failure still counts and always runs again.</p><div id="flaky" class="wide"></div></section>
@@ -177,7 +181,7 @@ async function saveBudget() {
   } catch (e) { problem(e.message); }
   if (mine === saving && !dragging) { draft = null; load(); }
 }
-const budget = () => draft || { cpu: Math.min(state.budget.cpu, state.cores), ram_gb: state.budget.ram_gb, min_free_ram_gb: state.config.min_free_ram_gb };
+const budget = () => draft || { cpu: Math.min(state.budget.cpu, state.cores), ram_gb: state.budget.ram_gb, min_free_ram_gb: state.budget.min_free_ram_gb };
 
 const L = 46, T = 14, W = 736, H = 372;
 // Running jobs may reserve more cores than the PC has, so the map widens to fit them.
@@ -246,8 +250,9 @@ function drawControls() {
     if (Number($(id).value) !== v) $(id).value = v;
     $(id + 'Text').textContent = text;
   }
-  const f = state.budget, by = { normal: 'Normal budget', mode: f.name + (f.until ? ' until ' + f.until : ' mode'), quiet: 'Quiet, picked by you' };
+  const f = state.budget, by = { normal: state.config.mode === 'auto' && state.config.away_minutes ? "You're here: normal budget" : 'Normal budget', away: "You're away: builds may use more until you're back", manual: 'Manual: fixed until you go back to auto' };
   $('why').textContent = by[f.kind] || `Stepping aside for ${f.name}` + (f.hold ? ', nothing new starts' : '');
+  $('notGame').hidden = f.kind !== 'gaming' || f.name === 'a full-screen game';
   $('note').textContent = (state.vm_gb > 0 ? `Docker's virtual machine uses ${n1(state.vm_gb)} GB and ${n1(state.vm_cores)} cores. ` : '') + (state.cap_works ? 'The CPU limit applies at once, also to running builds. ' : '') +
     (state.config.hard_ram_limit ? 'The RAM limit is strict: builds that go over it fail.' : 'A lower RAM budget holds back new builds and never kills running ones.');
 }
@@ -421,43 +426,40 @@ $('search').oninput = $('failedOnly').onchange = () => { if (state) drawFinished
 
 let settingsKey = '';
 function drawSettings() {
-  const c = state.config, busy = document.activeElement && document.activeElement.closest('#modes, #programs, #addProgram');
-  const key = JSON.stringify([c.mode, c.modes, c.programs, c.fullscreen_games, c.reuse_minutes, state.seen]);
+  const c = state.config, busy = document.activeElement && document.activeElement.closest('#budgets, #programs, #addProgram');
+  const key = JSON.stringify([c.mode, c.cpu, c.ram_gb, c.min_free_ram_gb, c.gaming, c.away, c.away_minutes, c.programs, c.detect_games, c.not_games, c.reuse_minutes, state.seen]);
   const n = state.saved.count;
   $('saved').textContent = n ? `${n} ${n === 1 ? 'run' : 'runs'} skipped so far, saving ${span(state.saved.time / 1e6)}.` : '';
   if (key === settingsKey || busy) return;
   settingsKey = key;
-  const opts = [['', 'Automatic'], ['normal', 'Normal'], ...c.modes.map((m) => [m.name.toLowerCase(), m.name]), ['quiet', 'Quiet']];
-  $('mode').replaceChildren(...opts.map(([v, t]) => el('option', { value: v, textContent: t })));
-  $('mode').value = c.mode || '';
-  $('fullscreen').checked = c.fullscreen_games;
+  $('mode').value = c.mode;
+  $('budgetRows').replaceChildren(...[['normal', 'You use the PC', c, 1], ['gaming', 'You play a game', c.gaming, 0], ['away', "You're away", c.away, 1]].map(([name, text, v, least]) =>
+    el('tr', {}, el('th', { scope: 'row', textContent: text }), ...[['cpu', 'cores', least], ['ram_gb', 'GB of RAM', 1], ['min_free_ram_gb', 'GB left free', 0]].map(([k, what, min]) => {
+      const i = el('input', { type: 'number', name: name + '.' + k, min, step: 1, required: true, value: v[k] });
+      i.setAttribute('aria-label', `${text}: ${what}`);
+      return el('td', {}, i);
+    }))));
+  $('budgets').elements.away_minutes.value = c.away_minutes;
+  $('notGames').replaceChildren(...(c.not_games || []).flatMap((n) => {
+    const b = el('button', { type: 'button', textContent: 'It is a game' });
+    b.onclick = () => { b.blur(); act('/api/settings', { is_game: n }); };
+    return [n + " doesn't count as a game. ", b, ' '];
+  }));
+  $('games').checked = c.detect_games;
   $('reuse').checked = c.reuse_minutes > 0;
-  if (!$('programCpu').value) $('programCpu').value = c.quiet.cpu;
+  if (!$('programCpu').value) $('programCpu').value = c.gaming.cpu;
   $('programs').replaceChildren(...(c.programs.length ? c.programs.map((p) => {
     const b = el('button', { textContent: 'Remove', type: 'button' });
     b.onclick = () => { b.blur(); act('/api/settings', { drop_program: p.name }); };
     return el('div', { className: 'program' }, el('div', {}, p.name, el('small', { textContent: (p.cpu < 1 ? 'No new builds start' : `Builds get ${n1(p.cpu)} ${p.cpu === 1 ? 'core' : 'cores'}`) + (state.seen.includes(p.name) ? ', running now' : '') })), b);
   }) : [el('p', { className: 'empty', textContent: 'No programs yet. Start the program and pick it from the list, or type its file name.' })]));
-  $('modes').replaceChildren(...c.modes.map(modeRow), el('div', { className: 'line' },
-    Object.assign(el('button', { type: 'button', textContent: 'Add mode' }), { onclick: (e) => { e.target.parentNode.before(modeRow({ name: '', from: '', to: '', cpu: c.cpu, ram_gb: c.ram_gb })); $('modes').querySelectorAll('.mode:last-of-type input')[0]?.focus(); } }),
-    el('button', { textContent: 'Save modes' })));
 }
-function modeRow(m) {
-  const f = (label, name, type, value, extra) => el('label', {}, label, el('input', { name, type, value, ...extra }));
-  const b = el('button', { type: 'button', textContent: 'Remove' });
-  const row = el('div', { className: 'line mode' }, f('Name', 'name', 'text', m.name, { required: true, size: 14 }), f('From', 'from', 'time', m.from), f('To', 'to', 'time', m.to),
-    f('Cores', 'cpu', 'number', m.cpu, { min: 1, max: state.cores, required: true }), f('RAM in GB', 'ram_gb', 'number', m.ram_gb, { min: 1, required: true }), b);
-  b.onclick = () => row.remove();
-  return row;
-}
-$('modes').addEventListener('submit', (e) => {
+$('budgets').addEventListener('submit', (e) => {
   e.preventDefault();
-  const modes = [...$('modes').querySelectorAll('.mode')].map((r) => {
-    const v = (n) => r.querySelector(`[name=${n}]`).value;
-    return { name: v('name').trim(), from: v('from'), to: v('to'), cpu: Number(v('cpu')), ram_gb: Number(v('ram_gb')) };
-  });
+  const q = { normal: {}, gaming: {}, away: {} };
+  for (const [k, v] of new FormData($('budgets'))) { const [name, field] = k.split('.'); field ? (q[name][field] = Number(v)) : (q[name] = Number(v)); }
   document.activeElement.blur(); settingsKey = '';
-  act('/api/settings', { modes });
+  act('/api/settings', q);
 });
 $('addProgram').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -470,7 +472,8 @@ $('programName').addEventListener('focus', async () => {
   if (r.ok) $('open').replaceChildren(...(await r.json()).map((p) => el('option', { value: p.name, textContent: p.title })));
 });
 $('mode').onchange = () => { $('mode').blur(); act('/api/settings', { mode: $('mode').value }); };
-$('fullscreen').onchange = () => act('/api/settings', { fullscreen_games: $('fullscreen').checked });
+$('notGame').onclick = () => { $('notGame').blur(); act('/api/settings', { not_game: state.budget.name }); };
+$('games').onchange = () => act('/api/settings', { detect_games: $('games').checked });
 $('reuse').onchange = () => act('/api/settings', { reuse_minutes: $('reuse').checked ? 120 : 0 });
 
 let logFrom = null;

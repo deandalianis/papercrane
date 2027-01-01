@@ -26,7 +26,8 @@ type Caps struct {
 func NewRoot() (*Root, error)      { return &Root{}, nil }
 func (r *Root) SetCaps(Caps) error { return nil }
 func Windows() []Window            { return nil }
-func FullscreenGame() bool         { return false }
+func Present() Presence            { return Presence{} }
+func Games() map[string]string     { return nil }
 
 // Processes lists every process.
 func Processes() []Process {

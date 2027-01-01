@@ -86,8 +86,8 @@ for commands queued by hand, it uses the guess.
 
 ## Added in 1.1
 
-- **Budgets.** One function picks the budget from the settings, the clock and the
-  running programs. The service applies it every second, to running builds too.
+- **Budgets.** One function picks the budget from the settings, the running programs
+  and whether somebody uses the PC. The service applies it every second, to running builds too.
 - **Stepping aside.** Builds are moved off the first cores and given idle
   priority. The game's own priority isn't raised, because that means opening its
   process, which anti-cheat software may react to.

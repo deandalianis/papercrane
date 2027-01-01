@@ -218,10 +218,15 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		Paused       *bool           `json:"paused"`
 		AllProjects  *bool           `json:"all_projects"`
 		Mode         *string         `json:"mode"`
-		Modes        *[]config.Mode  `json:"modes"`
+		Away         *config.Amount  `json:"away"`
+		AwayMinutes  *int            `json:"away_minutes"`
 		Program      *config.Program `json:"program"`
 		DropProgram  string          `json:"drop_program"`
-		Fullscreen   *bool           `json:"fullscreen_games"`
+		DetectGames  *bool           `json:"detect_games"`
+		NotGame      string          `json:"not_game"`
+		IsGame       string          `json:"is_game"`
+		Normal       *config.Amount  `json:"normal"`
+		Gaming       *config.Amount  `json:"gaming"`
 		ReuseMinutes *int            `json:"reuse_minutes"`
 		Enable       string          `json:"enable"`
 		Disable      string          `json:"disable"`
@@ -237,19 +242,16 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	old := s.cfg
-	s.cfg.Modes = append([]config.Mode{}, old.Modes...)
 	s.cfg.Programs = append([]config.Program{}, old.Programs...)
 	// CPU and RAM change whichever budget is in force right now.
-	cpu, ram := &s.cfg.CPU, &s.cfg.RAMGB
+	cpu, ram, free := &s.cfg.CPU, &s.cfg.RAMGB, &s.cfg.MinFreeRAMGB
 	switch s.budget.Kind {
-	case "quiet", "fullscreen":
-		cpu, ram = &s.cfg.Quiet.CPU, &s.cfg.Quiet.RAMGB
-	case "mode":
-		for i := range s.cfg.Modes {
-			if s.cfg.Modes[i].Name == s.budget.Name {
-				cpu, ram = &s.cfg.Modes[i].CPU, &s.cfg.Modes[i].RAMGB
-			}
-		}
+	case "gaming":
+		cpu, ram, free = &s.cfg.Gaming.CPU, &s.cfg.Gaming.RAMGB, &s.cfg.Gaming.MinFreeRAMGB
+	case "away":
+		cpu, ram, free = &s.cfg.Away.CPU, &s.cfg.Away.RAMGB, &s.cfg.Away.MinFreeRAMGB
+	case "manual":
+		cpu, ram, free = &s.cfg.Manual.CPU, &s.cfg.Manual.RAMGB, &s.cfg.Manual.MinFreeRAMGB
 	case "program":
 		for i := range s.cfg.Programs {
 			if config.SameProgram(s.cfg.Programs[i].Name, s.budget.Name) {
@@ -265,15 +267,29 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	if q.Mode != nil {
 		s.cfg.Mode = strings.ToLower(strings.TrimSpace(*q.Mode))
-		if s.cfg.Mode == "auto" {
-			s.cfg.Mode = ""
-		}
 	}
-	if q.Modes != nil {
-		s.cfg.Modes = *q.Modes
+	if q.Away != nil {
+		s.cfg.Away = *q.Away
+		s.cfg.Away.CPU = min(s.cfg.Away.CPU, float64(runtime.NumCPU()))
 	}
-	if q.Fullscreen != nil {
-		s.cfg.FullscreenGames = *q.Fullscreen
+	if q.Gaming != nil {
+		s.cfg.Gaming = *q.Gaming
+		s.cfg.Gaming.CPU = min(s.cfg.Gaming.CPU, float64(runtime.NumCPU()))
+	}
+	if q.Normal != nil {
+		s.cfg.CPU, s.cfg.RAMGB, s.cfg.MinFreeRAMGB = min(q.Normal.CPU, float64(runtime.NumCPU())), q.Normal.RAMGB, q.Normal.MinFreeRAMGB
+	}
+	if n := strings.TrimSpace(q.NotGame); n != "" {
+		s.cfg.NotGames = append(slices.Clone(s.cfg.NotGames), n)
+	}
+	if n := strings.TrimSpace(q.IsGame); n != "" {
+		s.cfg.NotGames = slices.DeleteFunc(slices.Clone(s.cfg.NotGames), func(g string) bool { return config.SameProgram(g, n) })
+	}
+	if q.AwayMinutes != nil {
+		s.cfg.AwayMinutes = *q.AwayMinutes
+	}
+	if q.DetectGames != nil {
+		s.cfg.DetectGames = *q.DetectGames
 	}
 	if q.ReuseMinutes != nil {
 		s.cfg.ReuseMinutes = *q.ReuseMinutes
@@ -295,7 +311,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			p := *q.Program
 			p.Name = name
 			if p.RAMGB == 0 {
-				p.RAMGB = s.cfg.Quiet.RAMGB
+				p.RAMGB = s.cfg.Gaming.RAMGB
 			}
 			if at < 0 {
 				at = len(keep)
@@ -308,7 +324,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Programs = keep
 	}
 	if q.MinFreeRAMGB != nil {
-		s.cfg.MinFreeRAMGB = *q.MinFreeRAMGB
+		*free = *q.MinFreeRAMGB
 	}
 	if q.Paused != nil {
 		s.cfg.Paused = *q.Paused

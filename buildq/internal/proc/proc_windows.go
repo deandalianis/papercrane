@@ -19,6 +19,7 @@ var (
 	terminateJob         = k32.NewProc("TerminateJobObject")
 	globalMemoryStatusEx = k32.NewProc("GlobalMemoryStatusEx")
 	getSystemTimes       = k32.NewProc("GetSystemTimes")
+	getTickCount         = k32.NewProc("GetTickCount")
 )
 
 const (
@@ -271,6 +272,8 @@ var (
 	ntQuerySystemInformation = syscall.NewLazyDLL("ntdll.dll").NewProc("NtQuerySystemInformation")
 	user32                   = syscall.NewLazyDLL("user32.dll")
 	enumWindows              = user32.NewProc("EnumWindows")
+	getForegroundWindow      = user32.NewProc("GetForegroundWindow")
+	getLastInputInfo         = user32.NewProc("GetLastInputInfo")
 	isWindowVisible          = user32.NewProc("IsWindowVisible")
 	getWindowText            = user32.NewProc("GetWindowTextW")
 	getWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
@@ -379,10 +382,58 @@ func Windows() []Window {
 	return windowList
 }
 
-// FullscreenGame reports whether a game has exclusive use of the screen.
-func FullscreenGame() bool {
-	const d3dFullScreen = 3
+// Present looks for signs of somebody at the PC.
+func Present() Presence {
+	const notPresent, busy, d3dFullScreen, presentation = 1, 2, 3, 4
+	var p Presence
 	var s int32
-	r, _, _ := notificationState.Call(uintptr(unsafe.Pointer(&s)))
-	return r == 0 && s == d3dFullScreen
+	if r, _, _ := notificationState.Call(uintptr(unsafe.Pointer(&s))); r == 0 {
+		p.Locked = s == notPresent
+		p.Game = s == d3dFullScreen
+		p.Fullscreen = s == busy || s == d3dFullScreen || s == presentation
+	}
+	if h, _, _ := getForegroundWindow.Call(); h != 0 {
+		var pid uint32
+		getWindowThreadProcessID.Call(h, uintptr(unsafe.Pointer(&pid)))
+		p.Front = int(pid)
+	}
+	last := struct{ size, tick uint32 }{size: 8}
+	if r, _, _ := getLastInputInfo.Call(uintptr(unsafe.Pointer(&last))); r != 0 {
+		now, _, _ := getTickCount.Call()
+		// Both wrap around after 49 days, and so does the difference.
+		if d := int32(uint32(now) - last.tick); d > 0 {
+			p.Idle = time.Duration(d) * time.Millisecond
+		}
+	}
+	return p
+}
+
+// Games returns the games that Windows has recognized on this PC, by file name.
+// Windows adds one when it first runs. The list is only read, and no game is
+// ever opened, because anti-cheat software may react to that.
+func Games() map[string]string {
+	text := func(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
+	var root syscall.Handle
+	if syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, text(`System\GameConfigStore\Children`), 0, syscall.KEY_READ, &root) != nil {
+		return nil
+	}
+	defer syscall.RegCloseKey(root)
+	var paths []string
+	for i := uint32(0); ; i++ {
+		var name [256]uint16
+		n := uint32(len(name))
+		if syscall.RegEnumKeyEx(root, i, &name[0], &n, nil, nil, nil, nil) != nil {
+			return gameNames(paths)
+		}
+		var k syscall.Handle
+		if syscall.RegOpenKeyEx(root, &name[0], 0, syscall.KEY_READ, &k) != nil {
+			continue
+		}
+		var path [1024]uint16
+		size, kind := uint32(unsafe.Sizeof(path)), uint32(0)
+		if syscall.RegQueryValueEx(k, text("MatchedExeFullPath"), nil, &kind, (*byte)(unsafe.Pointer(&path[0])), &size) == nil && kind == syscall.REG_SZ {
+			paths = append(paths, syscall.UTF16ToString(path[:]))
+		}
+		syscall.RegCloseKey(k)
+	}
 }
