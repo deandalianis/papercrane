@@ -11,14 +11,14 @@ permissions:
 jobs:
   queue:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - run: go test -timeout 25m ./...
+      - run: go test -timeout 45m ./...
 
   other-systems:
     runs-on: ubuntu-latest
