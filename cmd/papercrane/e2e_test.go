@@ -22,12 +22,14 @@ import (
 	"github.com/deandalianis/papercrane/internal/agent"
 	"github.com/deandalianis/papercrane/internal/client"
 	"github.com/deandalianis/papercrane/internal/config"
+	"github.com/deandalianis/papercrane/internal/proc"
 	"github.com/deandalianis/papercrane/internal/server"
 )
 
 // The test binary doubles as papercrane and as a fake build tool, so these tests
 // also run on Windows without any other program installed.
 func TestMain(m *testing.M) {
+	proc.VMs = []string{"papercrane-test-vm"}
 	if strings.HasPrefix(filepath.Base(os.Args[0]), "claude") {
 		os.Exit(fakeClaude())
 	}
@@ -116,11 +118,46 @@ func setup(t *testing.T, edit func(*config.Config)) *env {
 	}
 	e := &env{t: t, port: port, dir: dir, vars: os.Environ()}
 	t.Cleanup(func() {
-		e.cmd("", "stop", "--force").Run()
-		time.Sleep(1200 * time.Millisecond)
+		// The service works in its home folder, and Windows keeps a folder that
+		// a process works in. A waiting command may also start the service again.
+		for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			e.cmd("", "stop", "--force").Run()
+			if os.RemoveAll(home) == nil && os.RemoveAll(dir) == nil && e.free() {
+				return
+			}
+		}
 	})
 	e.must("start")
 	return e
+}
+
+// free reports whether no service has the port.
+func (e *env) free() bool {
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", e.port))
+	if err == nil {
+		l.Close()
+	}
+	return err == nil
+}
+
+// down stops the service and waits until it has let go of its port.
+func (e *env) down() {
+	e.t.Helper()
+	e.must("stop", "--force")
+	for i := 0; i < 300; i++ {
+		if e.free() {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	e.t.Fatal("the service didn't stop")
+}
+
+// end kills a program and waits for it, because Windows keeps the file of a
+// running one.
+func end(c *exec.Cmd) {
+	c.Process.Kill()
+	c.Wait()
 }
 
 func (e *env) cmd(sub string, args ...string) *exec.Cmd {
@@ -264,7 +301,9 @@ func TestQueueShowsPlaces(t *testing.T) {
 	if want := []string{"1", "4", "3", "2"}; !slices.Equal(order, want) || !strings.Contains(out, "number 1: needs") {
 		t.Errorf("got %v, want %v\n%s", order, want, out)
 	}
-	e.must("stop", "--force")
+	for i := len(cmds) - 1; i >= 0; i-- { // the running one last, so that no other starts
+		e.must("cancel", fmt.Sprint(id(i)))
+	}
 	for _, c := range cmds {
 		c.Wait()
 	}
@@ -437,11 +476,10 @@ func TestServiceCrash(t *testing.T) {
 	c := e.build("", "1", "1", "20", "1", "0")
 	c.Start()
 	id := e.until("running", func(s server.State) bool { return count(s, server.Running) == 1 }).Active[0].ID
-	e.must("stop", "--force")
+	e.down()
 	if c.Wait() == nil {
 		t.Fatal("a build cut short must not look like a success")
 	}
-	time.Sleep(1200 * time.Millisecond)
 	e.must("start")
 	if h := e.state().History; len(h) != 1 || h[0].ID != id || h[0].State == server.Passed {
 		t.Fatalf("got %+v", h)
@@ -804,7 +842,7 @@ func TestBuildsStepAsideForADemandingApp(t *testing.T) {
 	if err := app.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer app.Process.Kill()
+	defer end(app)
 	s := e.until("the app to be noticed", func(s server.State) bool { return s.Budget.Kind == "demanding" })
 	if s.Budget.CPU != 1 || !s.Budget.Focus || s.Budget.Name != "bigapp" {
 		t.Fatalf("got %+v", s.Budget)
@@ -855,7 +893,7 @@ func TestBudgetChangesGoToTheModeInForce(t *testing.T) {
 
 func TestDockerMachineIsCounted(t *testing.T) {
 	e := setup(t, nil)
-	name := "vmmem"
+	name := proc.VMs[0]
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -868,17 +906,18 @@ func TestDockerMachineIsCounted(t *testing.T) {
 		return c
 	}
 	a := start("50")
-	defer a.Process.Kill()
+	defer end(a)
 	e.until("the machine", func(s server.State) bool { return s.VMGB > 0.03 })
-	c := e.cmd("", "run", "--cpu", "1", "--ram", "1", "--", os.Args[0], "fake", "5", "1", "0", "docker", "x")
+	c := e.cmd("", "run", "--cpu", "1", "--ram", "1", "--", os.Args[0], "fake", "60", "1", "0", "docker", "x")
 	c.Start()
 	e.until("a Docker job", func(s server.State) bool { return count(s, server.Running) == 1 && s.Active[0].Docker })
 	b := start("300") // the machine grows while the build runs
-	defer b.Process.Kill()
+	defer end(b)
 	s := e.until("the growth to show", func(s server.State) bool { return len(s.Active) == 1 && s.Active[0].NowRAMGB > 0.25 })
 	if s.VMGB < 0.3 {
 		t.Fatalf("machine at %v GB", s.VMGB)
 	}
+	e.must("cancel", fmt.Sprint(s.Active[0].ID))
 	c.Wait()
 	if h := e.state().History[0]; h.PeakGB < 0.25 {
 		t.Fatalf("got %+v", h)
@@ -1524,8 +1563,7 @@ func TestDoctorSaysWhatIsMissing(t *testing.T) {
 	e.must("install")
 	e.must("enable", "--all")
 	// Another program has the port.
-	e.must("stop", "--force")
-	time.Sleep(1200 * time.Millisecond)
+	e.down()
 	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", e.port))
 	if err != nil {
 		t.Fatal(err)

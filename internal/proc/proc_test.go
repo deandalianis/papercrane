@@ -34,3 +34,11 @@ func TestGameNames(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestIsVM(t *testing.T) {
+	for name, want := range map[string]bool{"vmmem": true, "vmmemWSL": true, "Vmmem.exe": true, "vmmemory": false, "docker.exe": false} {
+		if IsVM(name) != want {
+			t.Errorf("%s: want %v", name, want)
+		}
+	}
+}

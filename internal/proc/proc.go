@@ -4,6 +4,7 @@ package proc
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -81,9 +82,11 @@ func gameNames(paths []string) map[string]string {
 	return out
 }
 
-// IsVM reports whether a process is the virtual machine that Docker and WSL
-// run in.
+// VMs are the names of the virtual machine that Docker and WSL run in. Tests
+// use another name, so that a real machine on the PC doesn't count.
+var VMs = []string{"vmmem", "vmmemwsl"}
+
+// IsVM reports whether a process is such a machine.
 func IsVM(name string) bool {
-	n := strings.TrimSuffix(strings.ToLower(name), ".exe")
-	return n == "vmmem" || n == "vmmemwsl"
+	return slices.Contains(VMs, strings.TrimSuffix(strings.ToLower(name), ".exe"))
 }
