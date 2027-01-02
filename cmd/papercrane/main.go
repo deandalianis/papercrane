@@ -61,7 +61,9 @@ Use
   wait N                  wait for a job and print its result
   run [--quiet] -- command args
                           queue a command yourself; --quiet is for one that measures
-                          performance: it runs alone, while you are away
+                          performance: it runs alone, while you are away. With
+                          PAPERCRANE_FIRST=1 in the environment it goes ahead of
+                          other waiting jobs
   agent check             see whether Strata, a local model server, can run agents
   agent run --brief FILE --test "command" [--worktree DIR] [--allow "command"]...
             [--fetch DOMAIN]... [--effort low|medium|high|max] [--minutes N]
@@ -201,17 +203,25 @@ func queue(args []string) int {
 	ram := f.Float64("ram", 0, "RAM it needs, in GB")
 	quiet := f.Bool("quiet", false, "it measures performance: run it alone, while nobody uses the PC")
 	f.Parse(args)
+	first, fresh, alone := client.TakeOptions()
 	if *ticket != "" {
 		t, err := client.LoadTicket(*ticket)
 		if err != nil {
 			return fail(err)
+		}
+		t.First = t.First || first
+		t.Reuse = t.Reuse && !fresh
+		if alone { // an old result, or one of another folder, says nothing
+			t.Quiet, t.Share, t.Reuse, t.Check = true, false, false, ""
 		}
 		return client.Run(t)
 	}
 	if f.NArg() == 0 {
 		return fail(fmt.Errorf("nothing to run. For example: papercrane run -- gradlew build"))
 	}
-	t := client.Ticket{Command: strings.Join(f.Args(), " "), Argv: f.Args(), Shell: "argv", Rule: "manual", CPU: *cpu, RAMGB: *ram, Quiet: *quiet}
+	*quiet = *quiet || alone
+	// It never shows an old result, so there is nothing to do for fresh.
+	t := client.Ticket{Command: strings.Join(f.Args(), " "), Argv: f.Args(), Shell: "argv", Rule: "manual", CPU: *cpu, RAMGB: *ram, First: first, Quiet: *quiet}
 	t.Session, t.Chat = hook.Chat()
 	cwd, _ := os.Getwd()
 	cfg, _ := config.Load(config.Default(16))

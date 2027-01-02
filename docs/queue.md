@@ -216,6 +216,10 @@ Agents can put these in front of a command:
 - `PAPERCRANE_FRESH=1` runs a check even if it already passed on the same code.
 - `PAPERCRANE_QUIET=1` measures performance: see below.
 
+They also work for a script that calls `papercrane run` itself: set them in its environment.
+Each `papercrane run` there reads them, but the command that it queues doesn't get them.
+`papercrane run -- command` never shows an old result, so it doesn't need `PAPERCRANE_FRESH=1`.
+
 ## Performance tests
 
 A speed test next to ten builds measures the builds. Put `PAPERCRANE_QUIET=1` in front of any

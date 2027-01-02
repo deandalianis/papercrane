@@ -272,7 +272,8 @@ func (s Spec) Env(environ []string, m Model, job string) []string {
 	for _, e := range environ {
 		k, _, _ := strings.Cut(strings.ToUpper(e), "=")
 		if strings.HasPrefix(k, "ANTHROPIC") || strings.HasPrefix(k, "CLAUDE") && k != "CLAUDE_CODE_GIT_BASH_PATH" ||
-			k == "API_TIMEOUT_MS" || k == "PAPERCRANE_JOB" || secret.MatchString(k) {
+			k == "API_TIMEOUT_MS" || k == "PAPERCRANE_JOB" ||
+			k == "PAPERCRANE_FIRST" || k == "PAPERCRANE_FRESH" || k == "PAPERCRANE_QUIET" || secret.MatchString(k) {
 			continue
 		}
 		env = append(env, e)

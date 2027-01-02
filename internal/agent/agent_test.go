@@ -110,7 +110,7 @@ func TestArgsLimitTheTools(t *testing.T) {
 func TestEnvPassesNothingOfTheChat(t *testing.T) {
 	s := spec(t)
 	s.URL = "http://x"
-	env := s.Env([]string{"PATH=p", "ANTHROPIC_API_KEY=secret", "claude_code_x=1", "CLAUDE_CODE_GIT_BASH_PATH=b", "PAPERCRANE_JOB=7", "PAPERCRANE_HOME=h",
+	env := s.Env([]string{"PATH=p", "ANTHROPIC_API_KEY=secret", "claude_code_x=1", "CLAUDE_CODE_GIT_BASH_PATH=b", "PAPERCRANE_JOB=7", "PAPERCRANE_FIRST=1", "PAPERCRANE_FRESH=1", "PAPERCRANE_QUIET=1", "PAPERCRANE_HOME=h",
 		"GH_TOKEN=secret", "AWS_BEARER_TOKEN_BEDROCK=secret", "AWS_SECRET_ACCESS_KEY=secret", "OPENAI_API_KEY=secret", "DB_PASSWORD=secret", "OTEL_EXPORTER_OTLP_HEADERS=secret", "MONKEY=m", "PASSAGE=p"}, Model{"m", 1000}, "7")
 	all := "\n" + strings.Join(env, "\n") + "\n"
 	for _, w := range []string{"PATH=p", "CLAUDE_CODE_GIT_BASH_PATH=b", "PAPERCRANE_HOME=h", "MONKEY=m", "PASSAGE=p", "PAPERCRANE_AGENT=7", "ANTHROPIC_BASE_URL=http://x", "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000"} {
@@ -118,7 +118,7 @@ func TestEnvPassesNothingOfTheChat(t *testing.T) {
 			t.Errorf("%s is missing", w)
 		}
 	}
-	for _, w := range []string{"secret", "claude_code_x", "PAPERCRANE_JOB"} {
+	for _, w := range []string{"secret", "claude_code_x", "PAPERCRANE_JOB", "PAPERCRANE_FIRST", "PAPERCRANE_FRESH", "PAPERCRANE_QUIET"} {
 		if strings.Contains(all, w) {
 			t.Errorf("%s was passed on", w)
 		}

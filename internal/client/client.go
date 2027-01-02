@@ -157,6 +157,18 @@ type Ticket struct {
 	Early      bool              `json:"early,omitempty"`
 }
 
+// TakeOptions reads what the environment asks of this one job, for scripts that
+// call `papercrane run` themselves, and clears it, so that the job and whatever
+// it starts don't inherit it. The hook reads the same words in front of a command.
+func TakeOptions() (first, fresh, quiet bool) {
+	take := func(name string) bool {
+		v := os.Getenv(name)
+		os.Unsetenv(name)
+		return v == "1"
+	}
+	return take("PAPERCRANE_FIRST"), take("PAPERCRANE_FRESH"), take("PAPERCRANE_QUIET")
+}
+
 var ticketID = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
 // SaveTicket stores a ticket and drops ones older than a week.

@@ -40,6 +40,9 @@ func TestMain(m *testing.M) {
 	// These tests may themselves run as a job. Inside one, nothing is queued.
 	os.Unsetenv("PAPERCRANE_JOB")
 	os.Unsetenv(agent.JobVar)
+	for _, v := range []string{"FIRST", "FRESH", "QUIET"} {
+		os.Unsetenv("PAPERCRANE_" + v)
+	}
 	os.Exit(m.Run())
 }
 
@@ -264,6 +267,64 @@ func TestQueueShowsPlaces(t *testing.T) {
 	e.must("stop", "--force")
 	for _, c := range cmds {
 		c.Wait()
+	}
+}
+
+// A script may call `papercrane run` itself, where no hook reads what is in front.
+func TestRunReadsItsEnvironment(t *testing.T) {
+	e := setup(t, nil)
+	e.must("pause", "--drain") // so that all of them wait
+	var cmds []*exec.Cmd
+	add := func(vars []string, args ...string) {
+		t.Helper()
+		n := len(cmds) + 1
+		c := e.cmd(fmt.Sprint("p", n), append([]string{"run"}, args...)...)
+		c.Env = append(slices.Clone(e.vars), vars...)
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		cmds = append(cmds, c)
+		e.until("the next job", func(s server.State) bool { return len(s.Active) == n })
+	}
+	ticket := func(id string) string {
+		if err := client.SaveTicket(id, client.Ticket{Command: "fake", Argv: []string{os.Args[0], "fake", "0", "1", "0"}, Shell: "argv", Share: true, CPU: 1, RAMGB: 1}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	job := []string{"--", os.Args[0], "fake", "0", "1", "0"}
+	add(nil, job...)
+	add([]string{"PAPERCRANE_FIRST=0", "PAPERCRANE_QUIET=0"}, job...)
+	add([]string{"PAPERCRANE_FIRST=1"}, job...)
+	add([]string{"PAPERCRANE_QUIET=1"}, job...)
+	add([]string{"PAPERCRANE_FIRST=1"}, "--ticket", ticket("00000000000a"))
+	add([]string{"PAPERCRANE_QUIET=1"}, "--ticket", ticket("00000000000b"))
+	for i, want := range []struct{ first, quiet bool }{{}, {}, {first: true}, {quiet: true}, {first: true}, {quiet: true}} {
+		if j := e.state().Active[i]; (j.Priority > 0) != want.first || j.Quiet != want.quiet {
+			t.Errorf("job %d: priority %d, quiet %v, want %+v", j.ID, j.Priority, j.Quiet, want)
+		}
+	}
+	e.must("stop", "--force")
+	for _, c := range cmds {
+		c.Process.Kill()
+		c.Wait()
+	}
+}
+
+// What was asked of one job says nothing about those that its command starts.
+func TestJobsDontInheritWhatWasAskedOfOne(t *testing.T) {
+	e := setup(t, nil)
+	show := []string{"run", "--", "env"}
+	if runtime.GOOS == "windows" {
+		show = []string{"run", "--", "set", "PAPERCRANE_"}
+	}
+	for _, inside := range []string{"", "7"} { // queued, and run directly inside a job
+		c := e.cmd("", show...)
+		c.Env = append(slices.Clone(e.vars), "PAPERCRANE_FIRST=1", "PAPERCRANE_FRESH=1", "PAPERCRANE_QUIET=1", "PAPERCRANE_JOB="+inside)
+		b, err := c.CombinedOutput()
+		if out := string(b); err != nil || !strings.Contains(out, "PAPERCRANE_JOB=") || regexp.MustCompile(`PAPERCRANE_(FIRST|FRESH|QUIET)=`).MatchString(out) {
+			t.Errorf("inside %q: %v\n%s", inside, err, out)
+		}
 	}
 }
 
@@ -867,6 +928,12 @@ func TestPassedChecksAreNotRepeated(t *testing.T) {
 	step("same code", "pytest", false, 0, "checked one")
 	step("explains itself", "pytest", false, 0, "PAPERCRANE_FRESH=1")
 	step("forced", "PAPERCRANE_FRESH=1 pytest", true, 0, "checked one")
+	plain := e.vars
+	e.vars = append(slices.Clone(plain), "PAPERCRANE_FRESH=1")
+	step("forced by the environment", "pytest", true, 0, "checked one")
+	e.vars = append(slices.Clone(plain), "PAPERCRANE_FIRST=1")
+	step("first, on the same code", "pytest", false, 0, "checked one")
+	e.vars = plain
 	step("other arguments", "pytest -x", true, 0, "checked one")
 	write("code.txt", "two")
 	step("edited code", "pytest", true, 0, "checked two")
